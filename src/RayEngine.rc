@@ -1,0 +1,3 @@
+// Windows resources for RayEngine.exe.
+// The name GLFW_ICON matters: GLFW uses that resource for the window and taskbar icon too.
+GLFW_ICON ICON "../assets/icons/rayengine.ico"

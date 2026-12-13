@@ -1,0 +1,31 @@
+# A second DXC, 1.10, for RayDenoiser's shaders only (shaders/raydenoiser): Shader Model 6.10's matrix operations
+# (dx::linalg) need it. Windows only (the network runs through D3D12), from NuGet into the build folder. The engine's
+# own shaders keep external/dxc's compiler, so this one can't change them. tools/speedtest used the same package.
+# Sets RAY_DXC_MATRIX_EXE, or leaves it empty (RayDenoiser's shaders then aren't built, and it can't be chosen).
+set(RAY_DXC_MATRIX_VERSION "1.10.2611.19")
+set(RAY_DXC_MATRIX_EXE "")
+if (WIN32)
+    set(_dir "${CMAKE_BINARY_DIR}/_deps/dxc-matrix-${RAY_DXC_MATRIX_VERSION}")
+    if (NOT EXISTS "${_dir}/.unpacked")
+        message(STATUS "Downloading DXC ${RAY_DXC_MATRIX_VERSION} (RayDenoiser's shaders) from NuGet")
+        file(DOWNLOAD "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.DXC/${RAY_DXC_MATRIX_VERSION}"
+             "${_dir}.zip" STATUS _status)
+        list(GET _status 0 _code)
+        if (_code EQUAL 0)
+            file(REMOVE_RECURSE "${_dir}")
+            file(ARCHIVE_EXTRACT INPUT "${_dir}.zip" DESTINATION "${_dir}")
+            file(WRITE "${_dir}/.unpacked" "")
+        else()
+            list(GET _status 1 _message)
+            message(WARNING "DXC ${RAY_DXC_MATRIX_VERSION} couldn't be downloaded (${_message}): RayDenoiser is left out")
+        endif()
+    endif()
+    file(GLOB_RECURSE _found "${_dir}/dxc.exe")
+    list(FILTER _found INCLUDE REGEX "[/\\\\]x64[/\\\\]")
+    if (_found)
+        list(GET _found 0 RAY_DXC_MATRIX_EXE)
+        message(STATUS "RayDenoiser's shaders: ${RAY_DXC_MATRIX_EXE}")
+    elseif (EXISTS "${_dir}/.unpacked")
+        message(WARNING "No x64 dxc.exe in ${_dir}: RayDenoiser is left out")
+    endif()
+endif()

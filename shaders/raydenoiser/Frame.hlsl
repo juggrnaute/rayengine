@@ -1,0 +1,900 @@
+// RayEngine - RayDenoiser's work around the network, a frame at a time (docs/plans/raydenoiser-engine.md, step 3): the
+// exposure, last frame's output moved along the motion with how far to trust it, the network's input packed, and its
+// output turned back into the picture and next frame's history. The same arithmetic as tools/denoiser's run.py, model.py
+// and oidn_unet.py (the research branch) for net7 with the options exposure, centred_target, oidn_inputs, history_delta,
+// no_specular and memory (net7ms); checked against them frame by frame by --raydenoiser-check with a .rdclip file.
+//
+// Entry points, in order each frame:
+//   Blocks    the noisy picture's luminance averaged over 16 x 16 blocks
+//   Exposure  one group: the blocks' median (their mean where it's 0), steadied over frames, the scale to 0.18
+//   Pack      a thread a pixel of the network's (padded) size: its input
+//   Finish    a thread a pixel: the network's output to the picture and the history
+// Buffers are all raw (byte addressed). Inputs: 4 float4 a pixel at the picture's size: (noisy rgb, linear; depth),
+// (diffuse albedo, 0), (normal, -1 to 1; 0), (motion: pixels to where it was last frame, xy; the depth's change, z; 0).
+// The history: 12 floats a pixel at the network's size (the picture, log(1 + light) at last frame's exposure; the 8
+// memory channels; 1 spare). The network's input and output: half precision, InChannels and OutChannels a pixel.
+// Copyright (c) 2026 RayEngine contributors.
+
+struct FrameConstants
+{
+    uint Width;          // the picture
+    uint Height;
+    uint PaddedWidth;    // the network's: multiples of 16, the picture's edge pixels repeated beyond it
+    uint PaddedHeight;
+    uint InChannels;     // the network's input and output channels as stored (multiples of 16)
+    uint OutChannels;
+    uint Memory;         // the memory's channels (8)
+    uint Starting;       // 1 at a clip's first frame or a cut: no history, the exposure started afresh
+    float2 JitterShift;  // this frame's camera jitter less last frame's, pixels
+    uint View;           // 0 the picture; 1 the history's trust (white where last frame's picture is used); 2 the estimate
+                         // before the blend (a network trained on the jittered samples, below Native)
+    uint Tests;          // checks, to look at (Fable's review, 2026-12-04): 1 no history, 2 no memory, 4 exposure frozen,
+                         // 8 the history's age held to 11, 16 the plain depth test (ghosting at Performance),
+                         // 32 the four-pixel test needing half the weight to agree, 64 the trust as the agreeing share,
+                         // 128 the blend in linear light, 256 the history's picture fetched with a cubic, 512 the network
+                         // blind to its history (option blind_estimate sets it: the blend alone keeps the history),
+                         // 4096 no keep when still (Finish), 32768 the network's own keep in place of the hand-built one
+                         // (HandKeep: the default; its motion cap, in frames, in bits 20 to 27, 0 off),
+                         // 1024 the crossover (the picture's fine band from this frame's estimate), 2048 its blur wider,
+                         // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors
+    float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
+    uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
+    float KeepCap;       // the most it may keep (oidn_unet.py's KEEP_CAP)
+    uint HistoryLength;  // 1: option history_length: the history's age (its twelfth float) and the motion's length as
+                         // inputs 16 + Memory and 17 + Memory, and onto the keep's logit by KeepAgeX and KeepAgeY
+    uint ClosestDepth;   // 1: option closest_depth: the depth test passes where any of the four pixels round the fetch
+                         // agrees, and the history is fetched from those that agree (model.warp)
+    float KeepAgeX;      // the keep's logit + KeepAgeX x the age (over kAgeMax) + KeepAgeY x the motion's length (two
+    float KeepAgeY;      // floats, not a float2: a float2 at byte 76 would be moved to 80 by the constant buffer's packing)
+    float AgeCap;        // the history's age held to this (kAgeMax: off): long holds lock in worms and a green tint in dim
+                         // bounce-lit areas (2026-12-04: age 11 clears them, a bit noisier)
+    uint SurfaceInputs;  // 1: option surface_inputs: the F0 in channels 6 to 8, and the roughness and the two hit distances
+                         // after the age and the motion (Gather's parts 1 to 4)
+    uint Demod;          // 1: option demod: the network reads the light over its reflectance (Gather's part 5), and its
+                         // estimate is composed back to a picture (times part 6, plus part 7) before the blend
+    uint Footprint;      // 1: option footprint_inputs: parts 5 and 6's w (Gather) as two inputs after the surface inputs
+    uint LightBlend;     // 1: option light_blend: with demod, the history holds the light, blended before this frame's
+                         // reflectance is multiplied in (oidn_unet.py; 2026-12-06: Performance's soft textures)
+    uint Centred;        // 1: option centred_target: the network's picture sits at the pixel centres, so its history is
+                         // fetched with the plain motion; 0: it sits at the jittered samples, fetched with the jitter's
+                         // shift too (model.warp_history; Fable's review, 2026-12-06: net7hdj's was fetched plain)
+    uint SpecularHistory;// 1: option specular_history: the history fetched again along the reflection's own motion (Gather's
+                         // part 7 w), with its trust, the specular share (part 4 w) and the roughness, six inputs after
+                         // the footprint's (model.specular_fetch, oidn_unet.py; 2026-12-07: specular motion vectors)
+    uint RawMean;        // 1: option raw_mean: the raw light the network reads (demod's) averaged over frames beside it
+                         // (RawMeans), four inputs after all the others: the mean's difference from this frame's light in
+                         // the curve, and log2(its count) / 6 (model.raw_mean_step, oidn_unet.py)
+    uint OutputSize;     // the fused passes (FUSED): the output's width, and its height from bit 16, and a rendered
+    float PixelAngle;    // pixel's angle, as Renderer.hlsl's Gather has them
+    uint InputMaskLow;   // not 0: the file keeps only these of the inputs Pack fills (bit c: channel c; High: 32 on), packed
+    uint InputMaskHigh;  // in order: a blind network's zero inputs dropped at export (export_engine.py), 28 stored as 16
+    uint HistoryStride;  // the history's floats a pixel. 12: the picture, the memory (8), the age. 4: the picture and the
+                         // age, for a blind_estimate network: it reads its memory as zero, so the memory is neither
+                         // fetched nor kept (RayDenoiserTemporal's SetSize picks)
+};
+
+ConstantBuffer<FrameConstants> g_Frame : register(b0);
+
+// FUSED (a define; 2026-12-08: the passes fused): Blocks and Pack read the renderer's images themselves, in
+// place of Renderer.hlsl's Gather writing eight float4s a pixel for them to read back; Pack stores only what later
+// passes read (parts 0, 3, 6 and 7: the picture and depth, the motion, the reflectance, the rest). The same arithmetic
+// (Gather.hlsli); the unfused passes are untouched.
+#ifdef FUSED
+Texture2D<float4> t_Noisy : register(t5);
+Texture2D<uint4> t_GBufferDiffuse : register(t6);
+Texture2D<float4> t_GBufferNormal : register(t7);
+Texture2D<float> t_ViewZ : register(t8);
+Texture2D<float4> t_Motion : register(t9);
+Texture2D<uint4> t_GBufferSpecular : register(t10);
+Texture2D<float4> t_DiffuseLighting : register(t11);
+Texture2D<float4> t_SpecularLighting : register(t12);
+Texture2D<float4> t_DiffuseFactor : register(t13);
+Texture2D<float4> t_SpecularFactor : register(t14);
+Texture2D<float2> t_SpecularMotion : register(t15);
+RWByteAddressBuffer NewInputs : register(u7);    // this frame's inputs, written by Pack (the unfused Gather's)
+#include "Gather.hlsli"
+// (Their own entry names, so the compiled files sit beside the unfused ones and don't replace them.)
+#define Blocks_main BlocksFused_main
+#define Pack_main PackFused_main
+#else
+ByteAddressBuffer Inputs : register(t0);
+#endif
+ByteAddressBuffer PreviousInputs : register(t1);
+ByteAddressBuffer History : register(t2);
+ByteAddressBuffer NetworkOutput : register(t3);
+RWByteAddressBuffer NewHistory : register(u0);
+RWByteAddressBuffer Blocks : register(u1);
+RWByteAddressBuffer Exposure : register(u2);     // level, scale, last frame's scale
+RWByteAddressBuffer NetworkInput : register(u3);
+RWByteAddressBuffer Picture : register(u4);      // float4 a pixel at the picture's size: the light, linear
+ByteAddressBuffer RawMeans : register(t4);       // float4 a pixel at the network's size: the raw light's mean (linear, the scene's), its count
+RWByteAddressBuffer NewRawMeans : register(u6);
+RWByteAddressBuffer Held : register(u5);         // float4 a pixel at the network's size: the history through the curve, its trust (Hold)
+
+static const float kLogClamp = 11.0;
+static const float kLightTop = 59873.1417; // exp(11) - 1: the largest light the curves take (model.py's clamp at 11)
+static const float kExposureLevel = 0.18;
+static const float kRawMeanTop = 16.0;     // (model.py's RAW_MEAN_TOP, FRAMES, MOVING and STILL)
+static const float kRawMeanFrames = 32.0;
+static const float kRawMeanMoving = 8.0;
+static const float kRawMeanStill = 0.5;
+static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about 200 frames; the author's pick, 2026-12-08)
+static const float kAgeMax = 32.0;   // (oidn_unet.py's HISTORY_LENGTH_MAX: the age stops here)
+
+// The hand-built keep, the default for a network that blends and carries the age (2026-12-09: "can we just have
+// the motion cap at 32 by default (count rule)? ... no need to retrain it yet"; check 32768 puts the network's own keep
+// back, to compare; the research branch's plan, "The keep test"; run.py --count-keep): the running mean's share, frames / (frames + 1), at most the network's cap, times the trust, where
+// frames is the history's age, held to the motion cap (Tests' bits 20 to 27; 0: no cap) where the pixel moves half a
+// pixel a frame or more, to the full age where it is still, in between in between. A moving history is fetched between
+// pixels every frame, so it is worth fewer frames than its age. ageMotion: the age (after the age cap) and the motion's
+// length over 4, at most 1 (Pack's), so half a pixel is 0.125.
+float HandKeep(float2 ageMotion, float trust)
+{
+    const float cap = float((g_Frame.Tests >> 20) & 255u);
+    const float still = saturate(1.0 - ageMotion.y * 8.0);
+    const float frames = cap > 0.0 ? min(ageMotion.x, cap + (kAgeMax - cap) * still) : ageMotion.x;
+    return min(frames / (frames + 1.0), g_Frame.KeepCap) * trust;
+}
+
+// The PU curve (Aydin et al. 2008, "Extending Quality Metrics to Full Luminance Range Images": a fit of PU2 normalised
+// at 100 cd/m^2), with Open Image Denoise's constants (training/color.py, Apache 2.0) as oidn_unet.py uses them.
+static const float PU_A = 1.41283765e+03;
+static const float PU_B = 1.64593172e+00;
+static const float PU_C = 4.31384981e-01;
+static const float PU_D = -2.94139609e-03;
+static const float PU_E = 1.92653254e-01;
+static const float PU_F = 6.26026094e-03;
+static const float PU_G = 9.98620152e-01;
+static const float PU_Y0 = 1.57945760e-06;
+static const float PU_Y1 = 3.22087631e-02;
+static const float PU_X0 = 2.23151711e-03;
+static const float PU_X1 = 3.70974749e-01;
+
+float PuNormScale() { return 1.0 / (PU_E * log(65504.0 + PU_F) + PU_G); }
+
+float PuForward(float y)
+{
+    if (y <= PU_Y0)
+        return PU_A * y;
+    if (y <= PU_Y1)
+        return PU_B * pow(max(y, PU_Y0), PU_C) + PU_D;
+    return PU_E * log(y + PU_F) + PU_G;
+}
+
+float PuInverse(float x)
+{
+    if (x <= PU_X0)
+        return x / PU_A;
+    if (x <= PU_X1)
+        return pow(max((x - PU_D) / PU_B, 0.0), 1.0 / PU_C);
+    return exp((x - PU_G) / PU_E) - PU_F;
+}
+
+// Linear light, clamped as model.py does on its way through log(1 + x), to the normalised curve.
+float3 ToPu(float3 light)
+{
+    const float3 y = clamp(light, 0.0, kLightTop);
+    return float3(PuForward(y.r), PuForward(y.g), PuForward(y.b)) * PuNormScale();
+}
+
+float Expm1Clamped(float logLight) { return max(exp(min(logLight, kLogClamp)) - 1.0, 0.0); }
+
+// As features.to_log: not a number 0, infinitely bright 65504, never below 0.
+float SanitisedOne(float v) { return isnan(v) ? 0.0 : isinf(v) ? (v > 0.0 ? 65504.0 : 0.0) : max(v, 0.0); }
+float3 Sanitised(float3 light) { return float3(SanitisedOne(light.r), SanitisedOne(light.g), SanitisedOne(light.b)); }
+
+// The exposure's 16 x 16 blocks across and down (not constants: the push constants are at nvrhi's 128 bytes).
+uint BlocksX() { return (g_Frame.Width + 15) / 16; }
+uint BlocksY() { return (g_Frame.Height + 15) / 16; }
+uint PixelOf(uint2 p) { return min(p.y, g_Frame.Height - 1) * g_Frame.Width + min(p.x, g_Frame.Width - 1); }
+#ifdef FUSED
+// As Renderer.hlsl's OutputPixelOf: an output pixel that shows a rendered pixel.
+uint2 OutputPixelOf(uint2 renderPixel)
+{
+    const uint2 output = uint2(g_Frame.OutputSize & 0xffffu, g_Frame.OutputSize >> 16);
+    const float2 scale = float2(output) / float2(g_Frame.Width, g_Frame.Height);
+    return min(uint2((float2(renderPixel) + 0.5) * scale), output - 1);
+}
+#endif
+float4 Input(ByteAddressBuffer b, uint2 p, uint part) { return asfloat(b.Load4((PixelOf(p) * 8 + part) * 16)); }
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+[numthreads(64, 1, 1)]
+void Blocks_main(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= BlocksX() * BlocksY())
+        return;
+    const uint2 block = uint2(id.x % BlocksX(), id.x / BlocksX());
+    const uint2 start = block * 16;
+    const uint2 end = min(start + 16, uint2(g_Frame.Width, g_Frame.Height));
+    float sum = 0.0;
+    for (uint y = start.y; y < end.y; ++y)
+        for (uint x = start.x; x < end.x; ++x)
+        {
+#ifdef FUSED
+            const float3 light = min(Sanitised(t_Noisy[OutputPixelOf(uint2(x, y))].rgb), kLightTop);
+#else
+            const float3 light = min(Sanitised(Input(Inputs, uint2(x, y), 0).rgb), kLightTop);
+#endif
+            sum += dot(light, float3(0.2126, 0.7152, 0.0722));
+        }
+    const uint2 size = end - start;
+    Blocks.Store(id.x * 4, asuint(sum / float(size.x * size.y)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+groupshared uint gs_Bins[256];
+groupshared float gs_Sums[1024];
+groupshared uint gs_Prefix;
+groupshared uint gs_Mask;
+groupshared uint gs_Rank;
+
+// The median as PyTorch's (the lower of the two middle values for an even count), by selecting its bits a byte at a
+// time: a count of the values under each byte, then the byte the rank falls in. Any count of blocks, one group.
+[numthreads(1024, 1, 1)]
+void Exposure_main(uint thread : SV_GroupIndex)
+{
+    const uint count = BlocksX() * BlocksY();
+    float sum = 0.0;
+    for (uint i = thread; i < count; i += 1024)
+        sum += asfloat(Blocks.Load(i * 4));
+    gs_Sums[thread] = sum;
+    if (thread == 0)
+    {
+        gs_Prefix = 0;
+        gs_Mask = 0;
+        gs_Rank = (count - 1) / 2;
+    }
+    for (int shift = 24; shift >= 0; shift -= 8)
+    {
+        if (thread < 256)
+            gs_Bins[thread] = 0;
+        GroupMemoryBarrierWithGroupSync();
+        for (uint j = thread; j < count; j += 1024)
+        {
+            const uint bits = asuint(max(asfloat(Blocks.Load(j * 4)), 0.0)) & 0x7fffffffu;
+            if ((bits & gs_Mask) == gs_Prefix)
+                InterlockedAdd(gs_Bins[(bits >> uint(shift)) & 255u], 1u);
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (thread == 0)
+        {
+            uint below = 0, bin = 0;
+            for (; bin < 255; ++bin)
+            {
+                if (below + gs_Bins[bin] > gs_Rank)
+                    break;
+                below += gs_Bins[bin];
+            }
+            gs_Rank -= below;
+            gs_Prefix |= bin << uint(shift);
+            gs_Mask |= 255u << uint(shift);
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (thread != 0)
+        return;
+    float total = 0.0;
+    for (uint t = 0; t < 1024; ++t)
+        total += gs_Sums[t];
+    const float median = asfloat(gs_Prefix);
+    const float now = median > 0.0 ? median : total / float(count);
+    const float lastLevel = asfloat(Exposure.Load(0));
+    const float lastScale = asfloat(Exposure.Load(4));
+    float level = g_Frame.Starting != 0 ? now : 0.7 * lastLevel + 0.3 * now;
+    float scale = clamp(kExposureLevel / max(level, 1e-6), 1e-3, 1e6);
+    if ((g_Frame.Tests & 4u) != 0 && g_Frame.Starting == 0)
+    {
+        level = lastLevel;   // (the check: the scale held where it was)
+        scale = lastScale;
+    }
+    Exposure.Store3(0, asuint(float3(level, scale, g_Frame.Starting != 0 ? scale : lastScale)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+// A buffer at the network's size read between pixels, as PyTorch's grid_sample (bilinear, corners aligned, positions
+// held inside the picture: its padding "border").
+float HistoryAt(uint2 p, uint channel)
+{
+    return asfloat(History.Load(((p.y * g_Frame.PaddedWidth + p.x) * g_Frame.HistoryStride + channel) * 4));
+}
+
+struct Taps
+{
+    uint2 p00, p11;
+    float2 f;
+};
+
+Taps TapsAt(float2 position)
+{
+    const float2 top = float2(g_Frame.PaddedWidth - 1, g_Frame.PaddedHeight - 1);
+    const float2 p = clamp(position, 0.0, top);
+    Taps t;
+    t.p00 = uint2(floor(p));
+    t.p11 = min(t.p00 + 1, uint2(top));
+    t.f = p - floor(p);
+    return t;
+}
+
+float Blend(float a, float b, float c, float d, float2 f)
+{
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+// model.warp's closest_depth test at one of the four pixels round a fetch: last frame's depth there within 5% of what this
+// pixel's depth was expected to be.
+bool DepthAgrees(uint2 p, float expected)
+{
+    return abs(Input(PreviousInputs, p, 0).a - expected) <= 0.05 * max(expected, 1e-3);
+}
+
+// The four taps' bilinear weights, each kept only where its depth agrees (closest_depth): their sum, and the weights.
+float4 RawMeanAt(uint2 p) { return asfloat(RawMeans.Load4((p.y * g_Frame.PaddedWidth + p.x) * 16)); }
+
+float4 AgreeingWeights(Taps t, float expected)
+{
+    const float4 w = float4((1.0 - t.f.x) * (1.0 - t.f.y), t.f.x * (1.0 - t.f.y), (1.0 - t.f.x) * t.f.y, t.f.x * t.f.y);
+    const float4 ok = float4(DepthAgrees(t.p00, expected) ? 1.0 : 0.0, DepthAgrees(uint2(t.p11.x, t.p00.y), expected) ? 1.0 : 0.0,
+                             DepthAgrees(uint2(t.p00.x, t.p11.y), expected) ? 1.0 : 0.0, DepthAgrees(t.p11, expected) ? 1.0 : 0.0);
+    return w * ok;
+}
+
+// Check 256 (2026-12-06: blurry below Native): the picture's three channels fetched with a Catmull-Rom cubic over the
+// 4 x 4 pixels round the position, not bilinear, held within the four nearest taps' range so it can't ring. The bilinear
+// fetch blurs the history a little every frame, even with the camera still; untrained, to see whether a sharper fetch in
+// training is worth a run (the enlarging's tuning found the cubic sharper in motion, 2026-12-06).
+float3 HistoryCubic(Taps h)
+{
+    const float2 f = h.f;
+    const float2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    const float2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    const float2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    const float2 w3 = f * f * (-0.5 + 0.5 * f);
+    const float wx[4] = { w0.x, w1.x, w2.x, w3.x };
+    const float wy[4] = { w0.y, w1.y, w2.y, w3.y };
+    const int2 top = int2(g_Frame.PaddedWidth - 1, g_Frame.PaddedHeight - 1);
+    float3 sum = 0.0;
+    [unroll] for (int j = 0; j < 4; ++j)
+        [unroll] for (int i = 0; i < 4; ++i)
+        {
+            const uint2 q = uint2(clamp(int2(h.p00) + int2(i - 1, j - 1), int2(0, 0), top));
+            sum += wx[i] * wy[j] * float3(HistoryAt(q, 0), HistoryAt(q, 1), HistoryAt(q, 2));
+        }
+    float3 low = 1e30, high = -1e30;
+    const uint2 corners[4] = { h.p00, uint2(h.p11.x, h.p00.y), uint2(h.p00.x, h.p11.y), h.p11 };
+    [unroll] for (uint k = 0; k < 4; ++k)
+    {
+        const float3 v = float3(HistoryAt(corners[k], 0), HistoryAt(corners[k], 1), HistoryAt(corners[k], 2));
+        low = min(low, v);
+        high = max(high, v);
+    }
+    return clamp(sum, low, high);
+}
+
+// model.warp's position: off screen when it isn't a number; held within two pixels of the picture.
+static const float kInPlaceStill = 0.05;   // rendered pixels a frame under which a pixel's history is fetched in place
+
+float2 FetchPosition(uint2 pixel, float2 motion)
+{
+    float2 p = float2(pixel) + motion;
+    if (!isfinite(p.x) || !isfinite(p.y))
+        p = float2(-2.0, -2.0);
+    return clamp(p, float2(-2.0, -2.0), float2(g_Frame.PaddedWidth + 1, g_Frame.PaddedHeight + 1));
+}
+
+[numthreads(8, 8, 1)]
+void Pack_main(uint3 id : SV_DispatchThreadID)
+{
+    const uint2 pixel = id.xy;
+    if (pixel.x >= g_Frame.PaddedWidth || pixel.y >= g_Frame.PaddedHeight)
+        return;
+    const float scale = asfloat(Exposure.Load(4));
+    const float lastScale = asfloat(Exposure.Load(8));
+
+    // (This pixel's inputs: the unfused Gather's eight float4s read back, or made here from the renderer's images and
+    // the four parts later passes read stored. A padded pixel reads the picture's edge, as PixelOf.)
+    float4 current[8];
+#ifdef FUSED
+    {
+        const uint2 inside = min(pixel, uint2(g_Frame.Width - 1, g_Frame.Height - 1));
+        GatherParts(inside, OutputPixelOf(inside), g_Frame.PixelAngle, (g_Frame.Tests & 65536u) == 0, current);
+        if (pixel.x < g_Frame.Width && pixel.y < g_Frame.Height)
+        {
+            const uint to = (pixel.y * g_Frame.Width + pixel.x) * 128;
+            NewInputs.Store4(to, asuint(current[0]));
+            NewInputs.Store4(to + 48, asuint(current[3]));
+            NewInputs.Store4(to + 96, asuint(current[6]));
+            NewInputs.Store4(to + 112, asuint(current[7]));
+        }
+    }
+#else
+    [unroll] for (uint part = 0; part < 8; ++part)
+        current[part] = Input(Inputs, pixel, part);
+#endif
+
+    const float4 noisyDepth = current[0];
+    const float3 picturePu = ToPu(min(Sanitised(noisyDepth.rgb), kLightTop) * scale);
+    // (Option demod: the network's light input is the reflected light over its reflectance, at this frame's exposure as
+    // the picture; the history's difference stays from the noisy picture, as oidn_unet.py's forward.)
+    const float3 noisy = g_Frame.Demod != 0 ? ToPu(min(Sanitised(current[5].rgb), kLightTop) * scale) : picturePu;
+    // (Option oidn_inputs: the albedo 0 to 1, the normal from -1..1 to 0..1, as Open Image Denoise was trained on them;
+    // no_specular: the specular colour read as zero.)
+    const float3 albedo = saturate(current[1].rgb);
+    const float3 normal = clamp(current[2].xyz, -1.0, 1.0) * 0.5 + 0.5;
+
+    float channels[48];   // (34 with option specular_history: the input stored as 48)
+    [unroll] for (uint z = 0; z < 48; ++z)
+        channels[z] = 0.0;
+    channels[0] = noisy.r; channels[1] = noisy.g; channels[2] = noisy.b;
+    channels[3] = albedo.r; channels[4] = albedo.g; channels[5] = albedo.b;
+    channels[9] = normal.r; channels[10] = normal.g; channels[11] = normal.b;
+    if (g_Frame.SurfaceInputs != 0)
+    {
+        // (Option surface_inputs: the F0 as the albedo's second three, 0 to 1; the roughness and the two hit distances
+        // after the memory and the age and motion, as oidn_unet.py's forward appends them.)
+        const float3 f0 = saturate(current[4].rgb);
+        channels[6] = f0.r; channels[7] = f0.g; channels[8] = f0.b;
+        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u);
+        channels[at] = current[1].w;
+        channels[at + 1] = current[2].w;
+        channels[at + 2] = current[3].w;
+    }
+
+    // (Option raw_mean: this frame's raw light, a firefly capped at kRawMeanTop at the frame's exposure; alone, the mean
+    // of one frame.)
+    const float3 rawNow = min(min(Sanitised(current[5].rgb), kLightTop), kRawMeanTop / max(scale, 1e-12));
+    float4 rawMean = float4(rawNow, 1.0);
+    float4 held = float4(0.0, 0.0, 0.0, 0.0);
+    float age = 0.0;
+    float2 ageMotion = float2(0.0, 0.0);   // (option history_length: the age and the motion's length, for Finish)
+    float stillFrames = 0.0;               // (keep when still: how many frames running this pixel hasn't moved)
+    if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
+    {
+        const float3 motion = current[3].xyz;
+        // How far to trust it (tested where this frame's jittered sample was last frame, the depth buffers being
+        // jittered); the history itself fetched there too for a network trained on the jittered samples, else with the
+        // plain motion (a centred network's output sits at pixel centres).
+        const float2 tested = FetchPosition(pixel, motion.xy + g_Frame.JitterShift);
+        // (Inside the picture, not the network's padding: the padding repeats the edge pixels, so their depth agrees and
+        // a fetch landing there took a stretched copy of the edge as trusted history: streaks along the bottom and right
+        // edges in motion, the author's Swimming scene, 2026-12-06. model.warp, trained on unpadded crops, has no such band.)
+        const float2 top = float2(g_Frame.Width - 1, g_Frame.Height - 1);
+        const bool inside = all(tested >= 0.0) && all(tested <= top);
+        const Taps d = TapsAt(tested);
+        const float expected = noisyDepth.a + motion.z;
+        bool agrees;
+        float share = 1.0;   // (check 64: the trust as the agreeing taps' share of the blend, not all or nothing)
+        if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+        {
+            // (Option closest_depth: any of the four pixels round the fetch agreeing, by its share of the bilinear blend:
+            // model.warp's weight > 1e-4.)
+            const float4 w = AgreeingWeights(d, expected);
+            // (Check 32: at least half the blend's weight must agree, not any of it: foliage ghosted in motion with "any",
+            // a leaf beside the sky always finding one agreeing neighbour; 2026-12-04.)
+            agrees = w.x + w.y + w.z + w.w > ((g_Frame.Tests & 32u) != 0 ? 0.5 : 1e-4);
+            if ((g_Frame.Tests & 64u) != 0)
+                share = saturate(w.x + w.y + w.z + w.w);
+        }
+        else
+        {
+            const float wasDepth = Blend(Input(PreviousInputs, d.p00, 0).a, Input(PreviousInputs, uint2(d.p11.x, d.p00.y), 0).a,
+                                         Input(PreviousInputs, uint2(d.p00.x, d.p11.y), 0).a, Input(PreviousInputs, d.p11, 0).a, d.f);
+            agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
+        }
+        const float trust = inside && agrees ? share : 0.0;
+
+        // (The history fetched with the plain motion, in place, for every network (2026-12-13: "history fetched in
+        // place did it"). A network trained on the jittered samples used to fetch it at the jitter's shift (`tested`),
+        // between pixels, every frame, so a still view's history, kept up to about 200 frames, was smoothed again each
+        // frame: foliage's light came out as painted clumps (by a 1-D copy, a leaf-scale pattern kept 8 % of its contrast
+        // against 97 % in place; Fable's review). The network's estimate is a single frame's, so nothing needs the shift.
+        // The trust is still tested at `tested`, where this frame's jittered sample was last frame. Check 16384 puts the old
+        // fetch back, to compare. Only a still pixel (moving under kInPlaceStill rendered pixels a frame) is fetched in
+        // place: in motion the in-place fetch sat up to a pixel from where the trust was tested, so at an edge old colour
+        // slipped past the test (2026-12-13: "it does increase ghosting a tad, at performance"); there the history
+        // is short-lived anyway, so the shift's blur doesn't compound, and it's fetched as before.)
+        const bool inPlace = g_Frame.Centred != 0 ||
+                             ((g_Frame.Tests & 16384u) == 0 && all(isfinite(motion.xy)) && dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill);
+        const Taps h = TapsAt(inPlace ? FetchPosition(pixel, motion.xy) : tested);
+        // (Option closest_depth: the history fetched from the four pixels whose depth agrees, their weights renormalised;
+        // plain bilinear where none does. model.warp_history: the plain motion's position, tested against the same
+        // expected depth.)
+        float4 tap = float4((1.0 - h.f.x) * (1.0 - h.f.y), h.f.x * (1.0 - h.f.y), (1.0 - h.f.x) * h.f.y, h.f.x * h.f.y);
+        bool allAgree = true;   // (check 256's cubic only where the four taps all agree: an edge keeps the depth-tested fetch)
+        if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+        {
+            const float4 w = AgreeingWeights(h, expected);
+            const float sum = w.x + w.y + w.z + w.w;
+            allAgree = abs(sum - 1.0) < 1e-4;
+            if (sum > 1e-4)
+                tap = w / max(sum, 1e-4);
+        }
+        if (g_Frame.RawMean != 0)
+        {
+            // (model.raw_mean_step: the mean fetched with the motion without the jitter's shift (a still camera fetches it
+            // exactly: no blur added a frame), from the taps whose depth agrees; trusted as the history is, all or
+            // nothing; restarted where it isn't. Its count stops at kRawMeanFrames, at kRawMeanMoving where the pixel
+            // moves kRawMeanStill pixels a frame or more. Each frame's own samples, never the network's output: no loop.
+            // Nehab et al. 2007; Yang et al. 2009.)
+            const Taps r = TapsAt(FetchPosition(pixel, motion.xy));
+            float4 rt = float4((1.0 - r.f.x) * (1.0 - r.f.y), r.f.x * (1.0 - r.f.y), (1.0 - r.f.x) * r.f.y, r.f.x * r.f.y);
+            if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+            {
+                const float4 w = AgreeingWeights(r, expected);
+                const float sum = w.x + w.y + w.z + w.w;
+                if (sum > 1e-4)
+                    rt = w / max(sum, 1e-4);
+            }
+            const float4 was = rt.x * RawMeanAt(r.p00) + rt.y * RawMeanAt(uint2(r.p11.x, r.p00.y)) +
+                               rt.z * RawMeanAt(uint2(r.p00.x, r.p11.y)) + rt.w * RawMeanAt(r.p11);
+            const float rawTrust = inside && agrees ? 1.0 : 0.0;
+            float moving = length(motion.xy);
+            moving = isfinite(moving) ? moving : 1e4;
+            const float still = saturate(1.0 - moving / kRawMeanStill);
+            const float limit = min(kRawMeanFrames, kRawMeanMoving + max(kRawMeanFrames - kRawMeanMoving, 0.0) * still);
+            const float count = max(min(max(was.w * rawTrust, 0.0) + 1.0, limit), 1.0);
+            float3 mean = was.rgb * rawTrust + rawNow * (1.0 - rawTrust);
+            mean += (rawNow - mean) / count;
+            rawMean = float4(mean, count);
+        }
+        {
+            // (Keep when still's count: one more where this pixel moved under a tenth of a pixel (the motion without
+            // the jitter's part) and its history is trusted, else none. Kept in Held, read here before this frame's is
+            // written: a still pixel is the same pixel, so it needs no fetch along the motion.)
+            const float moving = length(motion.xy);
+            const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
+            stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
+        }
+        // (The short history (HistoryStride 4): the picture and the age only, the age stored fourth and read here as the
+        // twelfth; the memory's eight, which a blind network reads as zero, not fetched: 16 loads a pixel where 48 were.)
+        const bool shortHistory = g_Frame.HistoryStride == 4u;
+        float moved[12];
+        [unroll] for (uint c = 0; c < 12; ++c)
+        {
+            moved[c] = 0.0;
+            if (!shortHistory || c < 3 || c == 11)
+            {
+                const uint from = shortHistory && c == 11 ? 3u : c;
+                moved[c] = tap.x * HistoryAt(h.p00, from) + tap.y * HistoryAt(uint2(h.p11.x, h.p00.y), from) +
+                           tap.z * HistoryAt(uint2(h.p00.x, h.p11.y), from) + tap.w * HistoryAt(h.p11, from);
+            }
+        }
+        if ((g_Frame.Tests & 256u) != 0 && allAgree)
+        {
+            const float3 cubic = HistoryCubic(h);
+            moved[0] = cubic.r;
+            moved[1] = cubic.g;
+            moved[2] = cubic.b;
+        }
+        // Last frame's picture at this frame's exposure (model.rescale_history), through the curve; as its difference
+        // from the noisy picture (option history_delta), zero where it isn't trusted, beside the trust and the memory.
+        const float ratio = scale / lastScale;
+        const float3 past = ToPu(float3(Expm1Clamped(moved[0]), Expm1Clamped(moved[1]), Expm1Clamped(moved[2])) * ratio);
+        // (Option light_blend: the history is the light, so its difference from the noisy light; else from the noisy picture.)
+        const float3 deltaBase = g_Frame.LightBlend != 0 ? noisy : picturePu;
+        channels[12] = (past.r - deltaBase.r) * trust;
+        channels[13] = (past.g - deltaBase.g) * trust;
+        channels[14] = (past.b - deltaBase.b) * trust;
+        channels[15] = trust;
+        [unroll] for (uint m = 0; m < 8; ++m)
+            if (m < g_Frame.Memory && (g_Frame.Tests & 2u) == 0)
+                channels[16 + m] = moved[3 + m] * trust;
+        held = float4(past, trust);
+        if (g_Frame.HistoryLength != 0)
+        {
+            // (Option history_length: the age as fetched, where trusted (oidn_unet.py: the count x held), and the motion's
+            // length without the jitter's part, over 4, at most 1, a broken motion reading as moving.)
+            age = moved[11] * trust;
+            // (Check 8: the age held to 11 frames, the most a moving training clip (12 frames) ever showed it: if the
+            // ghosting in motion goes, it comes from ages it never learned on while moving. 2026-12-04.)
+            if ((g_Frame.Tests & 8u) != 0)
+                age = min(age, 11.0);
+            age = min(age, g_Frame.AgeCap);
+            float moving = length(motion.xy) / 4.0;
+            moving = isfinite(moving) ? saturate(moving) : 1.0;
+            channels[16 + g_Frame.Memory] = saturate(age / kAgeMax);
+            channels[17 + g_Frame.Memory] = moving;
+            ageMotion = float2(age, moving);
+        }
+    }
+    else if (g_Frame.HistoryLength != 0)
+    {
+        // (No history: the age 0, the motion read anyway, as the network reads it at a clip's first frame.)
+        float moving = length(current[3].xy) / 4.0;
+        moving = isfinite(moving) ? saturate(moving) : 1.0;
+        channels[17 + g_Frame.Memory] = moving;
+        ageMotion = float2(0.0, moving);
+    }
+    if (g_Frame.Footprint != 0)
+    {
+        // (Option footprint_inputs: the reflection's blur on screen and the diffuse hit over the depth, after the memory,
+        // the age and motion and the surface inputs, as oidn_unet.py's forward appends them.)
+        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u);
+        channels[at] = current[5].w;
+        channels[at + 1] = current[6].w;
+    }
+    if (g_Frame.SpecularHistory != 0)
+    {
+        // (Option specular_history: last frame's history fetched again along where what this pixel reflects was, with
+        // the jitter's shift as the surface's fetch; trusted where that motion is valid and lands inside the picture, no
+        // depth test (on a shiny floor the reflection's last place is elsewhere on the floor). In the curve and as its
+        // difference from the noisy light, as the main history; then its trust, the specular share and the roughness.)
+        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+                        + (g_Frame.Footprint != 0 ? 2u : 0u);
+        float specularTrust = 0.0;
+        float3 specularDelta = float3(0.0, 0.0, 0.0);
+        if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
+        {
+            const uint packedMotion = asuint(current[7].w);
+            const float2 reflected = float2(f16tof32(packedMotion), f16tof32(packedMotion >> 16));
+            const float2 position = FetchPosition(pixel, reflected + g_Frame.JitterShift);
+            const float2 top = float2(g_Frame.Width - 1, g_Frame.Height - 1);
+            if (reflected.x > -9000.0 && reflected.y > -9000.0 && all(position >= 0.0) && all(position <= top))
+            {
+                const Taps h = TapsAt(position);
+                const float4 tap = float4((1.0 - h.f.x) * (1.0 - h.f.y), h.f.x * (1.0 - h.f.y), (1.0 - h.f.x) * h.f.y, h.f.x * h.f.y);
+                float3 moved;
+                [unroll] for (uint c = 0; c < 3; ++c)
+                    moved[c] = tap.x * HistoryAt(h.p00, c) + tap.y * HistoryAt(uint2(h.p11.x, h.p00.y), c) +
+                               tap.z * HistoryAt(uint2(h.p00.x, h.p11.y), c) + tap.w * HistoryAt(h.p11, c);
+                const float3 past = ToPu(float3(Expm1Clamped(moved.r), Expm1Clamped(moved.g), Expm1Clamped(moved.b)) * (scale / lastScale));
+                specularTrust = 1.0;
+                specularDelta = past - noisy;
+            }
+        }
+        channels[at] = specularDelta.r * specularTrust;
+        channels[at + 1] = specularDelta.g * specularTrust;
+        channels[at + 2] = specularDelta.b * specularTrust;
+        channels[at + 3] = specularTrust;
+        channels[at + 4] = current[4].w;   // (the specular share)
+        channels[at + 5] = current[1].w;   // (the roughness, as features 12)
+    }
+    if (g_Frame.RawMean != 0)
+    {
+        // (Last of all the inputs, as oidn_unet.py's forward appends them; not hidden by blindness: none of it is the
+        // network's own.)
+        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+                        + (g_Frame.Footprint != 0 ? 2u : 0u) + (g_Frame.SpecularHistory != 0 ? 6u : 0u);
+        const float3 meanPu = ToPu(rawMean.rgb * scale);
+        channels[at] = meanPu.r - noisy.r;
+        channels[at + 1] = meanPu.g - noisy.g;
+        channels[at + 2] = meanPu.b - noisy.b;
+        channels[at + 3] = log2(max(rawMean.w, 1.0)) / 6.0;
+        NewRawMeans.Store4((pixel.y * g_Frame.PaddedWidth + pixel.x) * 16, asuint(rawMean));
+    }
+    if ((g_Frame.Tests & 512u) != 0)
+    {
+        // (Check 512 / option blind_estimate (the research branch's plan, "The history loop"): the network shown no history,
+        // as at a fresh pixel: the history's difference and trust, the memory, the age, and the reflection's history and
+        // its trust read as zero. The blend (Held, Finish) and the keep's age term still use the real ones. Its estimate is
+        // then made from this frame alone, so its errors are new every frame and the blend averages them, where a network
+        // copying its history feeds its own errors back: the slow drift of a still view. oidn_unet.py's columns.)
+        [unroll] for (uint c = 12; c < 16; ++c)
+            channels[c] = 0.0;
+        [unroll] for (uint m = 0; m < 8; ++m)
+            if (m < g_Frame.Memory)
+                channels[16 + m] = 0.0;
+        if (g_Frame.HistoryLength != 0)
+            channels[16 + g_Frame.Memory] = 0.0;
+        if (g_Frame.SpecularHistory != 0)
+        {
+            const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+                            + (g_Frame.Footprint != 0 ? 2u : 0u);
+            [unroll] for (uint k = 0; k < 4; ++k)
+                channels[at + k] = 0.0;
+        }
+    }
+    const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
+    Held.Store4(heldAt, asuint(held));
+    Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, 0.0)));
+
+    if ((g_Frame.InputMaskLow | g_Frame.InputMaskHigh) != 0)
+    {
+        float kept[48];
+        [unroll] for (uint z = 0; z < 48; ++z)
+            kept[z] = 0.0;
+        uint next = 0;
+        [unroll] for (uint c = 0; c < 48; ++c)
+            if (((c < 32 ? g_Frame.InputMaskLow >> c : g_Frame.InputMaskHigh >> (c - 32)) & 1u) != 0)
+                kept[next++] = channels[c];
+        channels = kept;
+    }
+    const uint at = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels * 2;
+    [unroll] for (uint q = 0; q < 24; ++q)
+        if (q * 2 < g_Frame.InChannels)
+            NetworkInput.Store(at + q * 4, f32tof16(channels[q * 2]) | (f32tof16(channels[q * 2 + 1]) << 16));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+
+#ifndef FUSED   // (Finish is the unfused build's: it reads this frame's inputs as Pack, either way, stored them)
+[numthreads(8, 8, 1)]
+void Finish_main(uint3 id : SV_DispatchThreadID)
+{
+    const uint2 pixel = id.xy;
+    if (pixel.x >= g_Frame.PaddedWidth || pixel.y >= g_Frame.PaddedHeight)
+        return;
+    const uint at = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.OutChannels * 2;
+    const uint4 a = NetworkOutput.Load4(at);
+    const uint4 b = NetworkOutput.Load4(at + 16);
+    const uint words[8] = { a.x, a.y, a.z, a.w, b.x, b.y, b.z, b.w };
+    float raw[16];
+    [unroll] for (uint w = 0; w < 8; ++w)
+    {
+        raw[w * 2] = f16tof32(words[w] & 0xffffu);
+        raw[w * 2 + 1] = f16tof32(words[w] >> 16);
+    }
+    // The picture back from the curve, as log(1 + light) at this frame's exposure: the history keeps it so; the memory
+    // bounded to -1..1.
+    const float norm = PuNormScale();
+    // (Hold, the check: a fixed share of the history, times its trust, kept: the blend the design proposes, untrained.)
+    const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
+    const float4 held = asfloat(Held.Load4(heldAt));
+    const float2 ageMotion = asfloat(Held.Load4(heldAt + 16)).xy;
+    // (Option blend: keep = cap x sigmoid(its output 3) x the trust, as oidn_unet.py's forward; else the Hold check. Option
+    // history_length: the logit plus the age's and the motion's direct terms.)
+    float logit = raw[3];
+    if (g_Frame.HistoryLength != 0)
+        logit += g_Frame.KeepAgeX * saturate(ageMotion.x / kAgeMax) + g_Frame.KeepAgeY * ageMotion.y;
+    // (The Hold check, above 0, replaces a blending network's keep too: a still view at 0.98 or 0.99 shows whether a
+    // longer average calms a crawl its 0.95 at most leaves. 2026-12-08: it did nothing for such a network.)
+    float keep = g_Frame.Blend != 0 && g_Frame.Hold <= 0.0 ? g_Frame.KeepCap / (1.0 + exp(-logit)) * held.a
+                                                           : g_Frame.Hold * held.a;
+    if ((g_Frame.Tests & 32768u) == 0 && g_Frame.Blend != 0 && g_Frame.Hold <= 0.0 && g_Frame.HistoryLength != 0)
+        keep = HandKeep(ageMotion, held.a);
+    // (Keep when still, always on for a network that blends, no setting (2026-12-08: "check keep when still is
+    // the answer", "I don't want it a setting"; check 4096 turns it off to compare, the Hold check overrides it). How it
+    // came: (2026-12-08: Hold at 0.99 calmed Bistro's crawl "to dlss levels, but obviously a lot of
+    // ghosting"; the still shot at a forced 0.98, blind: 0.8 x DLSS-RR's noise up to 6 Hz): where the pixel has been
+    // still n frames the keep is at least n / (n + 1), the running mean's share (Yang et al. 2009), up to kStillKeep; the
+    // network's own where that is higher, and wherever anything moves. A light that changes over a still pixel lags by
+    // the mean's length: what the check is for seeing.)
+    if (g_Frame.Blend != 0 && g_Frame.Hold <= 0.0 && (g_Frame.Tests & 4096u) == 0)
+    {
+        const float n = asfloat(Held.Load(heldAt + 24));
+        keep = max(keep, min(kStillKeep, n / (n + 1.0)) * held.a);
+    }
+    const uint memoryAt = g_Frame.Blend != 0 ? 4 : 3;
+    // The estimate, through the curve (0 to 1). Option demod: the network's light times this frame's reflectance (with
+    // the fog's transmittance) plus the noise-free rest, at this frame's exposure, back through the curve: a picture,
+    // blended with the picture history (oidn_unet.py's forward).
+    float est[3] = { min(raw[0], 1.0), min(raw[1], 1.0), min(raw[2], 1.0) };
+    if (g_Frame.Demod != 0 && g_Frame.LightBlend == 0)
+    {
+        const float scaleNow = asfloat(Exposure.Load(4));
+        const float3 reflect = max(Input(Inputs, pixel, 6).rgb, 0.0);
+        const float3 rest = max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0) * scaleNow;
+        [unroll] for (uint e = 0; e < 3; ++e)
+        {
+            const float light = max(PuInverse(est[e] / norm), 0.0);
+            est[e] = PuForward(light * reflect[e] + rest[e]) * norm;
+        }
+    }
+    float history[12];
+    [unroll] for (uint c = 0; c < 3; ++c)
+    {
+        if ((g_Frame.Tests & 128u) != 0 && keep > 0.0)
+        {
+            // (Check 128: the blend in linear light, not the PU curve's space. Averaging noisy values through a curve that
+            // bends like a log reads darker, the more so the noisier the channel: in dim bounce-lit areas red and blue,
+            // noisier than green, darken more: the green tint the author saw on Bistro's and Sponza's floors, gone with no
+            // history, 2026-12-04.)
+            const float now = max(PuInverse(est[c] / norm), 0.0);
+            const float past = max(PuInverse(min(held[c], 1.0) / norm), 0.0);
+            history[c] = log(1.0 + lerp(now, past, keep));
+        }
+        else
+        {
+            const float estimate = keep > 0.0 ? lerp(est[c], held[c], keep) : est[c];
+            history[c] = log(1.0 + max(PuInverse(min(estimate, 1.0) / norm), 0.0));
+        }
+    }
+    // (Option history_length: this frame's age for the next, after the memory: one more where the history held, 1 where it
+    // started afresh.)
+    const float nextAge = held.a > 0.0 ? min(ageMotion.x + 1.0, kAgeMax) : 1.0;
+    const uint h = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.HistoryStride * 4;
+    if (g_Frame.HistoryStride == 4u)
+    {
+        // (The short history: the picture and the age; the memory's outputs, never read again, not squashed or stored.)
+        NewHistory.Store4(h, asuint(float4(history[0], history[1], history[2], g_Frame.HistoryLength != 0 ? nextAge : 0.0)));
+    }
+    else
+    {
+        [unroll] for (uint m = 0; m < 9; ++m)
+            history[3 + m] = m < g_Frame.Memory ? tanh(raw[min(memoryAt + m, 15u)]) : 0.0;
+        if (g_Frame.HistoryLength != 0)
+            history[3 + g_Frame.Memory] = nextAge;
+        NewHistory.Store4(h, asuint(float4(history[0], history[1], history[2], history[3])));
+        NewHistory.Store4(h + 16, asuint(float4(history[4], history[5], history[6], history[7])));
+        NewHistory.Store4(h + 32, asuint(float4(history[8], history[9], history[10], history[11])));
+    }
+
+    if (pixel.x < g_Frame.Width && pixel.y < g_Frame.Height)
+    {
+        const float scale = asfloat(Exposure.Load(4));
+        float3 light = float3(Expm1Clamped(history[0]), Expm1Clamped(history[1]), Expm1Clamped(history[2])) / scale;
+        if ((g_Frame.Tests & 3072u) != 0 && g_Frame.Blend != 0 && (g_Frame.LightBlend != 0 || g_Frame.Demod == 0))
+        {
+            // (Check 1024, always on for a network trained with option crossover, and 2048, wider, untrained: the picture's light = this frame's estimate + the blurred
+            // difference of the blend from the estimate, so the blend gives only the broad band (its long average, which
+            // ended the blotches) and the fine band is this frame's, at this frame's jittered samples: the blend
+            // averaging frames jittered apart on the render-size grid cancels what is finer than the grid, and a blind
+            // network can't put it back. The history itself is blended as before; only the picture changes. A Gaussian
+            // of sigma 1.5 pixels over 5 x 5 (2048: 3 over 9 x 9). The band split: Burt and Adelson 1983. Fable's
+            // review, 2026-12-07. In the curve's space, as the blend.)
+            const bool wide = (g_Frame.Tests & 2048u) != 0;
+            const int radius = wide ? 4 : 2;
+            const float falloff = wide ? 1.0 / 18.0 : 1.0 / 4.5;
+            float3 low = 0.0;
+            float total = 0.0;
+            for (int dy = -radius; dy <= radius; ++dy)
+                for (int dx = -radius; dx <= radius; ++dx)
+                {
+                    // (The picture's edge repeated, not the padding's: oidn_unet.py's crossover_blur.)
+                    const int2 n = clamp(int2(pixel) + int2(dx, dy), int2(0, 0), int2(g_Frame.Width, g_Frame.Height) - 1);
+                    const uint cell = uint(n.y) * g_Frame.PaddedWidth + uint(n.x);
+                    const uint2 o = NetworkOutput.Load2(cell * g_Frame.OutChannels * 2);
+                    const float4 r = float4(f16tof32(o.x & 0xffffu), f16tof32(o.x >> 16), f16tof32(o.y & 0xffffu),
+                                            f16tof32(o.y >> 16));
+                    const float4 was = asfloat(Held.Load4(cell * 32));
+                    float l = r.w;
+                    if (g_Frame.HistoryLength != 0)
+                    {
+                        const float2 am = asfloat(Held.Load2(cell * 32 + 16));
+                        l += g_Frame.KeepAgeX * saturate(am.x / kAgeMax) + g_Frame.KeepAgeY * am.y;
+                    }
+                    float k = (g_Frame.Hold > 0.0 ? g_Frame.Hold : g_Frame.KeepCap / (1.0 + exp(-l))) * was.a;
+                    if ((g_Frame.Tests & 32768u) == 0 && g_Frame.Hold <= 0.0 && g_Frame.HistoryLength != 0)
+                        k = HandKeep(asfloat(Held.Load2(cell * 32 + 16)), was.a);
+                    if (g_Frame.Hold <= 0.0 && (g_Frame.Tests & 4096u) == 0)
+                    {
+                        const float n = asfloat(Held.Load(cell * 32 + 24));
+                        k = max(k, min(kStillKeep, n / (n + 1.0)) * was.a);
+                    }
+                    const float w = exp(-float(dx * dx + dy * dy) * falloff);
+                    low += w * k * (min(was.rgb, 1.0) - min(r.rgb, 1.0));
+                    total += w;
+                }
+            const float3 crossed = saturate(float3(est[0], est[1], est[2]) + low / total);
+            light = float3(max(PuInverse(crossed.r / norm), 0.0), max(PuInverse(crossed.g / norm), 0.0),
+                           max(PuInverse(crossed.b / norm), 0.0)) / scale;
+        }
+        if (g_Frame.LightBlend != 0)
+        {
+            // (Option light_blend: the blended light (the history) times this frame's reflectance with the fog's
+            // transmittance, plus the noise-free rest: the picture, as oidn_unet.py composes it after the blend.)
+            const float3 reflect = max(Input(Inputs, pixel, 6).rgb, 0.0);
+            const float3 rest = max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0);
+            light = light * reflect + rest;
+        }
+        if (g_Frame.View == 2)
+        {
+            // (A network trained on the jittered samples (option nearest_target), below Native: its estimate before the
+            // blend, which sits at this frame's samples; the blend's history would average the jitter back toward the
+            // pixel centres. The enlarging gathers over frames instead. 2026-12-06.)
+            [unroll] for (uint e = 0; e < 3; ++e)
+                light[e] = max(PuInverse(min(est[e], 1.0) / norm), 0.0) / scale;
+            if (g_Frame.LightBlend != 0)
+                light = light * max(Input(Inputs, pixel, 6).rgb, 0.0) + max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0);
+        }
+        if (g_Frame.View == 1)
+        {
+            // (A network that blends (option blend, or the Hold check): the share of last frame's picture the blend kept. Else
+            // the trust it was given, as packed for it: channel 15 of its input, half precision. Not the packed trust for a
+            // blending network: the blind check zeroes that input, and the view read black while the blend kept history,
+            // 2026-12-07.)
+            if (g_Frame.Blend != 0 || g_Frame.Hold > 0.0)
+                light = keep;
+            else
+            {
+                const uint word = NetworkInput.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels * 2 + 15 / 2 * 4);
+                light = f16tof32(word >> 16);
+            }
+        }
+        Picture.Store4((pixel.y * g_Frame.Width + pixel.x) * 16, asuint(float4(light, 1.0)));
+    }
+}
+#endif

@@ -1,0 +1,297 @@
+// RayEngine - RayDenoiser's work around the network, a frame at a time.
+// Copyright (c) 2026 RayEngine contributors.
+
+#include "render/RayDenoiserTemporal.h"
+
+#include "render/RayDenoiserNetwork.h"
+
+#include <donut/engine/ShaderFactory.h>
+#include <nvrhi/utils.h>
+
+#include <algorithm>
+
+namespace ray
+{
+    namespace
+    {
+        constexpr uint32_t kHistoryStride = 12;   // floats a pixel: the picture, the memory (8), the age (a blind network's: 4, SetSize)
+    }
+
+    std::string RayDenoiserTemporal::Load(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaders)
+    {
+        m_device = device;
+        nvrhi::BindingLayoutDesc layout;
+        layout.visibility = nvrhi::ShaderType::Compute;
+        layout.bindings = { nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Constants)) };
+        for (uint32_t i = 0; i < 5; ++i)
+            layout.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(i));
+        for (uint32_t i = 0; i < 7; ++i)
+            layout.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
+        m_layout = device->createBindingLayout(layout);
+
+        auto make = [&](const char* entry, nvrhi::ComputePipelineHandle& pipeline) {
+            nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Frame.hlsl", entry, nullptr,
+                                                              nvrhi::ShaderType::Compute);
+            if (!shader)
+                return false;
+            nvrhi::ComputePipelineDesc desc;
+            desc.CS = shader;
+            desc.bindingLayouts = { m_layout };
+            pipeline = device->createComputePipeline(desc);
+            return bool(pipeline);
+        };
+        // The fused passes: the buffers but this frame's inputs read (it is written: u7), and the renderer's images
+        // (t5 to t15, as Frame.hlsl's FUSED declares them). Missing shaders only leave the engine unfused.
+        {
+            nvrhi::BindingLayoutDesc fused;
+            fused.visibility = nvrhi::ShaderType::Compute;
+            fused.bindings = { nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Constants)) };
+            for (uint32_t i = 1; i < 5; ++i)
+                fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(i));
+            for (uint32_t i = 0; i < 8; ++i)
+                fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
+            for (uint32_t i = 5; i < 16; ++i)
+                fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_SRV(i));
+            m_fusedLayout = device->createBindingLayout(fused);
+            const std::vector<donut::engine::ShaderMacro> defines = { { "FUSED", "1" } };
+            auto makeFused = [&](const char* entry, nvrhi::ComputePipelineHandle& pipeline) {
+                nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Frame.hlsl", entry, &defines,
+                                                                  nvrhi::ShaderType::Compute);
+                if (!shader || !m_fusedLayout)
+                    return;
+                nvrhi::ComputePipelineDesc desc;
+                desc.CS = shader;
+                desc.bindingLayouts = { m_fusedLayout };
+                pipeline = device->createComputePipeline(desc);
+            };
+            makeFused("BlocksFused_main", m_blocksFused);
+            makeFused("PackFused_main", m_packFused);
+        }
+        if (!make("Blocks_main", m_blocks) || !make("Exposure_main", m_exposurePass) || !make("Pack_main", m_pack) ||
+            !make("Finish_main", m_finish))
+            return "its frame shaders aren't there (shaders/raydenoiser/Frame.hlsl)";
+        return {};
+    }
+
+    void RayDenoiserTemporal::SetSize(RayDenoiserNetwork& network, uint32_t width, uint32_t height)
+    {
+        network.SetSize(width, height);
+        m_width = width;
+        m_height = height;
+        m_paddedWidth = network.Width();
+        m_paddedHeight = network.Height();
+        m_inChannels = network.InputPadded();
+        m_outChannels = network.OutputPadded();
+        m_memory = network.File().memory;
+        m_blend = network.File().blend ? 1 : 0;
+        m_keepCap = network.File().keepCap;
+        m_historyLength = network.File().historyLength ? 1 : 0;
+        m_closestDepth = network.File().closestDepth ? 1 : 0;
+        m_surfaceInputs = network.File().surfaceInputs ? 1 : 0;
+        m_demod = network.File().demod ? 1 : 0;
+        m_footprint = network.File().footprint ? 1 : 0;
+        m_trustShare = network.File().trustShare ? 64u : 0u;
+        m_lightBlend = network.File().lightBlend ? 1 : 0;
+        m_specularHistory = network.File().specularHistory ? 1 : 0;
+        m_rawMean = network.File().rawMean ? 1 : 0;
+        m_inputMask[0] = network.File().fullInputChannels ? network.File().inputMask[0] : 0;
+        m_inputMask[1] = network.File().fullInputChannels ? network.File().inputMask[1] : 0;
+        m_blind = (network.File().blindEstimate ? 512u : 0u) | (network.File().crossover ? 1024u : 0u);
+        // (A blind_estimate network reads its memory as zero (check 512, always on for it), so its history is the picture
+        // and the age alone: 4 floats a pixel, not 12, the memory's eight neither fetched in Pack nor squashed and stored
+        // in Finish. Measured on the RTX 5050 laptop, 2026-12-09: 0.15 ms less at Quality, the same picture.)
+        m_historyStride = network.File().blindEstimate ? 4u : kHistoryStride;
+        {
+            const std::vector<std::string>& o = network.File().options;
+            m_centred = std::find(o.begin(), o.end(), "centred_target") != o.end() ? 1 : 0;
+        }
+        m_keepAge[0] = network.File().keepAge[0];
+        m_keepAge[1] = network.File().keepAge[1];
+        m_current = 0;
+        m_fusedSets[0] = m_fusedSets[1] = nullptr;   // (their buffers are made again below)
+        m_fusedImages = {};
+        m_fused = false;
+        m_networkInput = network.Input();
+        m_networkOutput = network.Output();
+
+        auto makeBuffer = [&](uint64_t bytes, const char* name) {
+            nvrhi::BufferDesc desc;
+            desc.byteSize = std::max<uint64_t>(bytes, 16);
+            desc.canHaveRawViews = true;
+            desc.canHaveUAVs = true;
+            desc.debugName = name;
+            desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
+            desc.keepInitialState = true;
+            return m_device->createBuffer(desc);
+        };
+        const uint64_t pixels = uint64_t(width) * height, padded = uint64_t(m_paddedWidth) * m_paddedHeight;
+        m_inputs[0] = makeBuffer(pixels * 128, "RayDenoiser inputs A");   // (eight float4s a pixel: Renderer.hlsl's Gather)
+        m_inputs[1] = makeBuffer(pixels * 128, "RayDenoiser inputs B");
+        m_history[0] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history A");
+        m_history[1] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history B");
+        // (Option raw_mean: the raw light's mean and its count, a float4 a pixel; a token's size without it.)
+        m_rawMeans[0] = makeBuffer(m_rawMean ? padded * 16 : 16, "RayDenoiser raw mean A");
+        m_rawMeans[1] = makeBuffer(m_rawMean ? padded * 16 : 16, "RayDenoiser raw mean B");
+        m_blockMeans = makeBuffer(uint64_t((width + 15) / 16) * ((height + 15) / 16) * 4, "RayDenoiser blocks");
+        m_exposure = makeBuffer(16, "RayDenoiser exposure");
+        m_picture = makeBuffer(pixels * 16, "RayDenoiser picture");
+        m_held = makeBuffer(padded * 32, "RayDenoiser held history");   // (the history through the curve and its trust; the age and the motion's length)
+
+        for (uint32_t i = 0; i < 2; ++i)
+        {
+            nvrhi::BindingSetDesc set;
+            set.bindings = {
+                nvrhi::BindingSetItem::PushConstants(0, sizeof(Constants)),
+                nvrhi::BindingSetItem::RawBuffer_SRV(0, m_inputs[i]),
+                nvrhi::BindingSetItem::RawBuffer_SRV(1, m_inputs[1 - i]),
+                nvrhi::BindingSetItem::RawBuffer_SRV(2, m_history[1 - i]),
+                nvrhi::BindingSetItem::RawBuffer_SRV(3, network.Output()),
+                nvrhi::BindingSetItem::RawBuffer_SRV(4, m_rawMeans[1 - i]),
+                nvrhi::BindingSetItem::RawBuffer_UAV(6, m_rawMeans[i]),
+                nvrhi::BindingSetItem::RawBuffer_UAV(0, m_history[i]),
+                nvrhi::BindingSetItem::RawBuffer_UAV(1, m_blockMeans),
+                nvrhi::BindingSetItem::RawBuffer_UAV(2, m_exposure),
+                nvrhi::BindingSetItem::RawBuffer_UAV(3, network.Input()),
+                nvrhi::BindingSetItem::RawBuffer_UAV(4, m_picture),
+                nvrhi::BindingSetItem::RawBuffer_UAV(5, m_held),
+            };
+            m_sets[i] = m_device->createBindingSet(set, m_layout);
+        }
+    }
+
+    bool RayDenoiserTemporal::SetFused(const FusedImages* images, uint32_t outputWidth, uint32_t outputHeight,
+                                       float pixelAngle)
+    {
+        m_fused = false;
+        if (!images || !m_blocksFused || !m_packFused || !m_inputs[0])
+            return false;
+        const FusedImages& f = *images;
+        if (!f.noisy || !f.gbufferDiffuse || !f.gbufferNormal || !f.viewZ || !f.motion || !f.gbufferSpecular ||
+            !f.diffuseLighting || !f.specularLighting || !f.diffuseFactor || !f.specularFactor)
+            return false;
+        if (!m_fusedSets[0] || !(m_fusedImages == f))
+        {
+            for (uint32_t i = 0; i < 2; ++i)
+            {
+                nvrhi::BindingSetDesc set;
+                set.bindings = {
+                    nvrhi::BindingSetItem::PushConstants(0, sizeof(Constants)),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(1, m_inputs[1 - i]),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(2, m_history[1 - i]),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(3, m_networkOutput),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(4, m_rawMeans[1 - i]),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(0, m_history[i]),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(1, m_blockMeans),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(2, m_exposure),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(3, m_networkInput),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(4, m_picture),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(5, m_held),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(6, m_rawMeans[i]),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(7, m_inputs[i]),
+                    nvrhi::BindingSetItem::Texture_SRV(5, f.noisy),
+                    nvrhi::BindingSetItem::Texture_SRV(6, f.gbufferDiffuse),
+                    nvrhi::BindingSetItem::Texture_SRV(7, f.gbufferNormal),
+                    nvrhi::BindingSetItem::Texture_SRV(8, f.viewZ),
+                    nvrhi::BindingSetItem::Texture_SRV(9, f.motion),
+                    nvrhi::BindingSetItem::Texture_SRV(10, f.gbufferSpecular),
+                    nvrhi::BindingSetItem::Texture_SRV(11, f.diffuseLighting),
+                    nvrhi::BindingSetItem::Texture_SRV(12, f.specularLighting),
+                    nvrhi::BindingSetItem::Texture_SRV(13, f.diffuseFactor),
+                    nvrhi::BindingSetItem::Texture_SRV(14, f.specularFactor),
+                    // (No reflections' motion handed over: the surface's read in its place, never used without the option.)
+                    nvrhi::BindingSetItem::Texture_SRV(15, f.specularMotion ? f.specularMotion : f.motion),
+                };
+                m_fusedSets[i] = m_device->createBindingSet(set, m_fusedLayout);
+            }
+            m_fusedImages = f;
+        }
+        if (!m_fusedSets[0] || !m_fusedSets[1])
+            return false;
+        m_outputWidth = outputWidth;
+        m_outputHeight = outputHeight;
+        m_pixelAngle = pixelAngle;
+        m_fused = true;
+        return true;
+    }
+
+    void RayDenoiserTemporal::Dispatch(nvrhi::ICommandList* commandList, nvrhi::IComputePipeline* pipeline, uint32_t x,
+                                       uint32_t y, bool fused)
+    {
+        // (The passes share one binding set, and nvrhi tracks a set's resources only when the set changes: without
+        // these, Exposure could read the blocks and Pack the scale before the pass before had written them. The
+        // first laptop check, 2026-12-04: frame 600 packed with a scale of 0.)
+        nvrhi::utils::BufferUavBarrier(commandList, m_blockMeans);
+        nvrhi::utils::BufferUavBarrier(commandList, m_exposure);
+        nvrhi::utils::BufferUavBarrier(commandList, m_held);
+        nvrhi::ComputeState state;
+        state.pipeline = pipeline;
+        state.bindings = { fused ? m_fusedSets[m_current] : m_sets[m_current] };
+        commandList->setComputeState(state);
+        commandList->setPushConstants(&m_constants, sizeof(m_constants));
+        commandList->dispatch(x, y, 1);
+    }
+
+    void RayDenoiserTemporal::Expose(nvrhi::ICommandList* commandList, bool starting, float jitterShiftX, float jitterShiftY)
+    {
+        // (nvrhi's push constants hold 128 bytes at most: the blocks' counts are worked out in the shader, the output's
+        // size packed, to stay under.)
+        static_assert(sizeof(Constants) <= nvrhi::c_MaxPushConstantSize);
+        Constants& c = m_constants;
+        c = {};
+        c.historyStride = m_historyStride;
+        c.width = m_width;
+        c.height = m_height;
+        c.paddedWidth = m_paddedWidth;
+        c.paddedHeight = m_paddedHeight;
+        c.inChannels = m_inChannels;
+        c.outChannels = m_outChannels;
+        c.memory = m_memory;
+        c.starting = starting ? 1 : 0;
+        c.jitterShiftX = starting ? 0.f : jitterShiftX;
+        c.jitterShiftY = starting ? 0.f : jitterShiftY;
+        const uint32_t blocksX = (m_width + 15) / 16, blocksY = (m_height + 15) / 16;   // (as Frame.hlsl's BlocksX, BlocksY)
+        c.view = m_view;
+        c.tests = m_tests | m_trustShare | m_blind;
+        c.hold = m_hold;
+        c.blend = m_blend;
+        c.keepCap = m_keepCap;
+        c.historyLength = m_historyLength;
+        c.closestDepth = m_closestDepth;
+        c.keepAgeX = m_keepAge[0];
+        c.keepAgeY = m_keepAge[1];
+        c.ageCap = m_ageCap;
+        c.surfaceInputs = m_surfaceInputs;
+        c.demod = m_demod;
+        c.footprint = m_footprint;
+        c.lightBlend = m_lightBlend;
+        c.centred = m_centred;
+        c.specularHistory = m_specularHistory;
+        c.rawMean = m_rawMean;
+        c.outputSize = (m_outputWidth & 0xffffu) | (m_outputHeight << 16);
+        c.pixelAngle = m_pixelAngle;
+        c.inputMaskLow = m_inputMask[0];
+        c.inputMaskHigh = m_inputMask[1];
+        Dispatch(commandList, m_fused ? m_blocksFused : m_blocks, (blocksX * blocksY + 63) / 64, 1, m_fused);
+        Dispatch(commandList, m_exposurePass, 1, 1);
+    }
+
+    void RayDenoiserTemporal::Pack(nvrhi::ICommandList* commandList)
+    {
+        Dispatch(commandList, m_fused ? m_packFused : m_pack, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8, m_fused);
+    }
+
+    void RayDenoiserTemporal::Finish(nvrhi::ICommandList* commandList)
+    {
+        Dispatch(commandList, m_finish, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8);
+        m_current = 1 - m_current;
+    }
+
+    void RayDenoiserTemporal::Run(nvrhi::ICommandList* commandList, RayDenoiserNetwork& network, bool starting,
+                                  float jitterShiftX, float jitterShiftY)
+    {
+        Expose(commandList, starting, jitterShiftX, jitterShiftY);
+        Pack(commandList);
+        network.Run(commandList);
+        Finish(commandList);
+    }
+}

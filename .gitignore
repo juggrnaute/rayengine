@@ -1,0 +1,27 @@
+# Build output
+/build*/
+/out/
+
+# Downloaded at configure time (DXC) and fetched dependencies
+/external/dxc/
+/external/dxc.archive
+
+# Derived asset cache (rebuilt from source assets)
+/cache/
+
+# Editor / OS clutter
+.vs/
+.vscode/
+*.user
+imgui.ini
+.DS_Store
+Thumbs.db
+
+# Headless renders
+*.png
+!assets/**/*.png
+!docs/**/*.png
+
+# The cloud preview tool's program (tools/cloudsim/build.sh)
+/cloudsim
+__pycache__/
