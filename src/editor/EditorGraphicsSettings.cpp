@@ -273,6 +273,11 @@ namespace ray
                                                                    "divides by the surface under it alone, as before "
                                                                    "2026-12-13: the reflection read far too bright, and "
                                                                    "trees in front of it glowed. To compare.");
+                    flag("Check: uncovered pixels keep old history (the old way)", 262144u, "Where something moves away and "
+                                                                   "uncovers what was behind it, the uncovered pixels start "
+                                                                   "afresh. This lets them take the moving object's history "
+                                                                   "again, as before 2026-12-14: a trail in its colour along "
+                                                                   "its outline. To compare.");
                     flag("Check: the network's own keep", 32768u, "A network that blends: how much of last frame's picture "
                                                                   "to keep comes from a simple rule by default, a running "
                                                                   "average of the pixel's history. This puts the network's own "

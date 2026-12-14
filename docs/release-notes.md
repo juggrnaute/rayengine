@@ -13,6 +13,11 @@ that last saved it, as `savedWith`.
 
 ## 0.1
 
+### Changes
+
+**2026-12-14**
+- **RayDenoiser**: objects that move no longer leave a trail in their colour along their outline (a glowing cube over water, grass against the sky).
+
 ### Initial release
 
 What the engine can do in its first release. Everything here is in the guides beside this page.

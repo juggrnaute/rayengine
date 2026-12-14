@@ -36,7 +36,8 @@ struct FrameConstants
                          // 4096 no keep when still (Finish), 32768 the network's own keep in place of the hand-built one
                          // (HandKeep: the default; its motion cap, in frames, in bits 20 to 27, 0 off),
                          // 1024 the crossover (the picture's fine band from this frame's estimate), 2048 its blur wider,
-                         // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors
+                         // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors,
+                         // 262144 an uncovered pixel's history kept when fetched in place (Pack)
     float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
     uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
     float KeepCap;       // the most it may keep (oidn_unet.py's KEEP_CAP)
@@ -484,7 +485,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
                                          Input(PreviousInputs, uint2(d.p00.x, d.p11.y), 0).a, Input(PreviousInputs, d.p11, 0).a, d.f);
             agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
         }
-        const float trust = inside && agrees ? share : 0.0;
+        float trust = inside && agrees ? share : 0.0;
 
         // (The history fetched with the plain motion, in place, for every network (2026-12-13: "history fetched in
         // place did it"). A network trained on the jittered samples used to fetch it at the jitter's shift (`tested`),
@@ -511,6 +512,14 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             allAgree = abs(sum - 1.0) < 1e-4;
             if (sum > 1e-4)
                 tap = w / max(sum, 1e-4);
+            else if (inPlace && (g_Frame.Tests & 262144u) == 0)
+                trust = 0.0;
+            // (Fetched in place, the trust is still tested at `tested`, up to a pixel away (the jitter's shift). Where
+            // none of the in-place taps agrees, a pixel just uncovered by something that moved, plain bilinear took
+            // the occluder's history (and its age, so a keep near 0.97 at once) while the test, a pixel off, found
+            // the background and trusted it: a trail in the moving object's colour along its outline (the author,
+            // 2026-12-13: a white trail behind an emissive cube over water, dark trails behind grass; Fable's
+            // diagnosis). No agreeing tap where it's fetched, no history. Check 262144 puts the old way back.)
         }
         if (g_Frame.RawMean != 0)
         {

@@ -1419,6 +1419,7 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: unfused passes</strong> (the exposure and the network's input are made straight from the renderer's images; this brings back the pass that copied them into a buffer first, about 0.1 ms slower, to compare: the picture shouldn't change),
 <strong>Check: no keep when still</strong> (a network that blends keeps more of last frame's picture the longer a pixel hasn't moved, up to about 200 frames averaged, and falls back the moment it moves: it calms a still view's slow crawl in dim bounce light, and a light changing over still pixels lags as long; this turns it off, to compare),
 <strong>Check: the network's own keep</strong> (a network that blends keeps a share of last frame's picture set by a simple rule, a running average of the pixel's history; this puts the network's own choice back, to compare) and <strong>Check: motion cap</strong> (off by default; for the simple rule, counts a pixel moving half a pixel a frame or more as at most that many frames: sharper in motion but much noisier),
+<strong>Check: uncovered pixels keep old history (the old way)</strong> (where something moves away and uncovers what was behind it, those pixels start afresh; this lets them take the moving object's history again, as before 2026-12-14, leaving a trail in its colour along its outline; to compare),
 <strong>Check: history at the jitter's shift (the old way)</strong> (a network trained on the jittered samples: last frame's
 picture fetched shifted by the jitter's change, as before 2026-12-13, smoothing a still view's history every frame;
 to compare; off by default), <strong>Check: water's reflection over the seabed (the old way)</strong> (where water or glass is
@@ -14989,6 +14990,11 @@ was built from. Your copy's number is in <strong>Help &gt; About RayEngine</stro
 Console and the log file. A project's file (<code>Project.json</code>) records the number of the engine
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
+<h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-14</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: objects that move no longer leave a trail in their colour along their outline (a glowing cube over water, grass against the sky).</li>
+</ul>
 <h3 id="release-notes-initial-release">Initial release</h3>
 <p>What the engine can do in its first release. Everything here is in the guides beside this page.</p>
 <p><strong>Rendering</strong></p>
