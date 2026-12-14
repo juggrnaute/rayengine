@@ -66,7 +66,10 @@ namespace ray
         file.source = root.get("source", "").asString();
         file.step = root.get("step", 0).asInt();
         for (const Json::Value& v : root["options"])
+        {
             file.options.push_back(v.asString());
+            file.countKeep = file.countKeep || v.asString() == "count_keep";
+        }
         for (const Json::Value& v : root["inputs"])
             file.inputs.push_back(v.asString());
         file.inputChannels = root.get("input_channels", 0).asUInt();

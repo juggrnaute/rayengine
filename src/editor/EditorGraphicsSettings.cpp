@@ -278,11 +278,35 @@ namespace ray
                                                                    "afresh. This lets them take the moving object's history "
                                                                    "again, as before 2026-12-14: a trail in its colour along "
                                                                    "its outline. To compare.");
-                    flag("Check: the network's own keep", 32768u, "A network that blends: how much of last frame's picture "
-                                                                  "to keep comes from a simple rule by default, a running "
-                                                                  "average of the pixel's history. This puts the network's own "
-                                                                  "choice back, to compare. Keep when still works as before "
-                                                                  "either way.");
+                    flag("Check: no fast history (the old way)", 524288u, "RayDenoiser keeps a short average of the last few "
+                                                                   "frames beside its long one and holds the long one "
+                                                                   "close to it, so a light or a shadow that changes "
+                                                                   "settles in a few frames. This turns that off, as "
+                                                                   "before 2026-12-14: changes of light took a second or "
+                                                                   "two to settle on a still view. To compare.");
+                    {
+                        // (The fast history's length and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
+                        int frames = int((tests >> 28) & 3u), band = int((tests >> 30) & 3u);
+                        if (ImGui::Combo("Fast history's length", &frames, "8 frames\0002 frames\0004 frames\00016 frames\0"))
+                        {
+                            tests = (tests & ~(3u << 28)) | (uint32_t(frames) << 28);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How many frames the short average covers. Shorter: changes of light and moving "
+                                              "shadows settle faster and blur less, and a still view may show more grain.");
+                        if (ImGui::Combo("Fast history's band", &band, "1 wobble\0000.5 wobble\0002 wobbles\000None\0"))
+                        {
+                            tests = (tests & ~(3u << 30)) | (uint32_t(band) << 30);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How far the long history may sit from the short average, in the estimate's own "
+                                              "frame-to-frame wobbles. Narrower: less lag left, more grain on a still view.");
+                    }
+                    flag("Check: the other keep", 32768u, "A network that blends: how much of last frame's picture to keep "
+                                                          "is the network's own, learned choice, or, for a network trained "
+                                                          "with it, a simple rule (a running average of the pixel's "
+                                                          "history). This swaps to the other one, to compare. Keep when "
+                                                          "still works as before either way.");
                     // (The motion cap rides in the checks' bits 20 to 27 (Frame.hlsl's HandKeep): the frame's push
                     // constants are at nvrhi's 128 bytes, so no field of its own. It starts off: 2026-12-09, 4 and 8
                     // "way too much noise during motion"; off looks like the network's own keep.)

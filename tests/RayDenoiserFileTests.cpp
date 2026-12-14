@@ -224,7 +224,7 @@ TEST_CASE("RayDenoiser clip: reads, refuses what doesn't fit, and pictures compa
     CHECK(CompareRayDenoiserPictures(reference, engine, 4, 2).largest > 0.6);
 }
 
-TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) reads as net9rq")
+TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) reads as net8rq, with its own keep")
 {
     // (Copied beside the program by the build and packed with it: src/CMakeLists.txt, cmake/Packaging.cmake.)
     const std::filesystem::path path = std::filesystem::path(RAY_SOURCE_DIR) / "assets" / "raydenoiser" / "raydenoiser.rdnn";
@@ -233,7 +233,9 @@ TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) 
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     RayDenoiserFile file;
     CHECK(ParseRayDenoiserFile(bytes, file).empty());
-    CHECK(file.source == "net9rq");
+    // (net8rq since 2026-12-14: its learned keep handles moving shadows far better than net9rq's count rule, the author.)
+    CHECK(file.source == "net8rq");
+    CHECK(!file.countKeep);
     CHECK(file.blend);
     CHECK(file.lightBlend);
 }

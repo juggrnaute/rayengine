@@ -37,7 +37,8 @@ struct FrameConstants
                          // (HandKeep: the default; its motion cap, in frames, in bits 20 to 27, 0 off),
                          // 1024 the crossover (the picture's fine band from this frame's estimate), 2048 its blur wider,
                          // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors,
-                         // 262144 an uncovered pixel's history kept when fetched in place (Pack)
+                         // 262144 an uncovered pixel's history kept when fetched in place (Pack),
+                         // 524288 no fast history (the long one not held to it; kFastFrames)
     float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
     uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
     float KeepCap;       // the most it may keep (oidn_unet.py's KEEP_CAP)
@@ -120,6 +121,33 @@ static const float kRawMeanFrames = 32.0;
 static const float kRawMeanMoving = 8.0;
 static const float kRawMeanStill = 0.5;
 static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about 200 frames; the author's pick, 2026-12-08)
+// The fast history (2026-12-14: with the camera still, the sun moving, lights switching and moving objects'
+// shadows took 1 to 2 seconds to settle; DLSS is instant. A still pixel keeps about 200 frames and the depth test asks
+// only whether the surface is the same, never whether its light is). Beside the long history, a short running mean of
+// the network's estimate (FastFrames frames; RawMeans' buffers, free when the network has no raw_mean option)
+// and the mean square of the estimate's step from it (how much the estimate wobbles here from frame to frame). Each
+// frame, the long history is held to the short mean, give or take FastBand wobbles + kFastFloor: the change detector
+// of two averaging lengths, and variance clipping's bound (Salvi 2016, for anti-aliasing's history) taken over time in
+// place of over neighbours. Not a trigger: where nothing changes the long history already sits inside the band, and a
+// brush against it is a small pull, not a restart. Where it's held, the counts (the age, keep when still's) come down
+// toward FastFrames the further outside it was, so the long history catches up as a running mean from
+// the change on. Only for a network that blends light (light_blend) without raw_mean. Check 524288 turns it off.
+// Its length and band, from Tests' bits 28 to 31 while they're being tuned (2026-12-14: at 8 frames moving
+// shadows still blurred, the short mean itself trailing a shadow by its length; but at 4 "too much stillframe noise",
+// so 8 stays the default): bits 28 and 29 the frames (0: 8, the default; 1: 2; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 1; 1: 0.5; 2: 2; 3: none, the floor alone).
+static const float kFastRestart = 1.0;   // (the frames a pixel's counts come down to where its light plainly changed)
+static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % change of light)
+float FastFrames()
+{
+    const uint pick = (g_Frame.Tests >> 28) & 3u;
+    return pick == 0 ? 8.0 : pick == 1 ? 2.0 : pick == 2 ? 4.0 : 16.0;
+}
+float FastBand()
+{
+    const uint pick = (g_Frame.Tests >> 30) & 3u;
+    return pick == 0 ? 1.0 : pick == 1 ? 0.5 : pick == 2 ? 2.0 : 0.0;
+}
+
 static const float kAgeMax = 32.0;   // (oidn_unet.py's HISTORY_LENGTH_MAX: the age stops here)
 
 // The hand-built keep, the default for a network that blends and carries the age (2026-12-09: "can we just have
@@ -452,6 +480,10 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     float age = 0.0;
     float2 ageMotion = float2(0.0, 0.0);   // (option history_length: the age and the motion's length, for Finish)
     float stillFrames = 0.0;               // (keep when still: how many frames running this pixel hasn't moved)
+    // (The fast history, moved to this pixel: the short mean through the curve at this frame's exposure, and the wobble;
+    // w under 0: none (a cut, or the history not trusted). For Finish, through NewRawMeans.)
+    const bool fastHistory = g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0;
+    float4 fastMoved = float4(0.0, 0.0, 0.0, -1.0);
     if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
     {
         const float3 motion = current[3].xyz;
@@ -556,6 +588,29 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             const float moving = length(motion.xy);
             const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
             stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
+        }
+        if (fastHistory && trust > 0.0)
+        {
+            // (Fetched as the raw mean is: with the motion, in place where still, from the taps whose depth agrees.)
+            const Taps r = TapsAt(FetchPosition(pixel, motion.xy));
+            float4 rt = float4((1.0 - r.f.x) * (1.0 - r.f.y), r.f.x * (1.0 - r.f.y), (1.0 - r.f.x) * r.f.y, r.f.x * r.f.y);
+            if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+            {
+                const float4 w = AgreeingWeights(r, expected);
+                const float sum = w.x + w.y + w.z + w.w;
+                if (sum > 1e-4)
+                    rt = w / max(sum, 1e-4);
+            }
+            const float4 a = RawMeanAt(r.p00), b = RawMeanAt(uint2(r.p11.x, r.p00.y)), c = RawMeanAt(uint2(r.p00.x, r.p11.y)),
+                         e = RawMeanAt(r.p11);
+            // (A tap with no fast history (w under 0) leaves the pixel without one this frame.)
+            if (a.w >= 0.0 && b.w >= 0.0 && c.w >= 0.0 && e.w >= 0.0)
+            {
+                const float4 was = rt.x * a + rt.y * b + rt.z * c + rt.w * e;
+                const float3 light = float3(Expm1Clamped(was.r), Expm1Clamped(was.g), Expm1Clamped(was.b)) * (scale / lastScale);
+                if (all(isfinite(was)))
+                    fastMoved = float4(ToPu(light), max(was.w, 0.0));
+            }
         }
         // (The short history (HistoryStride 4): the picture and the age only, the age stored fourth and read here as the
         // twelfth; the memory's eight, which a blind network reads as zero, not fetched: 16 loads a pixel where 48 were.)
@@ -699,6 +754,8 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
     Held.Store4(heldAt, asuint(held));
     Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, 0.0)));
+    if (fastHistory)
+        NewRawMeans.Store4((pixel.y * g_Frame.PaddedWidth + pixel.x) * 16, asuint(fastMoved));
 
     if ((g_Frame.InputMaskLow | g_Frame.InputMaskHigh) != 0)
     {
@@ -782,6 +839,55 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             est[e] = PuForward(light * reflect[e] + rest[e]) * norm;
         }
     }
+    // (The fast history, above kFastFrames: this frame's estimate into the short mean, the long history held to it.)
+    float3 past = min(held.rgb, 1.0);
+    const float kFastFrames = FastFrames(), kFastBand = FastBand();
+    float fastLimit = -1.0;   // (not under 0: the counts come down to this many frames)
+    if (g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0)
+    {
+        const uint fastAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 16;
+        const float4 moved = asfloat(NewRawMeans.Load4(fastAt));
+        const float3 now = float3(est[0], est[1], est[2]);
+        float3 fast = now;
+        float wobble = 0.0;
+        if (moved.w >= 0.0 && held.a > 0.0)
+        {
+            const float frames = min(ageMotion.x + 1.0, kFastFrames);
+            const float3 step = now - moved.rgb;
+            fast = moved.rgb + step / frames;
+            // (The wobble: the step's mean square over the same frames, a frame's share capped at twice the wobble,
+            // so a real change, which is what the band is there to catch, widens it only slowly.)
+            // (Capped from the first frame after the wobble's start, not only at the mean's full length: a restart
+            // brings the frames down, and uncapped there, the steps of a shadow still crossing the pixel went straight
+            // into the wobble, widening the band just where the change was: the hand-built keep left more of a moving
+            // shadow's trail than a low keep everywhere did, 2026-12-14 09:26.)
+            float square = dot(step, step) / 3.0;
+            if (moved.w > 0.0)
+                square = min(square, 2.0 * moved.w + 4.0 * kFastFloor * kFastFloor);
+            wobble = lerp(moved.w, square, 1.0 / frames);
+            if (keep > 0.0)
+            {
+                const float band = kFastBand * sqrt(wobble) + kFastFloor;
+                const float3 out3 = abs(past - fast) / band;
+                const float over = max(out3.r, max(out3.g, out3.b));
+                if (over > 1.0)
+                {
+                    past = clamp(past, fast - band, fast + band);
+                    // (How far the counts come down: none at the band's edge, to kFastRestart at twice it and beyond:
+                    // a real change, since both sides are means (the short one's own noise is about a quarter of a
+                    // wobble). The age coming down restarts the short mean too (its frames above), so neither trails
+                    // the change. To kFastFrames only, a moving shadow stayed blurred (2026-12-14); the
+                    // network's own keep, low everywhere, cleared it but "gets noisy like crazy on bistro".)
+                    fastLimit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(over - 1.0));
+                    keep = min(keep, fastLimit / (fastLimit + 1.0));
+                    Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
+                }
+            }
+        }
+        const float3 kept = float3(log(1.0 + max(PuInverse(fast.r / norm), 0.0)), log(1.0 + max(PuInverse(fast.g / norm), 0.0)),
+                                   log(1.0 + max(PuInverse(fast.b / norm), 0.0)));
+        NewRawMeans.Store4(fastAt, asuint(float4(kept, wobble)));
+    }
     float history[12];
     [unroll] for (uint c = 0; c < 3; ++c)
     {
@@ -792,18 +898,18 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             // noisier than green, darken more: the green tint the author saw on Bistro's and Sponza's floors, gone with no
             // history, 2026-12-04.)
             const float now = max(PuInverse(est[c] / norm), 0.0);
-            const float past = max(PuInverse(min(held[c], 1.0) / norm), 0.0);
-            history[c] = log(1.0 + lerp(now, past, keep));
+            const float before = max(PuInverse(past[c] / norm), 0.0);
+            history[c] = log(1.0 + lerp(now, before, keep));
         }
         else
         {
-            const float estimate = keep > 0.0 ? lerp(est[c], held[c], keep) : est[c];
+            const float estimate = keep > 0.0 ? lerp(est[c], past[c], keep) : est[c];
             history[c] = log(1.0 + max(PuInverse(min(estimate, 1.0) / norm), 0.0));
         }
     }
     // (Option history_length: this frame's age for the next, after the memory: one more where the history held, 1 where it
     // started afresh.)
-    const float nextAge = held.a > 0.0 ? min(ageMotion.x + 1.0, kAgeMax) : 1.0;
+    const float nextAge = held.a > 0.0 ? min((fastLimit >= 0.0 ? min(ageMotion.x, fastLimit) : ageMotion.x) + 1.0, kAgeMax) : 1.0;
     const uint h = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.HistoryStride * 4;
     if (g_Frame.HistoryStride == 4u)
     {

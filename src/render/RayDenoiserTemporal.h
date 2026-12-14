@@ -104,6 +104,7 @@ namespace ray
         uint32_t m_rawMean = 0;      // option raw_mean: the raw light's mean kept beside the network, four inputs
         nvrhi::BufferHandle m_rawMeans[2];
         uint32_t m_inputMask[2] = { 0, 0 };   // the inputs the file keeps (0: all): a blind network's dropped at export
+        uint32_t m_ownKeep = 0;      // 32768 for a network with a learned keep (no option count_keep): Frame.hlsl's check 32768, flipped
         uint32_t m_blind = 0;        // options blind_estimate (check 512) and crossover (1024): trained, always on   // option specular_history: the history fetched again along the reflection's motion
         struct Constants
         {

@@ -87,6 +87,7 @@ namespace ray
         // Option raw_mean: the raw light the network reads, averaged over up to 32 frames beside it (reprojected, depth
         // tested; never the network's output), as four inputs after all the others (Frame.hlsl's Pack).
         bool rawMean = false;
+        bool countKeep = false;                 // option count_keep: trained with the hand-built keep (the count rule), so its own keep output means nothing; without it the network's own, learned keep is used
         // Option nearest_target: trained on the jittered samples (each frame's target where its sample landed), so below
         // Native its estimate before the blend is enlarged, placed at the jitter (2026-12-06).
         bool jittered = false;

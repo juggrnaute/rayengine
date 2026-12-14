@@ -96,6 +96,7 @@ namespace ray
         m_rawMean = network.File().rawMean ? 1 : 0;
         m_inputMask[0] = network.File().fullInputChannels ? network.File().inputMask[0] : 0;
         m_inputMask[1] = network.File().fullInputChannels ? network.File().inputMask[1] : 0;
+        m_ownKeep = network.File().countKeep ? 0u : 32768u;
         m_blind = (network.File().blindEstimate ? 512u : 0u) | (network.File().crossover ? 1024u : 0u);
         // (A blind_estimate network reads its memory as zero (check 512, always on for it), so its history is the picture
         // and the age alone: 4 floats a pixel, not 12, the memory's eight neither fetched in Pack nor squashed and stored
@@ -129,9 +130,10 @@ namespace ray
         m_inputs[1] = makeBuffer(pixels * 128, "RayDenoiser inputs B");
         m_history[0] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history A");
         m_history[1] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history B");
-        // (Option raw_mean: the raw light's mean and its count, a float4 a pixel; a token's size without it.)
-        m_rawMeans[0] = makeBuffer(m_rawMean ? padded * 16 : 16, "RayDenoiser raw mean A");
-        m_rawMeans[1] = makeBuffer(m_rawMean ? padded * 16 : 16, "RayDenoiser raw mean B");
+        // (Option raw_mean: the raw light's mean and its count, a float4 a pixel. Without it, the fast history: the
+        // estimate's short mean and its wobble (Frame.hlsl, kFastFrames), a float4 a pixel too.)
+        m_rawMeans[0] = makeBuffer(padded * 16, "RayDenoiser raw mean or fast history A");
+        m_rawMeans[1] = makeBuffer(padded * 16, "RayDenoiser raw mean or fast history B");
         m_blockMeans = makeBuffer(uint64_t((width + 15) / 16) * ((height + 15) / 16) * 4, "RayDenoiser blocks");
         m_exposure = makeBuffer(16, "RayDenoiser exposure");
         m_picture = makeBuffer(pixels * 16, "RayDenoiser picture");
@@ -251,7 +253,10 @@ namespace ray
         c.jitterShiftY = starting ? 0.f : jitterShiftY;
         const uint32_t blocksX = (m_width + 15) / 16, blocksY = (m_height + 15) / 16;   // (as Frame.hlsl's BlocksX, BlocksY)
         c.view = m_view;
-        c.tests = m_tests | m_trustShare | m_blind;
+        // (The keep follows the file: a network trained with the count rule (option count_keep, net9rq) blends by the
+        // hand-built keep, any other by its own, learned keep (net8rq, the bundled one from 2026-12-14: the author, moving
+        // shadows "a much better job"). Check 32768 swaps them, to compare.)
+        c.tests = (m_tests ^ m_ownKeep) | m_trustShare | m_blind;
         c.hold = m_hold;
         c.blend = m_blend;
         c.keepCap = m_keepCap;

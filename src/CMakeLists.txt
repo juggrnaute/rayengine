@@ -552,7 +552,7 @@ if (RAY_FSR_FOUND)
     # (Beside the exe, every configuration's: bin/. Game builds and the shareable build take every DLL there.)
     configure_file("${RAY_FSR_DIR}/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll" "${CMAKE_BINARY_DIR}/bin/amd_fidelityfx_dx12.dll" COPYONLY)
 endif()
-# RayDenoiser's network (net9rq; 2026-12-13: RayDenoiser 1 done) beside the program, where the editor and the player
+# RayDenoiser's network (net8rq, with its learned keep, since 2026-12-14; net9rq before) beside the program, where the editor and the player
 # look for it and game builds take it from: copied from assets/raydenoiser each time the build is set up. A different
 # network to try goes in with --raydenoiser <file.rdnn>; one copied over this by hand is replaced at the next setup.
 configure_file("${CMAKE_SOURCE_DIR}/assets/raydenoiser/raydenoiser.rdnn" "${CMAKE_BINARY_DIR}/bin/raydenoiser.rdnn" COPYONLY)

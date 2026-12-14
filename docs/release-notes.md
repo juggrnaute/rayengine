@@ -16,6 +16,8 @@ that last saved it, as `savedWith`.
 ### Changes
 
 **2026-12-14**
+- **RayDenoiser**: the shadows of moving objects follow them far more closely: the network now decides itself how much of the past to keep.
+- **RayDenoiser**: lighting that changes settles in a few frames instead of a second or two on a still view: the sun moving, lights and glowing objects switching on or off, and the shadows of moving objects.
 - **RayDenoiser**: objects that move no longer leave a trail in their colour along their outline (a glowing cube over water, grass against the sky).
 
 ### Initial release
