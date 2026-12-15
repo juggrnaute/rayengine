@@ -29,15 +29,17 @@ struct FrameConstants
     uint View;           // 0 the picture; 1 the history's trust (white where last frame's picture is used); 2 the estimate
                          // before the blend (a network trained on the jittered samples, below Native)
     uint Tests;          // checks, to look at (Fable's review, 2026-12-04): 1 no history, 2 no memory, 4 exposure frozen,
-                         // 8 the history's age held to 11, 16 the plain depth test (ghosting at Performance),
+                         // 8 no neighbourhood change test (kChangeBand; Finish), 16 the plain depth test (ghosting at Performance),
                          // 32 the four-pixel test needing half the weight to agree, 64 the trust as the agreeing share,
                          // 128 the blend in linear light, 256 the history's picture fetched with a cubic, 512 the network
                          // blind to its history (option blind_estimate sets it: the blend alone keeps the history),
                          // 4096 no keep when still (Finish), 32768 the network's own keep in place of the hand-built one
-                         // (HandKeep: the default; its motion cap, in frames, in bits 20 to 27, 0 off),
+                         // (HandKeep), bits 20 to 23 the change test's band in half wobbles (0: kChangeBand), 16777216 its
+                         // median in place of its mean,
                          // 1024 the crossover (the picture's fine band from this frame's estimate), 2048 its blur wider,
                          // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors,
                          // 262144 an uncovered pixel's history kept when fetched in place (Pack),
+                         // 131072 glass and water seen first not tested (the glass test, DepthAgrees; fused only),
                          // 524288 no fast history (the long one not held to it; kFastFrames)
     float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
     uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
@@ -137,6 +139,44 @@ static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about
 // so 8 stays the default): bits 28 and 29 the frames (0: 8, the default; 1: 2; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 1; 1: 0.5; 2: 2; 3: none, the floor alone).
 static const float kFastRestart = 1.0;   // (the frames a pixel's counts come down to where its light plainly changed)
 static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % change of light)
+// The neighbourhood change test (2026-12-14, after the fast history: "shadows are not really improved much"; "the
+// shadows are still definitely a bit ghosty". The short mean answers a change only after about its own length, and a
+// moving shadow's edge is somewhere new every frame). The same question asked across pixels in place of across frames,
+// so it can answer in the frame the light changes: this frame's estimate less the history, averaged over the pixel and
+// eight round it kChangeStep apart (the differencing and the test against the noise of image change detection: Radke,
+// Andra, Al-Kofahi and Roysam, "Image change detection algorithms: a systematic survey", IEEE Trans. Image Processing,
+// 2005). Noise differs from pixel to pixel and averages down; a light that changed moves them all the same way. The
+// evidence at a pixel is the smaller of that mean and the pixel's own difference, where they have the same sign (else
+// none): the mean alone would restart a ring of unchanged pixels round every moving shadow, the pixel alone is one
+// noisy sample. A history fetched between pixels in motion is blurred, which moves light across an edge but keeps its
+// mean, so a still shadow's edge under a moving camera mostly cancels. Against the same band as the fast history's, in
+// kChangeBand wobbles, and to the same end: the counts come down, so the history restarts as a running mean. Only where
+// the fast history runs (its wobble is the noise's measure). Check 8 turns it off.
+// First build (2026-12-15 08:25): "looks like shadows are fixed, but there's grain back in the walls of zero day",
+// "grain and flicker", "same with bistro": at 1 wobble the mean fires on noise (the wobble's frame's share is capped, so
+// it reads low where the estimate's noise has a long tail, and a bright clump a few pixels wide moves the mean and the
+// pixel together). Two things to try, from Tests while they're tuned: the band, bits 20 to 23 in half wobbles (0:
+// kChangeBand), and bit 24, the nine differences' median in place of their mean (a clump under half the taps can't
+// move a median; a shadow's trail, wider than the taps, can).
+// (2026-12-15 09:46, the band at the slider's most, 15 half wobbles: "it fixed it", "make that default".)
+static const float kChangeBand = 7.5;
+float ChangeBand()
+{
+    const uint pick = (g_Frame.Tests >> 20) & 15u;
+    return pick == 0 ? kChangeBand : 0.5 * float(pick);
+}
+// (The median of nine, a channel at a time: Paeth's exchanges, Graphics Gems, 1990.)
+void ChangeSort(inout float3 a, inout float3 b) { const float3 low = min(a, b); b = max(a, b); a = low; }
+float3 ChangeMedian(float3 v[9])
+{
+    ChangeSort(v[1], v[2]); ChangeSort(v[4], v[5]); ChangeSort(v[7], v[8]); ChangeSort(v[0], v[1]); ChangeSort(v[3], v[4]);
+    ChangeSort(v[6], v[7]); ChangeSort(v[1], v[2]); ChangeSort(v[4], v[5]); ChangeSort(v[7], v[8]); ChangeSort(v[0], v[3]);
+    ChangeSort(v[5], v[8]); ChangeSort(v[4], v[7]); ChangeSort(v[3], v[6]); ChangeSort(v[1], v[4]); ChangeSort(v[2], v[5]);
+    ChangeSort(v[4], v[7]); ChangeSort(v[4], v[2]); ChangeSort(v[6], v[4]); ChangeSort(v[4], v[2]);
+    return v[4];
+}
+static const int kChangeStep = 3;        // (pixels between its taps: the estimate's noise is in clumps of about two)
+static const float kChangeTaps = 5.0;    // (of the nine, with a history, for a verdict)
 float FastFrames()
 {
     const uint pick = (g_Frame.Tests >> 28) & 3u;
@@ -153,15 +193,13 @@ static const float kAgeMax = 32.0;   // (oidn_unet.py's HISTORY_LENGTH_MAX: the 
 // The hand-built keep, the default for a network that blends and carries the age (2026-12-09: "can we just have
 // the motion cap at 32 by default (count rule)? ... no need to retrain it yet"; check 32768 puts the network's own keep
 // back, to compare; the research branch's plan, "The keep test"; run.py --count-keep): the running mean's share, frames / (frames + 1), at most the network's cap, times the trust, where
-// frames is the history's age, held to the motion cap (Tests' bits 20 to 27; 0: no cap) where the pixel moves half a
+// frames is the history's age, held to the motion cap (gone, 2026-12-15: its bits are the change test's; 0, no cap, was the default) where the pixel moves half a
 // pixel a frame or more, to the full age where it is still, in between in between. A moving history is fetched between
 // pixels every frame, so it is worth fewer frames than its age. ageMotion: the age (after the age cap) and the motion's
 // length over 4, at most 1 (Pack's), so half a pixel is 0.125.
 float HandKeep(float2 ageMotion, float trust)
 {
-    const float cap = float((g_Frame.Tests >> 20) & 255u);
-    const float still = saturate(1.0 - ageMotion.y * 8.0);
-    const float frames = cap > 0.0 ? min(ageMotion.x, cap + (kAgeMax - cap) * still) : ageMotion.x;
+    const float frames = ageMotion.x;
     return min(frames / (frames + 1.0), g_Frame.KeepCap) * trust;
 }
 
@@ -355,8 +393,26 @@ float Blend(float a, float b, float c, float d, float2 f)
 
 // model.warp's closest_depth test at one of the four pixels round a fetch: last frame's depth there within 5% of what this
 // pixel's depth was expected to be.
+// The glass test (fused passes; check 131072 off): glass or water seen first leaves the depth and the motion of what is
+// behind it, so the depth test can't see it come or go: a glass ball crossing the sea kept the history of where it had
+// been (2026-12-14). The renderer hands the first glass's depth as last frame's camera saw that point (the
+// motion's w, GBufferCommon.hlsli; 0: no glass first), stored a frame in part 6's w (nothing reads it there: Finish
+// takes part 6's rgb). A tap agrees where it had glass first if this pixel has and none if it hasn't, and the glass
+// was within kGlassAgree of as far: wide, since what was stored is a frame old in a moving camera (a fifth of the
+// depth a frame is a fast flight low over the sea), and a ball in front of the sea is far nearer than the sea behind.
+static float s_GlassNow = -1.0;   // this pixel's, set by Pack; under 0: no test
+static const float kGlassAgree = 0.15;
+
 bool DepthAgrees(uint2 p, float expected)
 {
+#ifdef FUSED
+    if (s_GlassNow >= 0.0)
+    {
+        const float was = Input(PreviousInputs, p, 6).w;
+        if (s_GlassNow > 0.0 ? !(was > 0.0 && abs(was - s_GlassNow) <= kGlassAgree * s_GlassNow) : was > 0.0)
+            return false;
+    }
+#endif
     return abs(Input(PreviousInputs, p, 0).a - expected) <= 0.05 * max(expected, 1e-3);
 }
 
@@ -430,12 +486,14 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     {
         const uint2 inside = min(pixel, uint2(g_Frame.Width - 1, g_Frame.Height - 1));
         GatherParts(inside, OutputPixelOf(inside), g_Frame.PixelAngle, (g_Frame.Tests & 65536u) == 0, current);
+        s_GlassNow = (g_Frame.Tests & 131072u) == 0 ? max(t_Motion[inside].w, 0.0) : -1.0;
         if (pixel.x < g_Frame.Width && pixel.y < g_Frame.Height)
         {
             const uint to = (pixel.y * g_Frame.Width + pixel.x) * 128;
             NewInputs.Store4(to, asuint(current[0]));
             NewInputs.Store4(to + 48, asuint(current[3]));
-            NewInputs.Store4(to + 96, asuint(current[6]));
+            // (Part 6's w stored as the glass test's depth, not the footprint: only its rgb is read back.)
+            NewInputs.Store4(to + 96, asuint(float4(current[6].rgb, max(t_Motion[inside].w, 0.0))));
             NewInputs.Store4(to + 112, asuint(current[7]));
         }
     }
@@ -652,10 +710,6 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             // (Option history_length: the age as fetched, where trusted (oidn_unet.py: the count x held), and the motion's
             // length without the jitter's part, over 4, at most 1, a broken motion reading as moving.)
             age = moved[11] * trust;
-            // (Check 8: the age held to 11 frames, the most a moving training clip (12 frames) ever showed it: if the
-            // ghosting in motion goes, it comes from ages it never learned on while moving. 2026-12-04.)
-            if ((g_Frame.Tests & 8u) != 0)
-                age = min(age, 11.0);
             age = min(age, g_Frame.AgeCap);
             float moving = length(motion.xy) / 4.0;
             moving = isfinite(moving) ? saturate(moving) : 1.0;
@@ -881,6 +935,45 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                     fastLimit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(over - 1.0));
                     keep = min(keep, fastLimit / (fastLimit + 1.0));
                     Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
+                }
+                if ((g_Frame.Tests & 8u) == 0)
+                {
+                    // (The neighbourhood change test, above kChangeBand. The history as Pack moved it, before the hold
+                    // above: Held's rgb and trust, which this pass only reads; the estimates as the network left them.)
+                    const float3 own = now - min(held.rgb, 1.0);
+                    float3 sum = 0.0;
+                    float taps = 0.0;
+                    float3 each[9];   // (for the median: a tap with no history counts as no difference)
+                    [unroll] for (int ty = -1; ty <= 1; ++ty)
+                    {
+                        [unroll] for (int tx = -1; tx <= 1; ++tx)
+                        {
+                            const int2 q = clamp(int2(pixel) + int2(tx, ty) * kChangeStep, int2(0, 0),
+                                                 int2(g_Frame.PaddedWidth, g_Frame.PaddedHeight) - 1);
+                            const float4 was = asfloat(Held.Load4((q.y * g_Frame.PaddedWidth + q.x) * 32));
+                            const uint2 two = NetworkOutput.Load2((q.y * g_Frame.PaddedWidth + q.x) * g_Frame.OutChannels * 2);
+                            const float3 there = float3(f16tof32(two.x & 0xffffu), f16tof32(two.x >> 16), f16tof32(two.y & 0xffffu));
+                            const float has = was.a > 0.0 ? 1.0 : 0.0;   // (no history there: no say)
+                            each[(ty + 1) * 3 + tx + 1] = (min(there, 1.0) - min(was.rgb, 1.0)) * has;
+                            sum += each[(ty + 1) * 3 + tx + 1];
+                            taps += has;
+                        }
+                    }
+                    if (taps >= kChangeTaps)
+                    {
+                        float3 mean = sum / taps;
+                        if ((g_Frame.Tests & 16777216u) != 0)
+                            mean = ChangeMedian(each);
+                        const float3 both = min(abs(mean), abs(own)) * saturate(sign(mean * own));
+                        const float changed = max(both.r, max(both.g, both.b)) / (ChangeBand() * sqrt(wobble) + kFastFloor);
+                        if (changed > 1.0)
+                        {
+                            const float limit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(changed - 1.0));
+                            fastLimit = fastLimit >= 0.0 ? min(fastLimit, limit) : limit;
+                            keep = min(keep, fastLimit / (fastLimit + 1.0));
+                            Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
+                        }
+                    }
                 }
             }
         }

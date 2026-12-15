@@ -227,9 +227,6 @@ namespace ray
                     flag("Check: no memory", 2u, "Its memory channels read as zero: if the flicker calms, they feed it back.");
                     flag("Check: exposure frozen", 4u, "Its brightness scale held where it is: if the flicker calms, the scale "
                                                        "pumps.");
-                    flag("Check: history age to 11", 8u, "A network that reads its history's age: the age held to 11 frames, the "
-                                                         "most it saw while moving in training. If ghosting in motion goes, it "
-                                                         "comes from older history it never learned to doubt.");
                     flag("Check: plain depth test", 16u, "A network trained with the four-pixel depth test: the plain one instead. "
                                                          "If ghosting at edges goes, the looser test lets old surfaces through.");
                     flag("Check: depth test, half must agree", 32u, "The four-pixel depth test passing only where at least half "
@@ -278,6 +275,33 @@ namespace ray
                                                                    "afresh. This lets them take the moving object's history "
                                                                    "again, as before 2026-12-14: a trail in its colour along "
                                                                    "its outline. To compare.");
+                    flag("Check: glass keeps old history (the old way)", 131072u, "Glass and water hand RayDenoiser the depth "
+                                                                   "of what is behind them, so it could not see a glass "
+                                                                   "object arrive or leave. It is now told how far the first "
+                                                                   "glass is, and starts those pixels afresh. This turns that "
+                                                                   "off, as before 2026-12-14: a glass ball moving over water "
+                                                                   "leaves a ghost of itself. To compare.");
+                    flag("Check: no neighbourhood change test (the old way)", 8u,
+                         "The history no longer restarted where this frame's light, averaged over a pixel and those round it, "
+                         "differs from the history's by more than its noise. If a moving shadow's trail comes back, the test "
+                         "was clearing it; if a still view's grain goes, the test is firing on noise.");
+                    {
+                        // (The change test's band and its median while they're tuned: Tests' bits 20 to 24, Frame.hlsl.)
+                        int band = int((tests >> 20) & 15u);
+                        ImGui::SetNextItemWidth(120.f);
+                        if (ImGui::SliderInt("Change test's band", &band, 0, 15, band == 0 ? "7.5 wobbles" : "%d half wobbles"))
+                        {
+                            tests = (tests & ~(15u << 20)) | (uint32_t(band) << 20);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How big a change of light the neighbourhood change test answers to, in halves of "
+                                              "the pixel's own frame-to-frame noise. Higher: less grain and flicker on still "
+                                              "walls, and fainter moving shadows keep their trail.");
+                    }
+                    flag("Check: change test by the median", 16777216u,
+                         "The neighbourhood change test takes the middle one of its nine differences, not their average: a "
+                         "bright clump of noise a few pixels wide can't set it off, and a thin shadow's edge takes a frame or "
+                         "two longer to.");
                     flag("Check: no fast history (the old way)", 524288u, "RayDenoiser keeps a short average of the last few "
                                                                    "frames beside its long one and holds the long one "
                                                                    "close to it, so a light or a shadow that changes "
@@ -307,22 +331,6 @@ namespace ray
                                                           "with it, a simple rule (a running average of the pixel's "
                                                           "history). This swaps to the other one, to compare. Keep when "
                                                           "still works as before either way.");
-                    // (The motion cap rides in the checks' bits 20 to 27 (Frame.hlsl's HandKeep): the frame's push
-                    // constants are at nvrhi's 128 bytes, so no field of its own. It starts off: 2026-12-09, 4 and 8
-                    // "way too much noise during motion"; off looks like the network's own keep.)
-                    if ((tests & 32768u) == 0)
-                    {
-                        int cap = int((tests >> 20) & 255u);
-                        ImGui::SetNextItemWidth(120.f);
-                        if (ImGui::SliderInt("Check: motion cap", &cap, 0, 32, cap == 0 ? "off" : "%d frames"))
-                        {
-                            tests = (tests & ~(255u << 20)) | (uint32_t(cap) << 20);
-                            changed = true;
-                        }
-                        ImGui::SetItemTooltip("The simple keep rule: how many frames of history a pixel moving half a pixel a "
-                                              "frame or more counts as (a still one counts its full age). Off by default: "
-                                              "low caps are sharper in motion but much noisier.");
-                    }
                     flag("Check: fine detail from this frame", 1024u, "A network that blends: the picture takes only the broad, "
                                                                       "blurred part of the light from the blend over frames; "
                                                                       "the fine part comes from this frame's estimate. Averaging "

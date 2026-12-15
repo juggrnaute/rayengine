@@ -170,7 +170,7 @@ namespace ray
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
-        uint32_t rayDenoiserTests = 0;  // RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 8 age to 11, 16 plain depth test, 32768 the hand-built keep (its motion cap in bits 20 to 27)
+        uint32_t rayDenoiserTests = 0;  // RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 8 no neighbourhood change test, 16 plain depth test, 32768 the hand-built keep (the change test's band in bits 20 to 23, 16777216 its median)
         float rayDenoiserHold = 0.f;    // RayDenoiser's check: a fixed share of the history kept after the network
         float rayDenoiserUpscaleHistory = 16.f;   // RayDenoiser's enlarging below Native: its history counts as at most this many frames
         bool rayDenoiserEnlargePicture = true;   // a network trained on the jittered samples hands the enlarging its blended picture (off: its estimate, which flickers; 2026-12-06)

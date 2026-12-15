@@ -391,6 +391,7 @@ void GBufferPixel(uint2 pixel)
     uint mirrorCount = 0;
     uint glassCount = 0;
     float firstBend = 0;            // how far along the pixel's ray the first mirror or glass is
+    float firstGlass = 0;           // the same where that first bend is glass or water, else 0 (RayDenoiser's glass test, below)
     // The fog along the way the light leaves to the sky (u_SkyRay): through water or solid glass to
     // nothing, the reflection's (the way through is in the water), its share the reflectance; else the
     // ray's own way, its share what the bends let through. (Fog over the sea: 2026-10-22, a
@@ -442,7 +443,10 @@ void GBufferPixel(uint2 pixel)
             break;
         }
         if (mirrorCount + glassCount == 0)
+        {
             firstBend = travelled;
+            firstGlass = glass ? travelled : 0.0;
+        }
         if (glass && !hit.thin && !hit.frontFace)
         {
             // Leaving solid glass where an opaque surface touches it: that surface instead.
@@ -737,6 +741,19 @@ void GBufferPixel(uint2 pixel)
         seen += throughput * traced.hit.material.emissiveColor;
     }
     const uint bendCount = mirrorCount + glassCount;
+    // RayDenoiser's glass test (the motion's w; Frame.hlsl, check 131072): glass or water seen first leaves the depth and
+    // the motion of the surface behind it in the G-buffer (the denoisers follow what shows through), so a glass ball
+    // crossing the sea changed neither, and its picture stayed in the history where it had been (2026-12-14: "my
+    // glass ball ghosted a bit over water ... standard material does not"). So where the first bend is glass or water:
+    // that surface's depth as last frame's camera saw the point (the glass taken as still; a pixel fetched from where
+    // glass was no nearer or farther than this keeps its history), 0 where none. Nobody else reads the w.
+    float glassWas = 0.0;
+    if (firstGlass > 0.0)
+    {
+        float was;
+        ProjectToPreviousFrame(cam.position + dir * firstGlass, was);
+        glassWas = was > 0.0 ? min(was, 60000.0) : 60000.0;   // (behind last frame's camera: a depth nothing had)
+    }
     s_SurfacePlain = false;
     s_SurfaceCameraRay = true;
     s_OceanSkip = 0u;
@@ -801,7 +818,7 @@ void GBufferPixel(uint2 pixel)
         {
             float onSurface;
             const float2 skyMotion = NoSurfaceMotion(pixel, float2(pixel) + 0.5 + g_Const.pixelJitter, onSurface);
-            u_MotionVectors[pixel] = (g_Const.testFlags2 & LIGHTING_TEST2_SKY_STILL) != 0 ? 0 : float4(skyMotion, 0.0, 0.0);
+            u_MotionVectors[pixel] = float4((g_Const.testFlags2 & LIGHTING_TEST2_SKY_STILL) != 0 ? float2(0.0, 0.0) : skyMotion, 0.0, glassWas);
         }
         u_Lighting[pixel] = float4(min(seen, 65504.0), 1);
         u_ViewZ[pixel] = c_SkyViewZ;
@@ -868,7 +885,7 @@ void GBufferPixel(uint2 pixel)
     float3 motion = float3(prevScreen.xy - 0.5 - float2(pixel) - g_Const.pixelJitter, prevDepth - surface.viewDepth);
     if (prevDepth <= 0)
         motion = float3(-1e4, -1e4, 0);   // behind the previous camera: no history (fits in 16-bit float)
-    u_MotionVectors[pixel] = float4(motion, 0);
+    u_MotionVectors[pixel] = float4(motion, glassWas);
 
     s_RayLiftNormal = surface.geoNormal;   // (its BRDF rays from the smooth surface: Bridge.hlsli)
     s_RayLift = surface.lift;

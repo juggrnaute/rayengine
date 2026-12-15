@@ -57,7 +57,7 @@ namespace ray
         void Finish(nvrhi::ICommandList* commandList);
         // 0 the picture; 1 the history's trust as the picture (white where it's used), to look at.
         void SetView(uint32_t view) { m_view = view; }
-        // Checks, to look at (Fable's review, 2026-12-04): tests 1 no history, 2 no memory, 4 the exposure frozen, 8 the history's age held to 11, 16 the plain depth test, 32 half must agree, 64 trust by share, 128 blend in linear light;
+        // Checks, to look at (Fable's review, 2026-12-04): tests 1 no history, 2 no memory, 4 the exposure frozen, 8 no neighbourhood change test, 16 the plain depth test, 32 half must agree, 64 trust by share, 128 blend in linear light;
         // hold: a fixed share of the history kept (times its trust) after the network, 0 none.
         void SetTests(uint32_t tests, float hold) { m_tests = tests; m_hold = hold; }
         [[nodiscard]] uint32_t Tests() const { return m_tests; }
