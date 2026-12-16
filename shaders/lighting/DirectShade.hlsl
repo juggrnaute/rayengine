@@ -36,8 +36,30 @@ void DirectShade(uint2 pixel, bool layer)
         PathLightInfo light = PathLoadLightInfo(lightIndex, false);
         PathLightSample lightSample = PathSampleListedLight(light, surface, uv);
 
+#ifndef RAY_TRANSMITTANCE_BY_PIPELINE
+        s_ShadowBlocker = SHADOW_BLOCKER_NONE;   // (thick fog stops the light before any ray is traced)
+#endif
         // What gets through: 0 in shadow, coloured behind glass.
         const float3 transmittance = lightSample.solidAnglePdf > 0 ? SurfaceTransmittance(surface, lightSample.position) : 0.0;
+#ifndef RAY_TRANSMITTANCE_BY_PIPELINE
+        // (Whether what stopped the light moved this frame: its instance's place now against last frame's, the
+        // motion vectors' own record. For RayDenoiser, which can't tell a shadow that moved from noise by looking
+        // (Frame.hlsl, "The moving-caster rule"). Only the surface's own choice; an object that bends without
+        // moving (grass in wind, a skinned character standing) doesn't count: its instance stays put.)
+        if (!layer && lightSample.solidAnglePdf > 0 && s_ShadowBlocker != SHADOW_BLOCKER_NONE)
+        {
+            const GpuInstance blocker = t_Instances[s_ShadowBlocker];
+            const float3x4 moved = blocker.transform - blocker.prevTransform;
+            const float3 by = abs(moved[0].xyz) + abs(moved[1].xyz) + abs(moved[2].xyz);
+            const float3 to = abs(float3(moved[0].w, moved[1].w, moved[2].w));
+            if (max(by.x, max(by.y, by.z)) > 1e-5 || max(to.x, max(to.y, to.z)) > 1e-4)
+            {
+                uint4 choice = u_DirectChoice[pixel];
+                choice.w = 1u;
+                u_DirectChoice[pixel] = choice;
+            }
+        }
+#endif
 
         float3 toLight = lightSample.position - surface.worldPos;
         // (The denoisers' hit distance is capped at half precision's largest; the direction uses the

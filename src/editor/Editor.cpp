@@ -1393,12 +1393,13 @@ namespace ray
                     ImGui::SetItemTooltip("A measurement: that ray from no surface at all. Sharp reflections of the sky and of "
                                           "glowing surfaces on smooth, glossy surfaces can get noisier. Compare the Primary rays "
                                           "row. Off when the editor starts.");
-                    if (ImGui::MenuItem("Direct Light Without Its First Shadow Ray", nullptr, tests.testDiNoFirstShadowRay))
-                        tests.testDiNoFirstShadowRay = !tests.testDiNoFirstShadowRay;
-                    ImGui::SetItemTooltip("A measurement: the light a pixel picks isn't checked for shadow before it's shared with "
-                                          "the pixels round it and the next frame (it's still checked when the pixel is lit). No "
-                                          "gain: measured 2026-11-13, the Primary rays row lost 0.38 ms and the Direct light row "
-                                          "gained 0.43. Off when the editor starts.");
+                    if (ImGui::MenuItem("Direct Light With Its First Shadow Ray", nullptr, tests.testDiFirstShadowRay))
+                        tests.testDiFirstShadowRay = !tests.testDiFirstShadowRay;
+                    ImGui::SetItemTooltip("As before 2026-12-16: the light a pixel picks is checked for shadow by the pass that "
+                                          "picks it as well as by the pass that lights the pixel. The same picture with one more "
+                                          "ray for every lit pixel (compare the Primary rays and Direct light rows), and "
+                                          "RayDenoiser's moving-caster rule stops working: a pixel found in shadow by the first "
+                                          "check never reaches the ray that says what cast the shadow. Off when the editor starts.");
                     if (ImGui::MenuItem("Direct Light's First Rays Ask the Leaves", nullptr, tests.testDiFirstRaysExact))
                         tests.testDiFirstRaysExact = !tests.testDiFirstRaysExact;
                     ImGui::SetItemTooltip("As before 2026-11-13: those direct light rays ask a cut-out leaf's material at every "

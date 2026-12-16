@@ -15,7 +15,13 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-16**
+- **RayDenoiser**: the shadows of moving objects no longer trail on a still view. The renderer marks the pixels whose light was stopped by something that moved, and RayDenoiser keeps very little of the past there for a few frames. The strip under and just behind a moving shadow is a little grainier while it passes.
+- **Rendering**: each pixel's light is checked for shadow once a frame, not twice. The picture is the same.
+- **RayDenoiser**: lighting that changes settles in a few frames again on a still view (the sun moving, lights and glowing objects switching on or off): where a short average of the picture and the long one disagree, less of the long one is kept for a few frames.
+
 **2026-12-15**
+- **RayDenoiser**: removed the short average that sped up changes of light (added 2026-12-14) and the test for moving shadows (added earlier this day). On a still view a moving sun, a light switched on or a moving shadow again takes a second or two to settle. A replacement is being worked on.
 - **RayDenoiser**: the shadows of moving objects and moving lights leave less of a trail: where the light over a small patch of pixels changes, the picture there starts afresh in the same frame.
 
 **2026-12-14**

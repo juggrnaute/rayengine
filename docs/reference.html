@@ -1416,9 +1416,10 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: blend in linear light</strong>, <strong>Check: sharper history fetch</strong> (last frame's picture moved into place with a cubic, untrained),
 <strong>Check: network blind to its history</strong> (each frame's estimate from that frame alone, the history kept only by the blend; always on for networks trained that way),
 <strong>Check: unfused passes</strong> (the exposure and the network's input are made straight from the renderer's images; this brings back the pass that copied them into a buffer first, about 0.1 ms slower, to compare: the picture shouldn't change),
+<strong>Check: no short average</strong> (RayDenoiser keeps a short average of the last few frames beside its long one; where the two are further apart than the picture's own frame-to-frame wobble, the light there has changed, and it keeps less of the long one for a few frames, so a light or a shadow that changes settles quickly; this turns that off, to compare; <strong>Short average's length</strong> and <strong>Short average's band</strong> beside it set how many frames the short one covers and how far apart the two may sit, while they are being tuned),
+<strong>Check: no moving-caster rule</strong> (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; <strong>Moving caster's mark lasts</strong> and <strong>Moving caster keeps</strong> beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
 <strong>Check: no keep when still</strong> (a network that blends keeps more of last frame's picture the longer a pixel hasn't moved, up to about 200 frames averaged, and falls back the moment it moves: it calms a still view's slow crawl in dim bounce light, and a light changing over still pixels lags as long; this turns it off, to compare),
-<strong>Check: the other keep</strong> (a network that blends keeps a share of last frame's picture: its own, learned choice, as the network the engine ships makes, or, for a network trained with it, a simple rule, a running average of the pixel's history; this swaps to the other one, to compare) and <strong>Check: no neighbourhood change test (the old way)</strong> (each frame RayDenoiser compares this frame's light with the history's, averaged over a pixel and the eight round it three pixels apart, and where both that average and the pixel itself differ the same way by more than the pixel's frame-to-frame noise it starts the history there afresh, so a moving shadow shouldn't leave a trail; this turns that off, as before 2026-12-15; to compare: if a still view is grainier with the test on, it is firing on noise), <strong>Change test's band</strong> (how big a change of light that test answers to, in halves of the pixel's own frame-to-frame noise, 7.5 wobbles unless set (the author's pick, 2026-12-15: at 1 still walls were grainy and flickered): higher gives less grain and flicker on still walls, and fainter moving shadows keep their trail), <strong>Check: change test by the median</strong> (the test takes the middle one of its nine differences, not their average, so a bright clump of noise a few pixels wide can't set it off; a thin shadow's edge takes a frame or two longer to), <strong>Check: no fast history (the old way)</strong> (RayDenoiser keeps a short average of about the last 8 frames beside its long one and holds the long one close to it, so a light or a shadow that changes settles in a few frames; this turns that off, as before 2026-12-14, when the sun moving, lights switching and moving objects' shadows took a second or two to settle on a still view; to compare),
-<strong>Check: glass keeps old history (the old way)</strong> (glass and water hand RayDenoiser the depth of what is behind them, so it is also told how far the first glass is, and starts a pixel afresh where glass arrives or leaves; this turns that off, as before 2026-12-14, when a glass ball moving over water left a ghost of itself; to compare),
+<strong>Check: the other keep</strong> (a network that blends keeps a share of last frame's picture: its own, learned choice, as the network the engine ships makes, or, for a network trained with it, a simple rule, a running average of the pixel's history; this swaps to the other one, to compare) and <strong>Check: glass keeps old history (the old way)</strong> (glass and water hand RayDenoiser the depth of what is behind them, so it is also told how far the first glass is, and starts a pixel afresh where glass arrives or leaves; this turns that off, as before 2026-12-14, when a glass ball moving over water left a ghost of itself; to compare),
 <strong>Check: uncovered pixels keep old history (the old way)</strong> (where something moves away and uncovers what was behind it, those pixels start afresh; this lets them take the moving object's history again, as before 2026-12-14, leaving a trail in its colour along its outline; to compare),
 <strong>Check: history at the jitter's shift (the old way)</strong> (a network trained on the jittered samples: last frame's
 picture fetched shifted by the jitter's change, as before 2026-12-13, smoothing a still view's history every frame;
@@ -1673,15 +1674,17 @@ lights from the list each pixel tries (8 is the
 default; about 0.05 ms each past 8 By Power in a full-HD view). Also
 <code>--light-picking power|tree</code> and <code>--light-candidates &lt;n&gt;</code>.</li>
 <li><strong>Direct Light's BRDF Ray from Every Surface</strong>, <strong>Direct Light Without Its BRDF Ray</strong>,
-<strong>Direct Light Without Its First Shadow Ray</strong>, <strong>Direct Light's First Rays Ask the Leaves</strong>:
+<strong>Direct Light With Its First Shadow Ray</strong>, <strong>Direct Light's First Rays Ask the Leaves</strong>:
 the camera's pass picks each pixel's direct light too. For every pixel that sees a surface it
-traces the camera's ray, a shadow ray to the light picked, and, from surfaces smooth enough to
+traces the camera's ray and, from surfaces smooth enough to
 show a sharp reflection (roughness under 0.3, or a clear coat), one more the way the surface
-reflects, to find the sky or a glowing surface there; on cut-out leaves those two take the
+reflects, to find the sky or a glowing surface there; on cut-out leaves its rays take the
 leaf's edge from its opacity micromap. The first switch traces the reflecting ray from rough
 surfaces too, as before 2026-11-13 (about 0.9 ms more of the Primary rays row on an RTX 5050);
-the second from none (a measurement); the third leaves the shadow ray out (a measurement: no
-gain, the Direct light row takes what Primary rays loses); the fourth asks the leaves' materials
+the second from none (a measurement); the third has the picking pass trace a shadow ray to the
+light picked as well, as before 2026-12-16 (the pass that lights the pixel always traces one: the
+same picture for one more ray a lit pixel, and RayDenoiser's moving-caster rule stops working);
+the fourth asks the leaves' materials
 instead of their micromaps (about 0.15 ms more).</li>
 <li><strong>No Surface Effect</strong>: a measurement: the scene's Surface Effect (a Surface Effect component; the
 shader guide, &quot;Surface effects&quot;) isn't run. Its cost is the difference in the rows that shade
@@ -14991,8 +14994,15 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-16</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: the shadows of moving objects no longer trail on a still view. The renderer marks the pixels whose light was stopped by something that moved, and RayDenoiser keeps very little of the past there for a few frames. The strip under and just behind a moving shadow is a little grainier while it passes.</li>
+<li><strong>Rendering</strong>: each pixel's light is checked for shadow once a frame, not twice. The picture is the same.</li>
+<li><strong>RayDenoiser</strong>: lighting that changes settles in a few frames again on a still view (the sun moving, lights and glowing objects switching on or off): where a short average of the picture and the long one disagree, less of the long one is kept for a few frames.</li>
+</ul>
 <p><strong>2026-12-15</strong></p>
 <ul>
+<li><strong>RayDenoiser</strong>: removed the short average that sped up changes of light (added 2026-12-14) and the test for moving shadows (added earlier this day). On a still view a moving sun, a light switched on or a moving shadow again takes a second or two to settle. A replacement is being worked on.</li>
 <li><strong>RayDenoiser</strong>: the shadows of moving objects and moving lights leave less of a trail: where the light over a small patch of pixels changes, the picture there starts afresh in the same frame.</li>
 </ul>
 <p><strong>2026-12-14</strong></p>

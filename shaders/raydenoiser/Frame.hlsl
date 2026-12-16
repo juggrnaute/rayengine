@@ -29,18 +29,18 @@ struct FrameConstants
     uint View;           // 0 the picture; 1 the history's trust (white where last frame's picture is used); 2 the estimate
                          // before the blend (a network trained on the jittered samples, below Native)
     uint Tests;          // checks, to look at (Fable's review, 2026-12-04): 1 no history, 2 no memory, 4 exposure frozen,
-                         // 8 no neighbourhood change test (kChangeBand; Finish), 16 the plain depth test (ghosting at Performance),
+                         // (8 not used), 16 the plain depth test (ghosting at Performance),
                          // 32 the four-pixel test needing half the weight to agree, 64 the trust as the agreeing share,
                          // 128 the blend in linear light, 256 the history's picture fetched with a cubic, 512 the network
                          // blind to its history (option blind_estimate sets it: the blend alone keeps the history),
                          // 4096 no keep when still (Finish), 32768 the network's own keep in place of the hand-built one
-                         // (HandKeep), bits 20 to 23 the change test's band in half wobbles (0: kChangeBand), 16777216 its
-                         // median in place of its mean,
+                         // (HandKeep), 16777216 no moving-caster rule (Finish), bits 20 to 23 its settings while they're tuned
+                         // (CasterFrames, CasterRestart),
                          // 1024 the crossover (the picture's fine band from this frame's estimate), 2048 its blur wider,
                          // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors,
                          // 262144 an uncovered pixel's history kept when fetched in place (Pack),
                          // 131072 glass and water seen first not tested (the glass test, DepthAgrees; fused only),
-                         // 524288 no fast history (the long one not held to it; kFastFrames)
+                         // 524288 no short average (less of the history kept where it and the short mean are apart; FastFrames)
     float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
     uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
     float KeepCap;       // the most it may keep (oidn_unet.py's KEEP_CAP)
@@ -95,6 +95,7 @@ Texture2D<float4> t_SpecularLighting : register(t12);
 Texture2D<float4> t_DiffuseFactor : register(t13);
 Texture2D<float4> t_SpecularFactor : register(t14);
 Texture2D<float2> t_SpecularMotion : register(t15);
+Texture2D<uint4> t_DirectChoice : register(t16);   // w: 1 where the pixel's shadow ray was stopped by something that moved (DirectShade.hlsl)
 RWByteAddressBuffer NewInputs : register(u7);    // this frame's inputs, written by Pack (the unfused Gather's)
 #include "Gather.hlsli"
 // (Their own entry names, so the compiled files sit beside the unfused ones and don't replace them.)
@@ -123,60 +124,52 @@ static const float kRawMeanFrames = 32.0;
 static const float kRawMeanMoving = 8.0;
 static const float kRawMeanStill = 0.5;
 static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about 200 frames; the author's pick, 2026-12-08)
-// The fast history (2026-12-14: with the camera still, the sun moving, lights switching and moving objects'
-// shadows took 1 to 2 seconds to settle; DLSS is instant. A still pixel keeps about 200 frames and the depth test asks
-// only whether the surface is the same, never whether its light is). Beside the long history, a short running mean of
-// the network's estimate (FastFrames frames; RawMeans' buffers, free when the network has no raw_mean option)
-// and the mean square of the estimate's step from it (how much the estimate wobbles here from frame to frame). Each
-// frame, the long history is held to the short mean, give or take FastBand wobbles + kFastFloor: the change detector
-// of two averaging lengths, and variance clipping's bound (Salvi 2016, for anti-aliasing's history) taken over time in
-// place of over neighbours. Not a trigger: where nothing changes the long history already sits inside the band, and a
-// brush against it is a small pull, not a restart. Where it's held, the counts (the age, keep when still's) come down
-// toward FastFrames the further outside it was, so the long history catches up as a running mean from
-// the change on. Only for a network that blends light (light_blend) without raw_mean. Check 524288 turns it off.
+// The short average (2026-12-14: with the camera still, the sun moving, lights switching and moving objects'
+// shadows took 1 to 2 seconds to settle. A still pixel keeps about 200 frames, and the depth test asks only whether the
+// surface is the same, never whether its light is). Beside the history, a short running mean of the network's estimate
+// (FastFrames frames; RawMeans' buffers, free when the network has no raw_mean option) and the mean square of the
+// estimate's step from it (how much the estimate wobbles here from frame to frame). Each frame the history is compared
+// with the short mean; where they are further apart than FastBand wobbles + kFastFloor, the light there has changed,
+// and LESS OF THE HISTORY IS KEPT: the counts (the age, keep when still's) come down, toward kFastRestart frames at
+// twice the band and beyond, so the blend weighs this frame's estimate more and the history catches up as a running
+// mean from the change on (a stale value halves each frame at the most). The history's own value is never altered:
+// only how much of it the blend keeps. Where nothing changes the two agree and nothing is done. The change detector of
+// two averaging lengths (two exponential averages compared, as in control charts and trading's moving-average
+// crossings); the running mean's weight from its count, Yang et al. 2009. Only for a network that blends light
+// (light_blend) without raw_mean. Check 524288 turns it off.
+// A changed pixel settles in three or four frames.
 // Its length and band, from Tests' bits 28 to 31 while they're being tuned (2026-12-14: at 8 frames moving
 // shadows still blurred, the short mean itself trailing a shadow by its length; but at 4 "too much stillframe noise",
 // so 8 stays the default): bits 28 and 29 the frames (0: 8, the default; 1: 2; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 1; 1: 0.5; 2: 2; 3: none, the floor alone).
 static const float kFastRestart = 1.0;   // (the frames a pixel's counts come down to where its light plainly changed)
 static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % change of light)
-// The neighbourhood change test (2026-12-14, after the fast history: "shadows are not really improved much"; "the
-// shadows are still definitely a bit ghosty". The short mean answers a change only after about its own length, and a
-// moving shadow's edge is somewhere new every frame). The same question asked across pixels in place of across frames,
-// so it can answer in the frame the light changes: this frame's estimate less the history, averaged over the pixel and
-// eight round it kChangeStep apart (the differencing and the test against the noise of image change detection: Radke,
-// Andra, Al-Kofahi and Roysam, "Image change detection algorithms: a systematic survey", IEEE Trans. Image Processing,
-// 2005). Noise differs from pixel to pixel and averages down; a light that changed moves them all the same way. The
-// evidence at a pixel is the smaller of that mean and the pixel's own difference, where they have the same sign (else
-// none): the mean alone would restart a ring of unchanged pixels round every moving shadow, the pixel alone is one
-// noisy sample. A history fetched between pixels in motion is blurred, which moves light across an edge but keeps its
-// mean, so a still shadow's edge under a moving camera mostly cancels. Against the same band as the fast history's, in
-// kChangeBand wobbles, and to the same end: the counts come down, so the history restarts as a running mean. Only where
-// the fast history runs (its wobble is the noise's measure). Check 8 turns it off.
-// First build (2026-12-15 08:25): "looks like shadows are fixed, but there's grain back in the walls of zero day",
-// "grain and flicker", "same with bistro": at 1 wobble the mean fires on noise (the wobble's frame's share is capped, so
-// it reads low where the estimate's noise has a long tail, and a bright clump a few pixels wide moves the mean and the
-// pixel together). Two things to try, from Tests while they're tuned: the band, bits 20 to 23 in half wobbles (0:
-// kChangeBand), and bit 24, the nine differences' median in place of their mean (a clump under half the taps can't
-// move a median; a shadow's trail, wider than the taps, can).
-// (2026-12-15 09:46, the band at the slider's most, 15 half wobbles: "it fixed it", "make that default".)
-static const float kChangeBand = 7.5;
-float ChangeBand()
+// The moving-caster rule (the author and agent 2, 2026-12-15, "Shadow signals"; 2026-12-16: "the shadow ray for
+// moving shadows"). The short average answers a change of light only after about its own length, and a moving shadow's
+// edge is somewhere new every frame; whether a still pixel's light changed can't be told from noise by looking at a
+// frame or two. But the renderer knows: the direct light pass says, a pixel, whether the ray to its chosen light was
+// stopped by an object that moved this frame (t_DirectChoice's w). Where it was, a shadow is arriving or moving
+// across; where it was a frame or two ago and isn't now, one has just left. Either way the pixel's light is changing,
+// and less of the history is kept: the counts (the age, keep when still's) come down to CasterRestart frames while the
+// mark lasts, and build again as a running mean after. The mark is held CasterFrames frames after the last ray that
+// set it (kept in Held beside the still count, in place: only a still pixel has one): a shadow's soft edge is sampled
+// by one ray a frame, which misses the caster on some frames. No history is compared with anything: the mark is the
+// renderer's own fact. Only objects that moved as a whole count (not grass bending or a character standing: their
+// shade would lose its long average for good); a moved light or a light switched on has no caster: the short average's.
+// No published source is known for it; shadow maps' caches are thrown away by moving casters in the same spirit.
+// Fused passes only. Check 16777216 turns it off.
+// Its settings, from Tests' bits 20 to 23 while they're tuned: bits 20 and 21 the frames the mark lasts (0: 4, the
+// default; 1: 1; 2: 2; 3: 8), bits 22 and 23 the frames the counts come down to (0: 0.5; 1: none, the estimate alone;
+// 2: 1; 3: 2).
+float CasterFrames()
 {
-    const uint pick = (g_Frame.Tests >> 20) & 15u;
-    return pick == 0 ? kChangeBand : 0.5 * float(pick);
+    const uint pick = (g_Frame.Tests >> 20) & 3u;
+    return pick == 0 ? 4.0 : pick == 1 ? 1.0 : pick == 2 ? 2.0 : 8.0;
 }
-// (The median of nine, a channel at a time: Paeth's exchanges, Graphics Gems, 1990.)
-void ChangeSort(inout float3 a, inout float3 b) { const float3 low = min(a, b); b = max(a, b); a = low; }
-float3 ChangeMedian(float3 v[9])
+float CasterRestart()
 {
-    ChangeSort(v[1], v[2]); ChangeSort(v[4], v[5]); ChangeSort(v[7], v[8]); ChangeSort(v[0], v[1]); ChangeSort(v[3], v[4]);
-    ChangeSort(v[6], v[7]); ChangeSort(v[1], v[2]); ChangeSort(v[4], v[5]); ChangeSort(v[7], v[8]); ChangeSort(v[0], v[3]);
-    ChangeSort(v[5], v[8]); ChangeSort(v[4], v[7]); ChangeSort(v[3], v[6]); ChangeSort(v[1], v[4]); ChangeSort(v[2], v[5]);
-    ChangeSort(v[4], v[7]); ChangeSort(v[4], v[2]); ChangeSort(v[6], v[4]); ChangeSort(v[4], v[2]);
-    return v[4];
+    const uint pick = (g_Frame.Tests >> 22) & 3u;
+    return pick == 0 ? 0.5 : pick == 1 ? 0.0 : pick == 2 ? 1.0 : 2.0;
 }
-static const int kChangeStep = 3;        // (pixels between its taps: the estimate's noise is in clumps of about two)
-static const float kChangeTaps = 5.0;    // (of the nine, with a history, for a verdict)
 float FastFrames()
 {
     const uint pick = (g_Frame.Tests >> 28) & 3u;
@@ -538,7 +531,8 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     float age = 0.0;
     float2 ageMotion = float2(0.0, 0.0);   // (option history_length: the age and the motion's length, for Finish)
     float stillFrames = 0.0;               // (keep when still: how many frames running this pixel hasn't moved)
-    // (The fast history, moved to this pixel: the short mean through the curve at this frame's exposure, and the wobble;
+    float casterMark = 0.0;                // (the moving-caster rule: 1 where a moving object stopped this pixel's light, fading)
+    // (The short average, moved to this pixel: the short mean through the curve at this frame's exposure, and the wobble;
     // w under 0: none (a cut, or the history not trusted). For Finish, through NewRawMeans.)
     const bool fastHistory = g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0;
     float4 fastMoved = float4(0.0, 0.0, 0.0, -1.0);
@@ -646,6 +640,10 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             const float moving = length(motion.xy);
             const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
             stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
+            // (The moving-caster rule's mark, kept as the still count is: last frame's, a step fainter, where the pixel
+            // is still; this frame's ray sets it again below.)
+            const float marked = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 28));
+            casterMark = stillFrames > 0.0 && isfinite(marked) ? saturate(marked - 1.0 / CasterFrames()) : 0.0;
         }
         if (fastHistory && trust > 0.0)
         {
@@ -661,7 +659,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             }
             const float4 a = RawMeanAt(r.p00), b = RawMeanAt(uint2(r.p11.x, r.p00.y)), c = RawMeanAt(uint2(r.p00.x, r.p11.y)),
                          e = RawMeanAt(r.p11);
-            // (A tap with no fast history (w under 0) leaves the pixel without one this frame.)
+            // (A tap with no short mean (w under 0) leaves the pixel without one this frame.)
             if (a.w >= 0.0 && b.w >= 0.0 && c.w >= 0.0 && e.w >= 0.0)
             {
                 const float4 was = rt.x * a + rt.y * b + rt.z * c + rt.w * e;
@@ -807,7 +805,11 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     }
     const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
     Held.Store4(heldAt, asuint(held));
-    Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, 0.0)));
+#ifdef FUSED
+    if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
+        casterMark = 1.0;
+#endif
+    Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, casterMark)));
     if (fastHistory)
         NewRawMeans.Store4((pixel.y * g_Frame.PaddedWidth + pixel.x) * 16, asuint(fastMoved));
 
@@ -893,8 +895,9 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             est[e] = PuForward(light * reflect[e] + rest[e]) * norm;
         }
     }
-    // (The fast history, above kFastFrames: this frame's estimate into the short mean, the long history held to it.)
-    float3 past = min(held.rgb, 1.0);
+    // (The short average, above kFastRestart: this frame's estimate into the short mean; less of the history kept where
+    // the two are apart. The history's value itself is used as fetched.)
+    const float3 past = min(held.rgb, 1.0);
     const float kFastFrames = FastFrames(), kFastBand = FastBand();
     float fastLimit = -1.0;   // (not under 0: the counts come down to this many frames)
     if (g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0)
@@ -926,7 +929,6 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                 const float over = max(out3.r, max(out3.g, out3.b));
                 if (over > 1.0)
                 {
-                    past = clamp(past, fast - band, fast + band);
                     // (How far the counts come down: none at the band's edge, to kFastRestart at twice it and beyond:
                     // a real change, since both sides are means (the short one's own noise is about a quarter of a
                     // wobble). The age coming down restarts the short mean too (its frames above), so neither trails
@@ -936,50 +938,21 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                     keep = min(keep, fastLimit / (fastLimit + 1.0));
                     Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
                 }
-                if ((g_Frame.Tests & 8u) == 0)
-                {
-                    // (The neighbourhood change test, above kChangeBand. The history as Pack moved it, before the hold
-                    // above: Held's rgb and trust, which this pass only reads; the estimates as the network left them.)
-                    const float3 own = now - min(held.rgb, 1.0);
-                    float3 sum = 0.0;
-                    float taps = 0.0;
-                    float3 each[9];   // (for the median: a tap with no history counts as no difference)
-                    [unroll] for (int ty = -1; ty <= 1; ++ty)
-                    {
-                        [unroll] for (int tx = -1; tx <= 1; ++tx)
-                        {
-                            const int2 q = clamp(int2(pixel) + int2(tx, ty) * kChangeStep, int2(0, 0),
-                                                 int2(g_Frame.PaddedWidth, g_Frame.PaddedHeight) - 1);
-                            const float4 was = asfloat(Held.Load4((q.y * g_Frame.PaddedWidth + q.x) * 32));
-                            const uint2 two = NetworkOutput.Load2((q.y * g_Frame.PaddedWidth + q.x) * g_Frame.OutChannels * 2);
-                            const float3 there = float3(f16tof32(two.x & 0xffffu), f16tof32(two.x >> 16), f16tof32(two.y & 0xffffu));
-                            const float has = was.a > 0.0 ? 1.0 : 0.0;   // (no history there: no say)
-                            each[(ty + 1) * 3 + tx + 1] = (min(there, 1.0) - min(was.rgb, 1.0)) * has;
-                            sum += each[(ty + 1) * 3 + tx + 1];
-                            taps += has;
-                        }
-                    }
-                    if (taps >= kChangeTaps)
-                    {
-                        float3 mean = sum / taps;
-                        if ((g_Frame.Tests & 16777216u) != 0)
-                            mean = ChangeMedian(each);
-                        const float3 both = min(abs(mean), abs(own)) * saturate(sign(mean * own));
-                        const float changed = max(both.r, max(both.g, both.b)) / (ChangeBand() * sqrt(wobble) + kFastFloor);
-                        if (changed > 1.0)
-                        {
-                            const float limit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(changed - 1.0));
-                            fastLimit = fastLimit >= 0.0 ? min(fastLimit, limit) : limit;
-                            keep = min(keep, fastLimit / (fastLimit + 1.0));
-                            Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
-                        }
-                    }
-                }
             }
         }
         const float3 kept = float3(log(1.0 + max(PuInverse(fast.r / norm), 0.0)), log(1.0 + max(PuInverse(fast.g / norm), 0.0)),
                                    log(1.0 + max(PuInverse(fast.b / norm), 0.0)));
         NewRawMeans.Store4(fastAt, asuint(float4(kept, wobble)));
+    }
+    // (The moving-caster rule, above CasterFrames: while the pixel's mark lasts, the counts held down to CasterRestart
+    // frames, so the blend is mostly this frame's estimate; they build again from there once the mark has gone.)
+    if (g_Frame.Blend != 0 && g_Frame.Hold <= 0.0 && (g_Frame.Tests & 16777216u) == 0 && keep > 0.0 &&
+        asfloat(Held.Load(heldAt + 28)) > 0.0)
+    {
+        const float limit = CasterRestart();
+        fastLimit = fastLimit >= 0.0 ? min(fastLimit, limit) : limit;
+        keep = min(keep, limit / (limit + 1.0));
+        Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), limit)));
     }
     float history[12];
     [unroll] for (uint c = 0; c < 3; ++c)

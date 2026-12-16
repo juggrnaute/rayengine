@@ -1,6 +1,12 @@
 /* RayEngine tests - a denoiser plugin that does nothing, to load (DenoiserPluginTests): written in C, as the
    contract is. TEST_PLUGIN_VERSION makes a second copy that claims another version of the contract;
-   TEST_PLUGIN_DOWNLOADS a third that needs two files of its maker's installed beside it. */
+   TEST_PLUGIN_DOWNLOADS a third that needs two files of its maker's installed beside it.
+
+   NOTHING HERE IS DOWNLOADED. The addresses below end in "example.invalid", a name reserved (RFC 2606) so that it can
+   never lead anywhere, and "maker.dll" and "model.bin" are made-up names: no such files exist. The tests hand the
+   installer a stand-in for downloading that writes a few bytes itself (tests/PluginInstallTests.cpp), to check that it
+   refuses a wrong hash, a plain http address and so on. What the engine really downloads: README.md, "What this
+   downloads". */
 
 #include <rayengine/DenoiserPlugin.h>
 

@@ -104,7 +104,7 @@ namespace ray
         bool testDiNoBrdfRay = false;          // no BRDF ray at all (sharp reflections of the sky and of glowing surfaces noisier)
         bool testDiBrdfEverywhere = false;     // LIGHTING_TEST2_DI_BRDF_EVERYWHERE: the BRDF ray from rough surfaces too, as before 2026-11-13
         bool testDiFirstRaysExact = false;     // LIGHTING_TEST2_DI_FIRST_RAYS_EXACT: those two rays ask the leaves' materials, as before 2026-11-13
-        bool testDiNoFirstShadowRay = false;   // the light picked isn't checked for shadow before it's reused (checked when shaded)
+        bool testDiFirstShadowRay = false;     // the light picked is checked for shadow by the pass that picks it too (it is always checked when shaded; off since 2026-12-16: the shading pass's ray says what stopped it, RayDenoiser's moving-caster rule)
         bool testFarFogEveryPixel = false;   // LIGHTING_TEST2_FAR_FOG_EVERY_PIXEL: the sky's far fog summed for every pixel, as before 2026-11-13
         bool testNoFarFog = false;   // LIGHTING_TEST2_NO_FAR_FOG: a measurement, the fog past Max Distance and its Sun Glow dark
         bool testCameraMicromaps = false;   // LIGHTING_TEST2_CAMERA_OMM_2_STATE: a measurement, the camera's rays settle leaf edges from the micromaps
@@ -170,7 +170,7 @@ namespace ray
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
-        uint32_t rayDenoiserTests = 0;  // RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 8 no neighbourhood change test, 16 plain depth test, 32768 the hand-built keep (the change test's band in bits 20 to 23, 16777216 its median)
+        uint32_t rayDenoiserTests = 0;  // RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
         float rayDenoiserHold = 0.f;    // RayDenoiser's check: a fixed share of the history kept after the network
         float rayDenoiserUpscaleHistory = 16.f;   // RayDenoiser's enlarging below Native: its history counts as at most this many frames
         bool rayDenoiserEnlargePicture = true;   // a network trained on the jittered samples hands the enlarging its blended picture (off: its estimate, which flickers; 2026-12-06)

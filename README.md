@@ -328,6 +328,23 @@ changes the image can look soft or grainy for a moment. For headless renders of 
 modes, render at least 30 frames (`--frames 30`) so it has settled.
 
 
+## What this downloads
+
+The editor and games made with it download nothing on their own: nothing at start, no update checks, no telemetry.
+Everything fetched from the internet, in full:
+
+| What | From | When |
+|---|---|---|
+| NVIDIA's DLSS library and its licence | NVIDIA's own repository on GitHub, a fixed version, each file checked against a SHA-256 | Only when you press **Install** on the DLSS plugin in the editor and accept NVIDIA's terms |
+| Streamline (the DLSS plugin is built against it) | NVIDIA's releases on GitHub | While building from source on Windows |
+| FSR 3.1's shader sources | AMD's FidelityFX SDK on GitHub, a fixed commit, each file checked against a SHA-256 | While building from source |
+| The shader compiler (DXC) and the Direct3D 12 Agility SDK | Microsoft, on GitHub and NuGet | While building from source |
+| The libraries under `external/` | Their own repositories, as git submodules at fixed commits (one of them, Donut, fetches a few libraries of its own) | When you clone |
+
+The editor also listens on `127.0.0.1` (this machine only) for AI agents, when that is switched on. The addresses
+ending in `example.invalid` or `example.com` in `tests/` are placeholders that lead nowhere: the tests check the
+plugin installer with a stand-in for downloading, and fetch nothing.
+
 ## Contact
 
 Questions, bug reports and feedback: **rayengine@proton.me**. It's a personal project, so there are no support

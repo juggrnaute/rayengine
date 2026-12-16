@@ -943,8 +943,13 @@ float3 KeptGlassTransmittance(GlassKept kept, float tMax)
 // compiled into it: lighting/PathPipeline.hlsli.)
 float3 TraceTransmittance(float3 origin, float3 dir, float tMax, bool fromMicromaps = false);
 #else
+// What stopped the last shadow ray traced here: its instance, or SHADOW_BLOCKER_NONE (nothing solid in the way; or the
+// ray went through a ray tracing pipeline, which doesn't say). For RayDenoiser's moving-caster rule (DirectShade.hlsl).
+static const uint SHADOW_BLOCKER_NONE = 0xffffffffu;
+static uint s_ShadowBlocker = SHADOW_BLOCKER_NONE;
 float3 TraceTransmittance(float3 origin, float3 dir, float tMax, bool fromMicromaps = false)
 {
+    s_ShadowBlocker = SHADOW_BLOCKER_NONE;
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = dir;
@@ -955,7 +960,10 @@ float3 TraceTransmittance(float3 origin, float3 dir, float tMax, bool fromMicrom
     GlassFilter filter = NoGlass();
     RAY_QUERY_PROCEED_THROUGH_GLASS(query, 0.0, RAY_CONE_BOUNCE_SPREAD, filter)
     if (query.CommittedStatus() != COMMITTED_NOTHING)
+    {
+        s_ShadowBlocker = query.CommittedInstanceID();
         return 0.0;
+    }
     return GlassTransmittance(filter, tMax);
 }
 #endif

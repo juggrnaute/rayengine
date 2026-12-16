@@ -281,50 +281,56 @@ namespace ray
                                                                    "glass is, and starts those pixels afresh. This turns that "
                                                                    "off, as before 2026-12-14: a glass ball moving over water "
                                                                    "leaves a ghost of itself. To compare.");
-                    flag("Check: no neighbourhood change test (the old way)", 8u,
-                         "The history no longer restarted where this frame's light, averaged over a pixel and those round it, "
-                         "differs from the history's by more than its noise. If a moving shadow's trail comes back, the test "
-                         "was clearing it; if a still view's grain goes, the test is firing on noise.");
+                    flag("Check: no short average", 524288u, "RayDenoiser keeps a short average of the last few frames beside "
+                                                             "its long one. Where the two are further apart than the "
+                                                             "picture's own frame-to-frame wobble, the light there has "
+                                                             "changed, and it keeps less of the long one for a few frames, "
+                                                             "so a light or a shadow that changes settles quickly. This turns "
+                                                             "that off: changes of light take a second or two to settle on a "
+                                                             "still view. To compare.");
                     {
-                        // (The change test's band and its median while they're tuned: Tests' bits 20 to 24, Frame.hlsl.)
-                        int band = int((tests >> 20) & 15u);
-                        ImGui::SetNextItemWidth(120.f);
-                        if (ImGui::SliderInt("Change test's band", &band, 0, 15, band == 0 ? "7.5 wobbles" : "%d half wobbles"))
-                        {
-                            tests = (tests & ~(15u << 20)) | (uint32_t(band) << 20);
-                            changed = true;
-                        }
-                        ImGui::SetItemTooltip("How big a change of light the neighbourhood change test answers to, in halves of "
-                                              "the pixel's own frame-to-frame noise. Higher: less grain and flicker on still "
-                                              "walls, and fainter moving shadows keep their trail.");
-                    }
-                    flag("Check: change test by the median", 16777216u,
-                         "The neighbourhood change test takes the middle one of its nine differences, not their average: a "
-                         "bright clump of noise a few pixels wide can't set it off, and a thin shadow's edge takes a frame or "
-                         "two longer to.");
-                    flag("Check: no fast history (the old way)", 524288u, "RayDenoiser keeps a short average of the last few "
-                                                                   "frames beside its long one and holds the long one "
-                                                                   "close to it, so a light or a shadow that changes "
-                                                                   "settles in a few frames. This turns that off, as "
-                                                                   "before 2026-12-14: changes of light took a second or "
-                                                                   "two to settle on a still view. To compare.");
-                    {
-                        // (The fast history's length and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
+                        // (The short average's length and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
                         int frames = int((tests >> 28) & 3u), band = int((tests >> 30) & 3u);
-                        if (ImGui::Combo("Fast history's length", &frames, "8 frames\0002 frames\0004 frames\00016 frames\0"))
+                        if (ImGui::Combo("Short average's length", &frames, "8 frames\0002 frames\0004 frames\00016 frames\0"))
                         {
                             tests = (tests & ~(3u << 28)) | (uint32_t(frames) << 28);
                             changed = true;
                         }
                         ImGui::SetItemTooltip("How many frames the short average covers. Shorter: changes of light and moving "
                                               "shadows settle faster and blur less, and a still view may show more grain.");
-                        if (ImGui::Combo("Fast history's band", &band, "1 wobble\0000.5 wobble\0002 wobbles\000None\0"))
+                        if (ImGui::Combo("Short average's band", &band, "1 wobble\0000.5 wobble\0002 wobbles\000None\0"))
                         {
                             tests = (tests & ~(3u << 30)) | (uint32_t(band) << 30);
                             changed = true;
                         }
-                        ImGui::SetItemTooltip("How far the long history may sit from the short average, in the estimate's own "
-                                              "frame-to-frame wobbles. Narrower: less lag left, more grain on a still view.");
+                        ImGui::SetItemTooltip("How far the long average may sit from the short one before less of it is kept, in "
+                                              "the estimate's own frame-to-frame wobbles. Narrower: less lag left, more grain on "
+                                              "a still view.");
+                    }
+                    flag("Check: no moving-caster rule", 16777216u,
+                         "The renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved "
+                         "this frame. There a shadow is arriving, crossing or has just left, and RayDenoiser keeps very little "
+                         "of the past for a few frames, so a moving object's shadow doesn't trail. This turns that off, to "
+                         "compare. (Objects that only bend, like grass in wind, don't count; a moved light is the short "
+                         "average's job.)");
+                    {
+                        // (The rule's settings while they're tuned: Tests' bits 20 to 23, Frame.hlsl.)
+                        int frames = int((tests >> 20) & 3u), restart = int((tests >> 22) & 3u);
+                        if (ImGui::Combo("Moving caster's mark lasts", &frames, "4 frames\0001 frame\0002 frames\0008 frames\0"))
+                        {
+                            tests = (tests & ~(3u << 20)) | (uint32_t(frames) << 20);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How long a pixel stays marked after the last ray a moving object stopped. Longer: "
+                                              "soft shadows' edges, which only some frames' rays catch, are covered without gaps, "
+                                              "and a wider strip behind a moving shadow shows grain.");
+                        if (ImGui::Combo("Moving caster keeps", &restart, "Half a frame\000Nothing\0001 frame\0002 frames\0"))
+                        {
+                            tests = (tests & ~(3u << 22)) | (uint32_t(restart) << 22);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How much of the past a marked pixel keeps, as frames averaged. Less: no trail at "
+                                              "all and more grain under a moving shadow; more: calmer, a faint trail.");
                     }
                     flag("Check: the other keep", 32768u, "A network that blends: how much of last frame's picture to keep "
                                                           "is the network's own, learned choice, or, for a network trained "

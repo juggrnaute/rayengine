@@ -1253,7 +1253,10 @@ namespace ray
         constants.own.skyCandidates = skyLight ? settings.diEnvironmentSamples : 0u;
         constants.own.rayCandidates = settings.testDiNoBrdfRay ? 0u : settings.diBrdfSamples;
         constants.own.rayMinT = 0.001f;
-        constants.own.checkChoice = settings.testDiNoFirstShadowRay ? 0u : 1u;
+        // (Not checked by the pass that picks, by default (2026-12-16): with no reuse the check only repeated the
+        // shading pass's own shadow ray, and a pixel it found in shadow was dropped before that ray, which is the one that
+        // says what stopped the light: RayDenoiser's moving-caster rule had no marks. The picture is the same.)
+        constants.own.checkChoice = settings.testDiFirstShadowRay ? 1u : 0u;
         constants.own.pathMaxDepth = std::max(settings.maxBounces, 1u) + 2;   // (a path's vertices from the primary surface on, which is vertex 1, and no light is sampled from the last: Bounces N needs N + 2)
         constants.own.pathCount = 1;
         constants.enableIndirect = enableIndirect ? 1 : 0;
@@ -1510,6 +1513,7 @@ namespace ray
             images.diffuseFactor = m_diffuseFactor;
             images.specularFactor = m_specularFactor;
             images.specularMotion = m_specularMotion;
+            images.directChoice = m_directChoice;
             m_rayDenoiser->SetView(settings.rayDenoiserTrust ? 1u : 0u);
             m_rayDenoiser->SetTests(settings.rayDenoiserTests, settings.rayDenoiserHold);
             m_rayDenoiser->SetUpscaleHistory(settings.rayDenoiserUpscaleHistory);

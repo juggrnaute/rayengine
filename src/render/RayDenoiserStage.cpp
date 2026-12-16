@@ -207,7 +207,8 @@ namespace ray
                 s.images.motion == images.motion && s.images.gbufferSpecular == images.gbufferSpecular &&
                 s.images.diffuseLighting == images.diffuseLighting && s.images.specularLighting == images.specularLighting &&
                 s.images.diffuseFactor == images.diffuseFactor && s.images.specularFactor == images.specularFactor &&
-                s.images.specularMotion == images.specularMotion && s.inputs == m_temporal.Inputs())
+                s.images.specularMotion == images.specularMotion && s.images.directChoice == images.directChoice &&
+                s.inputs == m_temporal.Inputs())
                 sets = &s;
         if (!sets)
         {
@@ -305,6 +306,7 @@ namespace ray
             fused.diffuseFactor = images.diffuseFactor;
             fused.specularFactor = images.specularFactor;
             fused.specularMotion = images.specularMotion;
+            fused.directChoice = images.directChoice;
             if (!m_temporal.SetFused(m_fuse ? &fused : nullptr, outputDesc.width, outputDesc.height, c.pixelAngle))
                 pass(m_gather, sets->gather, m_width, m_height);
             m_temporal.Expose(commandList, restart, jitterX - m_lastJitterX, jitterY - m_lastJitterY);

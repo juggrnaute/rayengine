@@ -49,6 +49,9 @@ namespace ray
             nvrhi::ITexture* specularFactor = nullptr;
             // (Option specular_history: where what each pixel reflects was last frame, Composite.hlsl.)
             nvrhi::ITexture* specularMotion = nullptr;
+            // (The moving-caster rule: each pixel's chosen light, whose w the direct light pass marks where the light's
+            // ray was stopped by something that moved. Null: no rule.)
+            nvrhi::ITexture* directChoice = nullptr;
         };
         // One frame. jitter: the camera's this frame, pixels; restart: forget the history (a cut, a reset).
         void Render(nvrhi::ICommandList* commandList, Profiler* profiler, const Images& images, float jitterX,

@@ -34,7 +34,9 @@ StructuredBuffer<uint> t_LightTreeSlots          : register(t37);   // each slot
 // The light chosen for each pixel's surface, and for the reflection layer's, on its way from the
 // pass that chose it to the pass that shades it (DirectShade.hlsl), when no reuse stands between
 // them (LIGHT_PICKING_PLAIN): x, the light's number plus one (0: none); y, the point of the light,
-// 16 bits a coordinate; z, its weight's bits (OwnLightsChoice.inverseChance); w, unused.
+// 16 bits a coordinate; z, its weight's bits (OwnLightsChoice.inverseChance); w, written by
+// DirectShade.hlsl for the surface's own choice: 1 where the chosen light's shadow ray was stopped by
+// something that moved this frame (RayDenoiser's moving-caster rule reads it), else 0.
 RWTexture2D<uint4> u_DirectChoice : register(u43);
 RWTexture2D<uint4> u_LayerChoice  : register(u44);
 
