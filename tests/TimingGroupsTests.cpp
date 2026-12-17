@@ -10,7 +10,7 @@ using namespace ray;
 
 TEST_CASE("Timing groups: every pass's timing has its group")
 {
-    for (const char* name : { "Primary rays, G-buffer", "Direct light", "Bounce light", "Reflection layer",
+    for (const char* name : { "Primary rays, G-buffer", "Primary rays, light picking", "Direct light", "Bounce light", "Reflection layer",
              "Reflection layer (combine)", "Denoiser (plugin)", "Composite", "Frosted glass", "Post effects",
              "Path tracing (reference)", "Path tracing (reference, pipeline)", "Light positions", "Light tiles (by power)",
              "Sky tiles (by brightness)", "Light tree" })

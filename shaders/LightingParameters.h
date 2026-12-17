@@ -378,6 +378,10 @@ struct LightingConstants
 // (GBufferCommon, NoSurfaceMotion). DLSS-RR's guide isn't changed by it. View > Debug > Measurements > Sky and Deep
 // Water Held Still.
 #define LIGHTING_TEST2_SKY_STILL 2097152u
+// The camera's rays not reordered while bounce light's are: the default (2026-12-16, the author, RTX 4070 Super at Native:
+// the camera's pass 2.40 to 2.08 ms on the terrain benchmark, 1.42 to 1.03 on Zero-Day; Don't Reorder Rays took
+// bounce light 3.27 to 11.00: its scattered rays need the regrouping, the camera's are coherent already).
+#define LIGHTING_TEST2_CAMERA_NO_REORDER 4194304u
 // How far apart, in rendered pixels each way, the far fog's sun weights are worked out.
 #define FOG_FAR_WEIGHT_STEP 4
 // Bounce light's new paths take their first bounce's direction from numbers spread evenly over

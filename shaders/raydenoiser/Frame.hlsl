@@ -23,7 +23,8 @@ struct FrameConstants
     uint PaddedHeight;
     uint InChannels;     // the network's input and output channels as stored (multiples of 16)
     uint OutChannels;
-    uint Memory;         // the memory's channels (8)
+    uint MemoryStride;   // the memory's channels (8; MemoryChannels()), and the history's floats a pixel from bit 8
+                         // (HistoryStride())
     uint Starting;       // 1 at a clip's first frame or a cut: no history, the exposure started afresh
     float2 JitterShift;  // this frame's camera jitter less last frame's, pixels
     uint View;           // 0 the picture; 1 the history's trust (white where last frame's picture is used); 2 the estimate
@@ -40,7 +41,8 @@ struct FrameConstants
                          // 16384 the history at the jitter's shift, 65536 glass and water left out of the light's factors,
                          // 262144 an uncovered pixel's history kept when fetched in place (Pack),
                          // 131072 glass and water seen first not tested (the glass test, DepthAgrees; fused only),
-                         // 524288 no short average (less of the history kept where it and the short mean are apart; FastFrames)
+                         // 524288 no short average (less of the history kept where it and the short mean are apart; FastFrames),
+                         // 33554432 last frame's depths read from its inputs, not their compact buffer (PreviousDepth; fused only)
     float Hold;          // 0, or a fixed share of the history kept, times the trust, blended after the network
     uint Blend;          // 1: the network's own keep (its output 3) blends the history in; the memory from output 4 on
     float KeepCap;       // the most it may keep (oidn_unet.py's KEEP_CAP)
@@ -72,9 +74,11 @@ struct FrameConstants
     float PixelAngle;    // pixel's angle, as Renderer.hlsl's Gather has them
     uint InputMaskLow;   // not 0: the file keeps only these of the inputs Pack fills (bit c: channel c; High: 32 on), packed
     uint InputMaskHigh;  // in order: a blind network's zero inputs dropped at export (export_engine.py), 28 stored as 16
-    uint HistoryStride;  // the history's floats a pixel. 12: the picture, the memory (8), the age. 4: the picture and the
-                         // age, for a blind_estimate network: it reads its memory as zero, so the memory is neither
-                         // fetched nor kept (RayDenoiserTemporal's SetSize picks)
+    float InputStepInv;  // not 0: the network's input stored as signed bytes at its first layer's step (1 / this), as
+                         // that layer would round it on loading (RayDenoiserNetwork::InputStepInv; 2026-12-17: half the
+                         // bytes Pack writes and the two layers reading it read); 0: as halves. Check 67108864: halves.
+                         // (The history's floats a pixel, 12 or 4 for a blind_estimate network, moved into MemoryStride
+                         // for the room: the push constants hold 128 bytes.)
 };
 
 ConstantBuffer<FrameConstants> g_Frame : register(b0);
@@ -97,6 +101,12 @@ Texture2D<float4> t_SpecularFactor : register(t14);
 Texture2D<float2> t_SpecularMotion : register(t15);
 Texture2D<uint4> t_DirectChoice : register(t16);   // w: 1 where the pixel's shadow ray was stopped by something that moved (DirectShade.hlsl)
 RWByteAddressBuffer NewInputs : register(u7);    // this frame's inputs, written by Pack (the unfused Gather's)
+// Each pixel's depth and the glass test's depth, two floats a pixel at the picture's size, apart from the inputs: what
+// next frame's four taps a pixel read (DepthAgrees). Read from the inputs, 128 bytes a pixel, they pulled two separate
+// 32-byte blocks a tap; Pack was memory-bound (Nsight, 2026-12-17: VRAM 88%, 1.6 ms at Native on an RTX 4070 Super).
+// Check 33554432 reads them from the inputs as before, to compare.
+ByteAddressBuffer PreviousDepths : register(t0);
+RWByteAddressBuffer NewDepths : register(u8);
 #include "Gather.hlsli"
 // (Their own entry names, so the compiled files sit beside the unfused ones and don't replace them.)
 #define Blocks_main BlocksFused_main
@@ -246,6 +256,8 @@ float3 Sanitised(float3 light) { return float3(SanitisedOne(light.r), SanitisedO
 // The exposure's 16 x 16 blocks across and down (not constants: the push constants are at nvrhi's 128 bytes).
 uint BlocksX() { return (g_Frame.Width + 15) / 16; }
 uint BlocksY() { return (g_Frame.Height + 15) / 16; }
+uint MemoryChannels() { return g_Frame.MemoryStride & 0xffu; }
+uint HistoryStride() { return g_Frame.MemoryStride >> 8; }
 uint PixelOf(uint2 p) { return min(p.y, g_Frame.Height - 1) * g_Frame.Width + min(p.x, g_Frame.Width - 1); }
 #ifdef FUSED
 // As Renderer.hlsl's OutputPixelOf: an output pixel that shows a rendered pixel.
@@ -359,7 +371,7 @@ void Exposure_main(uint thread : SV_GroupIndex)
 // held inside the picture: its padding "border").
 float HistoryAt(uint2 p, uint channel)
 {
-    return asfloat(History.Load(((p.y * g_Frame.PaddedWidth + p.x) * g_Frame.HistoryStride + channel) * 4));
+    return asfloat(History.Load(((p.y * g_Frame.PaddedWidth + p.x) * HistoryStride() + channel) * 4));
 }
 
 struct Taps
@@ -384,6 +396,25 @@ float Blend(float a, float b, float c, float d, float2 f)
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
+// Last frame's depth and the glass test's depth at `p` (a padded pixel: the picture's edge, as PixelOf): from the
+// compact buffer, or (check 33554432, and unfused) from last frame's inputs, as before.
+float PreviousDepth(uint2 p)
+{
+#ifdef FUSED
+    if ((g_Frame.Tests & 33554432u) == 0)
+        return asfloat(PreviousDepths.Load(PixelOf(p) * 8));
+#endif
+    return Input(PreviousInputs, p, 0).a;
+}
+float PreviousGlassDepth(uint2 p)
+{
+#ifdef FUSED
+    if ((g_Frame.Tests & 33554432u) == 0)
+        return asfloat(PreviousDepths.Load(PixelOf(p) * 8 + 4));
+#endif
+    return Input(PreviousInputs, p, 6).w;
+}
+
 // model.warp's closest_depth test at one of the four pixels round a fetch: last frame's depth there within 5% of what this
 // pixel's depth was expected to be.
 // The glass test (fused passes; check 131072 off): glass or water seen first leaves the depth and the motion of what is
@@ -401,12 +432,12 @@ bool DepthAgrees(uint2 p, float expected)
 #ifdef FUSED
     if (s_GlassNow >= 0.0)
     {
-        const float was = Input(PreviousInputs, p, 6).w;
+        const float was = PreviousGlassDepth(p);
         if (s_GlassNow > 0.0 ? !(was > 0.0 && abs(was - s_GlassNow) <= kGlassAgree * s_GlassNow) : was > 0.0)
             return false;
     }
 #endif
-    return abs(Input(PreviousInputs, p, 0).a - expected) <= 0.05 * max(expected, 1e-3);
+    return abs(PreviousDepth(p) - expected) <= 0.05 * max(expected, 1e-3);
 }
 
 // The four taps' bilinear weights, each kept only where its depth agrees (closest_depth): their sum, and the weights.
@@ -488,6 +519,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             // (Part 6's w stored as the glass test's depth, not the footprint: only its rgb is read back.)
             NewInputs.Store4(to + 96, asuint(float4(current[6].rgb, max(t_Motion[inside].w, 0.0))));
             NewInputs.Store4(to + 112, asuint(current[7]));
+            NewDepths.Store2(PixelOf(pixel) * 8, asuint(float2(current[0].a, max(t_Motion[inside].w, 0.0))));
         }
     }
 #else
@@ -517,7 +549,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         // after the memory and the age and motion, as oidn_unet.py's forward appends them.)
         const float3 f0 = saturate(current[4].rgb);
         channels[6] = f0.r; channels[7] = f0.g; channels[8] = f0.b;
-        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u);
+        const uint at = 16 + MemoryChannels() + (g_Frame.HistoryLength != 0 ? 2u : 0u);
         channels[at] = current[1].w;
         channels[at + 1] = current[2].w;
         channels[at + 2] = current[3].w;
@@ -565,8 +597,8 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         }
         else
         {
-            const float wasDepth = Blend(Input(PreviousInputs, d.p00, 0).a, Input(PreviousInputs, uint2(d.p11.x, d.p00.y), 0).a,
-                                         Input(PreviousInputs, uint2(d.p00.x, d.p11.y), 0).a, Input(PreviousInputs, d.p11, 0).a, d.f);
+            const float wasDepth = Blend(PreviousDepth(d.p00), PreviousDepth(uint2(d.p11.x, d.p00.y)),
+                                         PreviousDepth(uint2(d.p00.x, d.p11.y)), PreviousDepth(d.p11), d.f);
             agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
         }
         float trust = inside && agrees ? share : 0.0;
@@ -670,7 +702,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         }
         // (The short history (HistoryStride 4): the picture and the age only, the age stored fourth and read here as the
         // twelfth; the memory's eight, which a blind network reads as zero, not fetched: 16 loads a pixel where 48 were.)
-        const bool shortHistory = g_Frame.HistoryStride == 4u;
+        const bool shortHistory = HistoryStride() == 4u;
         float moved[12];
         [unroll] for (uint c = 0; c < 12; ++c)
         {
@@ -700,7 +732,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         channels[14] = (past.b - deltaBase.b) * trust;
         channels[15] = trust;
         [unroll] for (uint m = 0; m < 8; ++m)
-            if (m < g_Frame.Memory && (g_Frame.Tests & 2u) == 0)
+            if (m < MemoryChannels() && (g_Frame.Tests & 2u) == 0)
                 channels[16 + m] = moved[3 + m] * trust;
         held = float4(past, trust);
         if (g_Frame.HistoryLength != 0)
@@ -711,8 +743,8 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             age = min(age, g_Frame.AgeCap);
             float moving = length(motion.xy) / 4.0;
             moving = isfinite(moving) ? saturate(moving) : 1.0;
-            channels[16 + g_Frame.Memory] = saturate(age / kAgeMax);
-            channels[17 + g_Frame.Memory] = moving;
+            channels[16 + MemoryChannels()] = saturate(age / kAgeMax);
+            channels[17 + MemoryChannels()] = moving;
             ageMotion = float2(age, moving);
         }
     }
@@ -721,14 +753,14 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         // (No history: the age 0, the motion read anyway, as the network reads it at a clip's first frame.)
         float moving = length(current[3].xy) / 4.0;
         moving = isfinite(moving) ? saturate(moving) : 1.0;
-        channels[17 + g_Frame.Memory] = moving;
+        channels[17 + MemoryChannels()] = moving;
         ageMotion = float2(0.0, moving);
     }
     if (g_Frame.Footprint != 0)
     {
         // (Option footprint_inputs: the reflection's blur on screen and the diffuse hit over the depth, after the memory,
         // the age and motion and the surface inputs, as oidn_unet.py's forward appends them.)
-        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u);
+        const uint at = 16 + MemoryChannels() + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u);
         channels[at] = current[5].w;
         channels[at + 1] = current[6].w;
     }
@@ -738,7 +770,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         // the jitter's shift as the surface's fetch; trusted where that motion is valid and lands inside the picture, no
         // depth test (on a shiny floor the reflection's last place is elsewhere on the floor). In the curve and as its
         // difference from the noisy light, as the main history; then its trust, the specular share and the roughness.)
-        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+        const uint at = 16 + MemoryChannels() + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
                         + (g_Frame.Footprint != 0 ? 2u : 0u);
         float specularTrust = 0.0;
         float3 specularDelta = float3(0.0, 0.0, 0.0);
@@ -772,7 +804,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     {
         // (Last of all the inputs, as oidn_unet.py's forward appends them; not hidden by blindness: none of it is the
         // network's own.)
-        const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+        const uint at = 16 + MemoryChannels() + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
                         + (g_Frame.Footprint != 0 ? 2u : 0u) + (g_Frame.SpecularHistory != 0 ? 6u : 0u);
         const float3 meanPu = ToPu(rawMean.rgb * scale);
         channels[at] = meanPu.r - noisy.r;
@@ -791,13 +823,13 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         [unroll] for (uint c = 12; c < 16; ++c)
             channels[c] = 0.0;
         [unroll] for (uint m = 0; m < 8; ++m)
-            if (m < g_Frame.Memory)
+            if (m < MemoryChannels())
                 channels[16 + m] = 0.0;
         if (g_Frame.HistoryLength != 0)
-            channels[16 + g_Frame.Memory] = 0.0;
+            channels[16 + MemoryChannels()] = 0.0;
         if (g_Frame.SpecularHistory != 0)
         {
-            const uint at = 16 + g_Frame.Memory + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
+            const uint at = 16 + MemoryChannels() + (g_Frame.HistoryLength != 0 ? 2u : 0u) + (g_Frame.SurfaceInputs != 0 ? 3u : 0u)
                             + (g_Frame.Footprint != 0 ? 2u : 0u);
             [unroll] for (uint k = 0; k < 4; ++k)
                 channels[at + k] = 0.0;
@@ -823,6 +855,24 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             if (((c < 32 ? g_Frame.InputMaskLow >> c : g_Frame.InputMaskHigh >> (c - 32)) & 1u) != 0)
                 kept[next++] = channels[c];
         channels = kept;
+    }
+    if (g_Frame.InputStepInv > 0.0)
+    {
+        // As signed bytes: each channel rounded to half precision, then to the first layer's step, exactly as its
+        // Quantize8 (Conv3x3_8.hlsl) would on loading the halves; laid out as Read8Bytes reads (a byte a channel).
+        const uint at = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels;
+        [unroll] for (uint q = 0; q < 12; ++q)
+            if (q * 4 < g_Frame.InChannels)
+            {
+                uint packed = 0;
+                [unroll] for (uint j = 0; j < 4; ++j)
+                {
+                    const int v = int(clamp(round(f16tof32(f32tof16(channels[q * 4 + j])) * g_Frame.InputStepInv), -127.0, 127.0));
+                    packed |= (uint(v) & 0xffu) << (8 * j);
+                }
+                NetworkInput.Store(at + q * 4, packed);
+            }
+        return;
     }
     const uint at = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels * 2;
     [unroll] for (uint q = 0; q < 24; ++q)
@@ -976,8 +1026,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     // (Option history_length: this frame's age for the next, after the memory: one more where the history held, 1 where it
     // started afresh.)
     const float nextAge = held.a > 0.0 ? min((fastLimit >= 0.0 ? min(ageMotion.x, fastLimit) : ageMotion.x) + 1.0, kAgeMax) : 1.0;
-    const uint h = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.HistoryStride * 4;
-    if (g_Frame.HistoryStride == 4u)
+    const uint h = (pixel.y * g_Frame.PaddedWidth + pixel.x) * HistoryStride() * 4;
+    if (HistoryStride() == 4u)
     {
         // (The short history: the picture and the age; the memory's outputs, never read again, not squashed or stored.)
         NewHistory.Store4(h, asuint(float4(history[0], history[1], history[2], g_Frame.HistoryLength != 0 ? nextAge : 0.0)));
@@ -985,9 +1035,9 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     else
     {
         [unroll] for (uint m = 0; m < 9; ++m)
-            history[3 + m] = m < g_Frame.Memory ? tanh(raw[min(memoryAt + m, 15u)]) : 0.0;
+            history[3 + m] = m < MemoryChannels() ? tanh(raw[min(memoryAt + m, 15u)]) : 0.0;
         if (g_Frame.HistoryLength != 0)
-            history[3 + g_Frame.Memory] = nextAge;
+            history[3 + MemoryChannels()] = nextAge;
         NewHistory.Store4(h, asuint(float4(history[0], history[1], history[2], history[3])));
         NewHistory.Store4(h + 16, asuint(float4(history[4], history[5], history[6], history[7])));
         NewHistory.Store4(h + 32, asuint(float4(history[8], history[9], history[10], history[11])));
@@ -1071,11 +1121,26 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                 light = keep;
             else
             {
-                const uint word = NetworkInput.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels * 2 + 15 / 2 * 4);
-                light = f16tof32(word >> 16);
+                const uint inputPixel = pixel.y * g_Frame.PaddedWidth + pixel.x;
+                if (g_Frame.InputStepInv > 0.0)
+                {
+                    // (The input as signed bytes, Pack: channel 15's byte, back at its step.)
+                    const uint word = NetworkInput.Load(inputPixel * g_Frame.InChannels + 12);
+                    light = float(int((word >> 24) << 24) >> 24) / g_Frame.InputStepInv;
+                }
+                else
+                {
+                    const uint word = NetworkInput.Load(inputPixel * g_Frame.InChannels * 2 + 15 / 2 * 4);
+                    light = f16tof32(word >> 16);
+                }
             }
         }
-        Picture.Store4((pixel.y * g_Frame.Width + pixel.x) * 16, asuint(float4(light, 1.0)));
+        // (In half precision, 8 bytes a pixel (2026-12-17): every reader ends in half precision anyway, the output or
+        // FSR's colour image (Renderer.hlsl), so the rounding only happens sooner. Within half's range, as those
+        // readers clamp it.)
+        const float3 kept = clamp(light, -65504.0, 65504.0);
+        Picture.Store2((pixel.y * g_Frame.Width + pixel.x) * 8,
+                       uint2(f32tof16(kept.r) | (f32tof16(kept.g) << 16), f32tof16(kept.b) | (f32tof16(1.0) << 16)));
     }
 }
 #endif

@@ -307,6 +307,15 @@ namespace ray
                                               "the estimate's own frame-to-frame wobbles. Narrower: less lag left, more grain on "
                                               "a still view.");
                     }
+                    flag("Check: depths from the full inputs", 33554432u,
+                         "RayDenoiser keeps each pixel's depth in a small buffer of its own, for the next frame's test of "
+                         "whether the history still belongs to the same surface. This reads them from the large buffer of last "
+                         "frame's inputs instead, as before, to compare the packing's time in Stats. The picture is the same.");
+                    flag("Check: network input as halves", 67108864u,
+                         "RayDenoiser writes its network's input a byte a value, rounded exactly as the network's first layer "
+                         "would round it on reading, so half as much is written and read. This writes it at twice the "
+                         "precision, as before, to compare the packing's and the network's time in Stats. The picture should "
+                         "look the same (one later layer that reads the input again rounds it a second time).");
                     flag("Check: no moving-caster rule", 16777216u,
                          "The renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved "
                          "this frame. There a shadow is arriving, crossing or has just left, and RayDenoiser keeps very little "

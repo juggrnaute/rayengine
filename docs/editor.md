@@ -194,6 +194,8 @@ choices are greyed out).
   **Check: network blind to its history** (each frame's estimate from that frame alone, the history kept only by the blend; always on for networks trained that way),
   **Check: unfused passes** (the exposure and the network's input are made straight from the renderer's images; this brings back the pass that copied them into a buffer first, about 0.1 ms slower, to compare: the picture shouldn't change),
   **Check: no short average** (RayDenoiser keeps a short average of the last few frames beside its long one; where the two are further apart than the picture's own frame-to-frame wobble, the light there has changed, and it keeps less of the long one for a few frames, so a light or a shadow that changes settles quickly; this turns that off, to compare; **Short average's length** and **Short average's band** beside it set how many frames the short one covers and how far apart the two may sit, while they are being tuned),
+  **Check: depths from the full inputs** (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
+  **Check: network input as halves** (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
   **Check: no moving-caster rule** (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; **Moving caster's mark lasts** and **Moving caster keeps** beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
   **Check: no keep when still** (a network that blends keeps more of last frame's picture the longer a pixel hasn't moved, up to about 200 frames averaged, and falls back the moment it moves: it calms a still view's slow crawl in dim bounce light, and a light changing over still pixels lags as long; this turns it off, to compare),
   **Check: the other keep** (a network that blends keeps a share of last frame's picture: its own, learned choice, as the network the engine ships makes, or, for a network trained with it, a simple rule, a running average of the pixel's history; this swaps to the other one, to compare) and **Check: glass keeps old history (the old way)** (glass and water hand RayDenoiser the depth of what is behind them, so it is also told how far the first glass is, and starts a pixel afresh where glass arrives or leaves; this turns that off, as before 2026-12-14, when a glass ball moving over water left a ghost of itself; to compare),
@@ -295,7 +297,7 @@ switches for measuring, never remembered between runs (so none is left on by mis
   2026-11-06, instead of numbers spread evenly over neighbouring pixels and frames. Random numbers
   clump, which shows as slowly moving blotches (swimming) in dim, bounce-lit areas; the even ones
   calm them, at no measurable cost (under 0.1 ms on an RTX 5050 Laptop). Compare those areas and
-  Stats' `PT: new paths` row.
+  Stats' `Bounce light` row.
 - **Rebuild the TLAS Every Frame**: while only trees and grass sway (or meshes deform) and nothing is
   placed or moved, the scene's ray tracing structure (its TLAS) is refitted to the new shapes, not
   built again; this switch builds it every frame, as before. Compare Stats' **TLAS refit** and
@@ -319,15 +321,20 @@ switches for measuring, never remembered between runs (so none is left on by mis
   switch runs the material there instead, as before, to compare the cost and the look. Shadows the
   camera sees and the camera's own rays are always exact.
 - **No Opacity Micromaps**: Cutout surfaces traced without their micromaps, to compare.
-- **Don't Reorder Rays**: bounce light's and the camera's rays, through their ray tracing pipelines,
-  are normally regrouped by what they hit before its shader runs, so rays meeting the same material
-  are shaded together (Shader Execution Reordering; DirectX 12). This switch turns that off, as
-  before, to compare Stats' PT rows and "Primary rays, G-buffer". Looks the same.
+- **Don't Reorder Rays**: bounce light's rays (and the camera's, with Camera's Rays Reordered),
+  through their ray tracing pipelines, are normally regrouped by what they hit before its shader
+  runs, so rays meeting the same material are shaded together (Shader Execution Reordering;
+  DirectX 12). This switch turns that off, as before, to compare Stats' "Bounce light" row. Looks
+  the same.
+- **Camera's Rays Reordered**: the camera's rays are regrouped by what they hit too, as bounce
+  light's always are (as before 2026-12-16). Camera rays mostly meet the same material already, so
+  the regrouping cost more than it saved (0.3 to 0.4 ms of "Primary rays, G-buffer" at Native on an
+  RTX 4070 Super). Looks the same.
 - **Camera's Pass Through a Compute Shader**: the camera's pass (Stats' "Primary rays, G-buffer")
   normally goes through a ray tracing pipeline, each material's shader on its own (made at start; the
   Console says how long). This switch runs it through one compute shader holding every material's
   shader, as before, to compare that row. Looks the same.
-- **Bounce Light Through Compute Shaders**: bounce light's paths (Stats' "PT: new paths")
+- **Bounce Light Through Compute Shaders**: bounce light's paths (Stats' "Bounce light")
   normally go through a ray tracing pipeline, each
   material's shader on its own (made at start, about half a second; the Console says how long).
   This switch runs them through a compute shader holding every material's shader, as before, to
@@ -475,6 +482,14 @@ switches for measuring, never remembered between runs (so none is left on by mis
     texture's own picture shows). The "UI on textures" row, and the light they give, on and off.
   - **No Decals**: a measurement: no decals are drawn. The Primary rays row with it on and off:
     what the scene's decals cost.
+  - **Camera's Pass Picks Lights Itself**: as before 2026-12-16, the camera's pass picks each pixel's
+    direct light itself instead of a pass of its own after it (Stats: **Primary rays, light picking**).
+    The same picture; compare the two Primary rays rows together with it on and off.
+  - **Camera Ray and Material Only**: a measurement, wrong on purpose: the camera's pass only traces
+    the camera's ray and runs the surface's material (no mirrors or glass followed, no light picked:
+    no direct light, nothing in mirrors or through glass). It runs a separate, smaller program, so
+    the Primary rays row shows what a lean camera pass would cost. Not with Camera's Pass Through a
+    Compute Shader.
   - **Camera Rays Take Everything as Solid**, **Nothing Seen Past Water and Glass**: two
     measurements, wrong on purpose, for what a pixel behind water or glass costs the camera's pass.
     The first: the camera's rays don't ask any surface whether it's solid where they cross it

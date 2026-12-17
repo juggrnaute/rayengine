@@ -75,7 +75,13 @@ namespace ray
         // background loading after a compile); then offered, and taken by the next MakePathPipeline /
         // MakeCameraPipeline if made for the same shaders.
         PreparedPipeline PreparePathPipeline(donut::engine::ShaderFactory& factory, uint32_t surfaceShaders, bool apart) const;
-        PreparedPipeline PrepareCameraPipeline(donut::engine::ShaderFactory& factory, uint32_t surfaceShaders, bool apart) const;
+        // The camera's pass holds RayGenSplit and RayGenLights; the measurements' entry points only while their switch
+        // is on (2026-12-16: each is a whole copy of the camera's pass for the driver to build, on every save of a
+        // shader): `extras`, these bits. Turning one on makes the pipeline again (a moment).
+        static constexpr uint32_t kCameraPicksLight = 1u;   // RayGen: Camera's Pass Picks Lights Itself
+        static constexpr uint32_t kCameraLean = 2u;         // RayGenLean: Camera Ray and Material Only
+        PreparedPipeline PrepareCameraPipeline(donut::engine::ShaderFactory& factory, uint32_t surfaceShaders, bool apart,
+            uint32_t extras = 0) const;
         void OfferPathPipeline(PreparedPipeline prepared) { m_offeredPath = std::move(prepared); }
         void OfferCameraPipeline(PreparedPipeline prepared) { m_offeredCamera = std::move(prepared); }
         [[nodiscard]] bool PathPipelineReady() const
@@ -86,12 +92,17 @@ namespace ray
         // The camera's pass (Primary rays, G-buffer) through a ray tracing pipeline
         // (PathTraceSettings::gbufferPipeline, GBufferDxr.hlsl): made on first use, as the above.
         bool MakeCameraPipeline(uint32_t surfaceShaders);
+        // The extras the settings want (above).
+        [[nodiscard]] static uint32_t CameraExtras(const PathTraceSettings& settings)
+        {
+            return (settings.testCameraPicksLight ? kCameraPicksLight : 0u) | (settings.testCameraLean ? kCameraLean : 0u);
+        }
         // The compute versions of the camera's pass (`camera`) and of the bounce light's three path
         // passes (`paths`): made only when wanted (a measurement switch, or a GPU without the ray
         // tracing pipelines), not at startup (2026-11-01: a game's first start, and every reload of a
         // project's shaders, made them for nothing). Dropped with the other passes on ReloadShaders.
         bool MakeComputeVersions(bool camera, bool paths);
-        [[nodiscard]] bool CameraPipelineReady() const { return m_gbufferRtPipeline && m_gbufferRtTable; }
+        [[nodiscard]] bool CameraPipelineReady() const { return m_gbufferRtPipeline && (m_gbufferRtTable || m_gbufferRtSplitTable); }
         // The same lights give off different light (a material's emission edited): their radiance is
         // worked out again on the next Render, keeping the list and history.
         void RefreshLightRadiance() { m_lightRadianceDirty = true; }
@@ -252,11 +263,16 @@ namespace ray
         uint32_t m_ptRtShaders = 0;                        // the surface shaders it has hit groups for
         PipelineLibraries m_gbufferRtLibraries;              // GBufferDxr.hlsl (made on first use)
         bool m_gbufferRtApart = false;
+        uint32_t m_gbufferRtExtras = 0;     // the extras the camera's pipeline was made with
+        uint32_t m_cameraExtras = 0;        // the extras wanted (Render: from the settings)
         bool m_hitsApart = false;
         PreparedPipeline m_offeredPath;
         PreparedPipeline m_offeredCamera;
         nvrhi::rt::PipelineHandle m_gbufferRtPipeline;
         nvrhi::rt::ShaderTableHandle m_gbufferRtTable;
+        nvrhi::rt::ShaderTableHandle m_gbufferRtLeanTable;   // RayGenLean's: the measurement Camera Ray and Material Only
+        nvrhi::rt::ShaderTableHandle m_gbufferRtSplitTable;   // RayGenSplit's: the G-buffer, the light picked after it
+        nvrhi::rt::ShaderTableHandle m_gbufferRtLightsTable;  // RayGenLights's: each pixel's light picked, from the G-buffer
         uint32_t m_gbufferRtShaders = 0;
         std::vector<uint32_t> m_shaderOfGeometry;          // each geometry's surface shader (for the table)
         nvrhi::ComputePipelineHandle m_compositePipeline;

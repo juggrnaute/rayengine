@@ -23,7 +23,14 @@ Texture2D<uint4> t_GBufferDiffuse : register(t1);   // PackDiffuse: the albedo's
 Texture2D<float4> t_GBufferNormal : register(t2);   // xyz the shaded normal (lengthened by the lift), w roughness
 Texture2D<float> t_ViewZ : register(t3);
 Texture2D<float4> t_Motion : register(t4);          // xy pixels to last frame, z the depth's change
-ByteAddressBuffer Picture : register(t5);           // float4 a pixel (RayDenoiserTemporal::Picture)
+ByteAddressBuffer Picture : register(t5);           // 4 halves a pixel: light rgb, 1 (RayDenoiserTemporal::Picture)
+
+// The picture's light at pixel `index` (y x width + x).
+float3 PictureLight(uint index)
+{
+    const uint2 w = Picture.Load2(index * 8);
+    return float3(f16tof32(w.x & 0xffffu), f16tof32(w.x >> 16), f16tof32(w.y & 0xffffu));
+}
 Texture2D<uint4> t_GBufferSpecular : register(t8);  // PackSpecular: the F0's r, g in x; b in y's low half
 Texture2D<float4> t_DiffuseLighting : register(t9); // the noisy diffuse light; w: how far its first bounce went
 Texture2D<float4> t_SpecularLighting : register(t10); // the same, specular
@@ -73,7 +80,7 @@ void Show_main(uint3 id : SV_DispatchThreadID)
     if (q.x >= g_Renderer.OutputWidth || q.y >= g_Renderer.OutputHeight)
         return;
     const uint2 p = RenderPixelOf(q);
-    const float3 light = asfloat(Picture.Load3((p.y * g_Renderer.Width + p.x) * 16));
+    const float3 light = PictureLight(p.y * g_Renderer.Width + p.x);
     u_Output[q] = float4(min(light, 65504.0), 1.0);   // (stays finite in the half-precision output)
 }
 
@@ -107,7 +114,7 @@ RWByteAddressBuffer NewUpscaleHistory : register(u2);
 float3 PictureAt(int2 p)
 {
     const uint2 c = uint2(clamp(p, int2(0, 0), int2(g_Upscale.Width - 1, g_Upscale.Height - 1)));
-    return asfloat(Picture.Load3((c.y * g_Upscale.Width + c.x) * 16));
+    return PictureLight(c.y * g_Upscale.Width + c.x);
 }
 
 float4 HistoryAt(uint2 q, uint part) { return asfloat(UpscaleHistory.Load4(((q.y * g_Upscale.OutputWidth + q.x) * 2 + part) * 16)); }
@@ -195,7 +202,7 @@ void FsrInputs_main(uint3 id : SV_DispatchThreadID)
     const uint2 p = id.xy;
     if (p.x >= g_Renderer.Width || p.y >= g_Renderer.Height)
         return;
-    const float3 light = asfloat(Picture.Load3((p.y * g_Renderer.Width + p.x) * 16));
+    const float3 light = PictureLight(p.y * g_Renderer.Width + p.x);
     u_FsrColour[p] = float4(clamp(light, 0.0, 65504.0), 1.0);
     const float z = t_ViewZ[p];
     u_FsrDepth[p] = z > kFsrNear ? kFsrNear / z : (z > 0.0 ? 1.0 : 0.0);

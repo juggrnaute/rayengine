@@ -111,6 +111,27 @@ namespace ray
             if (all8)
                 m_outStep[l] = m_file.layers[readers[l][0]].actTop / 127.f;
         }
+        // The input, likewise: as signed bytes at its first reader's step where every reader runs in 8 bits.
+        m_inputStep = m_inputStepInv = 0.f;
+        m_inputBytes = false;
+        {
+            bool all8 = true, any = false;
+            size_t first = 0;
+            for (size_t l = 0; l < m_file.layers.size(); ++l)
+                for (size_t p = 0; p < m_file.layers[l].parts.size(); ++p)
+                    if (m_file.layers[l].source[p] < 0)
+                    {
+                        if (!any)
+                            first = l;
+                        any = true;
+                        all8 = all8 && m_eightBit[l];
+                    }
+            if (any && all8)
+            {
+                m_inputStep = m_file.layers[first].actTop / 127.f;   // (as the layer's own InScale and InScaleInv, below)
+                m_inputStepInv = m_inputStep > 0.f ? 1.f / m_inputStep : 0.f;
+            }
+        }
         if (any8)
         {
             for (int i = 0; i < 3; ++i)
@@ -229,8 +250,12 @@ namespace ray
             c.inScale = layer.actTop / 127.f;   // (oidn_unet.py's QuantConv: its range / 127)
             c.inChannels8 = layer.in8;
             auto formatOf = [&](int part) -> std::pair<uint32_t, float> {
-                const int source = size_t(part) < layer.parts.size() ? layer.source[part] : -1;
-                if (source < 0 || !m_out8[size_t(source)])
+                if (size_t(part) >= layer.parts.size())
+                    return { 0u, 0.f };
+                const int source = layer.source[part];
+                if (source < 0)   // (the input: bytes while SetInputBytes(true) is in force)
+                    return m_inputBytes ? std::pair<uint32_t, float>{ 1u, m_inputStep } : std::pair<uint32_t, float>{ 0u, 0.f };
+                if (!m_out8[size_t(source)])
                     return { 0u, 0.f };
                 return { 1u, m_outStep[size_t(source)] };
             };

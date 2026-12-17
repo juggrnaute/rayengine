@@ -264,11 +264,13 @@ namespace ray
         return prepared;
     }
 
-    PreparedPipeline LightingPass::PrepareCameraPipeline(donut::engine::ShaderFactory& factory, uint32_t surfaceShaders, bool apart) const
+    PreparedPipeline LightingPass::PrepareCameraPipeline(donut::engine::ShaderFactory& factory, uint32_t surfaceShaders, bool apart,
+        uint32_t extras) const
     {
         PreparedPipeline prepared;
         prepared.surfaceShaders = surfaceShaders;
         prepared.apart = apart;
+        prepared.extras = extras;
         if (!m_device->queryFeatureSupport(nvrhi::Feature::RayTracingPipeline) || surfaceShaders == 0)
             return prepared;
         if (!prepared.libraries.Load(factory, "rayengine/lighting/GBufferDxr", surfaceShaders, apart))
@@ -276,10 +278,22 @@ namespace ray
         const PipelineLibraries& libraries = prepared.libraries;
         nvrhi::rt::PipelineDesc desc;
         desc.globalBindingLayouts = { m_layout, m_bindlessLayout };
-        desc.shaders = {
-            { "RayGen", libraries.Shader("RayGen", nvrhi::ShaderType::RayGeneration), nullptr },
-            { "Miss", libraries.Shader("Miss", nvrhi::ShaderType::Miss), nullptr },
-        };
+        desc.shaders = { { "Miss", libraries.Shader("Miss", nvrhi::ShaderType::Miss), nullptr } };
+        // The split pass's two entry points, RayGenSplit and RayGenLights (the light picked in a dispatch of its own,
+        // 2026-12-16); RayGen (both in one) only for Camera's Pass Picks Lights Itself, or where the library has no
+        // split (compiled before it); RayGenLean only for Camera Ray and Material Only.
+        const nvrhi::ShaderHandle split = libraries.Shader("RayGenSplit", nvrhi::ShaderType::RayGeneration);
+        const nvrhi::ShaderHandle lights = libraries.Shader("RayGenLights", nvrhi::ShaderType::RayGeneration);
+        if (split && lights)
+        {
+            desc.shaders.push_back({ "RayGenSplit", split, nullptr });
+            desc.shaders.push_back({ "RayGenLights", lights, nullptr });
+        }
+        if (!(split && lights) || (extras & kCameraPicksLight) != 0)
+            desc.shaders.push_back({ "RayGen", libraries.Shader("RayGen", nvrhi::ShaderType::RayGeneration), nullptr });
+        if ((extras & kCameraLean) != 0)
+            if (nvrhi::ShaderHandle lean = libraries.Shader("RayGenLean", nvrhi::ShaderType::RayGeneration))
+                desc.shaders.push_back({ "RayGenLean", lean, nullptr });
         for (uint32_t i = 0; i < surfaceShaders; ++i)
         {
             nvrhi::rt::PipelineHitGroupDesc group;
@@ -328,15 +342,19 @@ namespace ray
 
     bool LightingPass::MakeCameraPipeline(uint32_t surfaceShaders)
     {
-        if (m_gbufferRtPipeline && m_gbufferRtShaders == surfaceShaders && m_gbufferRtApart == m_hitsApart)
+        if (m_gbufferRtPipeline && m_gbufferRtShaders == surfaceShaders && m_gbufferRtApart == m_hitsApart
+            && m_gbufferRtExtras == m_cameraExtras)
             return CameraPipelineReady();
         m_gbufferRtPipeline = nullptr;
         m_gbufferRtTable = nullptr;
+        m_gbufferRtLeanTable = nullptr;
+        m_gbufferRtSplitTable = nullptr;
+        m_gbufferRtLightsTable = nullptr;
         PreparedPipeline prepared = std::move(m_offeredCamera);
         m_offeredCamera = PreparedPipeline();
-        const bool ahead = prepared.Matches(surfaceShaders, m_hitsApart);
+        const bool ahead = prepared.Matches(surfaceShaders, m_hitsApart, m_cameraExtras);
         if (!ahead)
-            prepared = PrepareCameraPipeline(*m_shaderFactory, surfaceShaders, m_hitsApart);
+            prepared = PrepareCameraPipeline(*m_shaderFactory, surfaceShaders, m_hitsApart, m_cameraExtras);
         if (!prepared.pipeline && !prepared.libraries.base)
             return false;
         if (prepared.seconds >= 2.0 || !prepared.pipeline)
@@ -346,6 +364,7 @@ namespace ray
         m_gbufferRtPipeline = prepared.pipeline;
         m_gbufferRtShaders = m_gbufferRtPipeline ? surfaceShaders : 0;
         m_gbufferRtApart = m_hitsApart;
+        m_gbufferRtExtras = m_cameraExtras;
         SetGeometryShaders(m_shaderOfGeometry);
         return CameraPipelineReady();
     }
@@ -353,15 +372,34 @@ namespace ray
     void LightingPass::SetGeometryShaders(const std::vector<uint32_t>& shaderOfGeometry)
     {
         m_shaderOfGeometry = shaderOfGeometry;
+        m_gbufferRtTable = nullptr;
+        m_gbufferRtLeanTable = nullptr;
+        m_gbufferRtSplitTable = nullptr;
+        m_gbufferRtLightsTable = nullptr;
         if (m_gbufferRtPipeline)
         {
-            m_gbufferRtTable = m_gbufferRtPipeline->createShaderTable();
-            m_gbufferRtTable->setRayGenerationShader("RayGen");
-            m_gbufferRtTable->addMissShader("Miss");
-            for (uint32_t shader : shaderOfGeometry)
-                m_gbufferRtTable->addHitGroup(("Hit" + std::to_string(shader < m_gbufferRtShaders ? shader : 0)).c_str());
-            if (shaderOfGeometry.empty())
-                m_gbufferRtTable->addHitGroup("Hit0");
+            const auto makeTable = [&](const char* rayGen) {
+                nvrhi::rt::ShaderTableHandle table = m_gbufferRtPipeline->createShaderTable();
+                table->setRayGenerationShader(rayGen);
+                table->addMissShader("Miss");
+                for (uint32_t shader : shaderOfGeometry)
+                    table->addHitGroup(("Hit" + std::to_string(shader < m_gbufferRtShaders ? shader : 0)).c_str());
+                if (shaderOfGeometry.empty())
+                    table->addHitGroup("Hit0");
+                return table;
+            };
+            // (A table for each entry point the pipeline holds: PrepareCameraPipeline.)
+            const bool split = m_gbufferRtLibraries.Shader("RayGenSplit", nvrhi::ShaderType::RayGeneration)
+                && m_gbufferRtLibraries.Shader("RayGenLights", nvrhi::ShaderType::RayGeneration);
+            if (split)
+            {
+                m_gbufferRtSplitTable = makeTable("RayGenSplit");
+                m_gbufferRtLightsTable = makeTable("RayGenLights");
+            }
+            if (!split || (m_gbufferRtExtras & kCameraPicksLight) != 0)
+                m_gbufferRtTable = makeTable("RayGen");
+            if ((m_gbufferRtExtras & kCameraLean) != 0 && m_gbufferRtLibraries.Shader("RayGenLean", nvrhi::ShaderType::RayGeneration))
+                m_gbufferRtLeanTable = makeTable("RayGenLean");
         }
         if (!m_ptRtPipeline)
             return;
@@ -382,6 +420,9 @@ namespace ray
         // (The bounce light's and the camera's pipelines are made again on their next use, from the new shaders.)
         m_gbufferRtPipeline = nullptr;
         m_gbufferRtTable = nullptr;
+        m_gbufferRtLeanTable = nullptr;
+        m_gbufferRtSplitTable = nullptr;
+        m_gbufferRtLightsTable = nullptr;
         m_gbufferRtShaders = 0;
         m_ptRtPipeline = nullptr;
         for (auto& table : m_ptRtTables)
@@ -1104,6 +1145,12 @@ namespace ray
         // (The frame's own passes denoise nothing: RayDenoiser and DLSS-RR take the noisy light after them. Where neither
         // runs, the picture is the noisy light.)
         enableDenoiser = false;
+        // (A measurement switch's entry point turned on or off: the camera's pipeline made again with it, a moment.)
+        if (settings.gbufferPipeline && m_gbufferRtPipeline && CameraExtras(settings) != m_gbufferRtExtras)
+        {
+            m_cameraExtras = CameraExtras(settings);
+            MakeCameraPipeline(m_gbufferRtShaders);
+        }
         // (The camera's pass: its ray tracing pipeline, or the compute version; one is made, Viewer::SetCameraPipeline.)
         if (!(settings.gbufferPipeline && CameraPipelineReady()) && !m_gbufferPipeline)
             return;
@@ -1225,6 +1272,7 @@ namespace ray
             | (settings.testNoFarFog ? LIGHTING_TEST2_NO_FAR_FOG : 0u)
             | (settings.testCameraMicromaps ? LIGHTING_TEST2_CAMERA_OMM_2_STATE : 0u)
             | (settings.testCameraAllSolid ? LIGHTING_TEST2_CAMERA_ALL_SOLID : 0u)
+            | (settings.cameraNoReorder ? LIGHTING_TEST2_CAMERA_NO_REORDER : 0u)
             | (settings.testNothingPastGlass ? LIGHTING_TEST2_NOTHING_PAST_GLASS : 0u)
             | (settings.testFirstGlassEnds ? LIGHTING_TEST2_FIRST_GLASS_ENDS : 0u)
             | (settings.testNoContactLook ? LIGHTING_TEST2_NO_CONTACT_LOOK : 0u)
@@ -1325,25 +1373,50 @@ namespace ray
                 (m_outputHeight + LIGHTING_GROUP_SIZE - 1) / LIGHTING_GROUP_SIZE);
         };
 
+        // The camera's pass. Through the ray tracing pipeline it is split by default (2026-12-16): the G-buffer
+        // (RayGenSplit), then each pixel's light picked in a dispatch of its own (RayGenLights), its own Stats row.
+        // Camera's Pass Picks Lights Itself: both in one (RayGen), as before; Camera Ray and Material Only: the
+        // measurement (RayGenLean, no light picked).
+        const bool rayTracedCamera = settings.gbufferPipeline && CameraPipelineReady();
+        const bool lean = rayTracedCamera && settings.testCameraLean && m_gbufferRtLeanTable;
+        const bool split = rayTracedCamera && !lean && m_gbufferRtSplitTable && m_gbufferRtLightsTable
+            && !(settings.testCameraPicksLight && m_gbufferRtTable);
+        const auto dispatchCamera = [&](const nvrhi::rt::ShaderTableHandle& table) {
+            nvrhi::rt::State rtState;
+            rtState.shaderTable = table;
+            rtState.bindings = state.bindings;
+            commandList->setRayTracingState(rtState);
+            nvrhi::rt::DispatchRaysArguments args;
+            args.width = m_width;
+            args.height = m_height;
+            commandList->dispatchRays(args);
+        };
         {
             GpuScope timing(m_profiler, commandList, "Primary rays, G-buffer");
-            if (settings.gbufferPipeline && CameraPipelineReady())
-            {
-                nvrhi::rt::State rtState;
-                rtState.shaderTable = m_gbufferRtTable;
-                rtState.bindings = state.bindings;
-                commandList->setRayTracingState(rtState);
-                nvrhi::rt::DispatchRaysArguments args;
-                args.width = m_width;
-                args.height = m_height;
-                commandList->dispatchRays(args);
-            }
+            if (rayTracedCamera)
+                dispatchCamera(lean ? m_gbufferRtLeanTable : split ? m_gbufferRtSplitTable : m_gbufferRtTable);
             else
                 run(m_gbufferPipeline);
+        }
+        if (split)
+        {
+            GpuScope timing(m_profiler, commandList, "Primary rays, light picking");
+            dispatchCamera(m_gbufferRtLightsTable);
         }
         {
             GpuScope timing(m_profiler, commandList, "Direct light");
             run(m_directShadePipeline);   // (the choice shaded as it stands, DirectShade.hlsl)
+        }
+        if (enableIndirect)
+        {
+            // (One row, 2026-12-16: with reuse gone its one part, "PT: new paths", only repeated it. Before the
+            // reflection layer so Stats lists it after Direct light; neither reads what the other writes, the
+            // layer's combine below comes after both.)
+            GpuScope timing(m_profiler, commandList, "Bounce light");
+            if (rayPipeline)
+                traceRays();
+            else
+                run(m_ptInitialPipeline);
         }
         {
             // What smooth surfaces' mirrors see, lit by direct light of its own (ReflectionLayer.hlsl).
@@ -1356,18 +1429,6 @@ namespace ray
             {
                 GpuScope part(m_profiler, commandList, "  Layer: shade");
                 run(m_layerDirectShadePipeline);
-            }
-        }
-        if (enableIndirect)
-        {
-            // The whole, then its parts (docs/plans/performance.md: where the bounce light's time goes).
-            GpuScope timing(m_profiler, commandList, "Bounce light");
-            {
-                GpuScope part(m_profiler, commandList, "  PT: new paths");
-                if (rayPipeline)
-                    traceRays();
-                else
-                    run(m_ptInitialPipeline);
             }
         }
 

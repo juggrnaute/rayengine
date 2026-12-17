@@ -345,7 +345,16 @@ TracedSurface OpaqueInContact(float3 position, float3 rayDir, float travelled)
 #endif
 
 // One pixel of the pass (the compute shader's main, the ray tracing pipeline's ray generation shader).
-void GBufferPixel(uint2 pixel)
+// `lean`: a measurement (2026-12-16, the author; the editor's Camera Ray and Material Only): only the camera's ray and
+// the surface's material, the G-buffer written, no mirrors or glass followed and no light picked. Always a literal
+// at the call (RayGenLean), so the compiler leaves the rest out of that entry point: its registers and what it keeps
+// across each ray are a lean pass's, which is what's measured (Nsight, 2026-12-16: the full pass kept up to 3.4 KB a
+// pixel across a ray and half its warp slots went unused). The picture is wrong on purpose: no direct light, nothing
+// in mirrors or through glass.
+// `pickLight`: false where the light is picked by a pass of its own after this one (GBufferPickLight below; the
+// ray tracing pipeline's RayGenSplit and RayGenLights, 2026-12-16). Literal at every call, as `lean`.
+void PickPixelLight(uint2 pixel, PathSurface surface);
+void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
 {
     if (any(pixel >= uint2(g_Const.viewportSize)))
         return;
@@ -420,7 +429,7 @@ void GBufferPixel(uint2 pixel)
     float3 glassReflection = 0;     // the part of `seen` that glass and water in front reflect (u_GlassReflection)
     float3 frostSun = 0;            // the sun through frosted glass, as its glow (u_FrostSun: added after the blur)
     RandomState coverRng = RandomStart(pixel, g_Const.frameIndex, 53);   // (foam's partial cover, W2)
-    while (traced.found && g_Const.enablePsr != 0)
+    while (traced.found && g_Const.enablePsr != 0 && !lean)
     {
         SurfaceHit hit = traced.hit;
         // Foam on water (W2, surface/Cover.h): where the surface is covered, the camera sees the cover
@@ -887,6 +896,22 @@ void GBufferPixel(uint2 pixel)
         motion = float3(-1e4, -1e4, 0);   // behind the previous camera: no history (fits in 16-bit float)
     u_MotionVectors[pixel] = float4(motion, glassWas);
 
+    if (lean)
+    {
+        OwnLightsStoreNone(pixel, false);
+        return;
+    }
+    if (pickLight)
+        PickPixelLight(pixel, surface);
+}
+
+// Each pixel's direct light picked (OwnLights.hlsli) for the surface the camera's pass found. In that pass (the
+// compute version, and RayGen) or in one of its own after it, from the G-buffer (RayGenLights): split off on
+// 2026-12-16 because, inside the camera's pass, everything it holds was kept across every ray the pass traced
+// (Nsight: up to 3.4 KB a pixel, half the GPU's warp slots unused; Camera Ray and Material Only cost 1.09 ms of
+// 2.82 on Zero-Day at Native on an RTX 4070 Super).
+void PickPixelLight(uint2 pixel, PathSurface surface)
+{
     s_RayLiftNormal = surface.geoNormal;   // (its BRDF rays from the smooth surface: Bridge.hlsli)
     s_RayLift = surface.lift;
     // No BRDF ray from a rough surface (2026-11-13, LightingParameters.h: about 0.9 ms of the pass on
@@ -904,6 +929,15 @@ void GBufferPixel(uint2 pixel)
     OwnLightsStore(pixel, false, OwnLightsChoose(pixel, surface, candidates, 1u));
     s_VisibilityFromMicromaps = false;
     s_RayLift = 0;
+}
+
+// The light picking's own pass: the surface read back from the G-buffer the camera's pass wrote (sky and nothing
+// found: that pass already stored no light).
+void GBufferPickLight(uint2 pixel)
+{
+    if (any(pixel >= uint2(g_Const.viewportSize)) || u_GBufferPosition[pixel].w <= 0)
+        return;
+    PickPixelLight(pixel, LoadSurfaceFromGBuffer(int2(pixel), false));
 }
 
 #endif // RAY_LIGHTING_GBUFFER_COMMON_HLSLI

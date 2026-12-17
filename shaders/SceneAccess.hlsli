@@ -430,11 +430,15 @@ void ApplyDecals(SurfaceInput input, float coneWidth, inout SurfaceOutput surfac
             break;
         }
     }
-    // Drawn from the bottom up: the large ones (last kept first), then the cell's.
-    for (uint l = largeKept; l > 0u; --l)
-        ApplyDecal(base, head.x, kept[l - 1u], input, coneWidth, surface);
-    for (uint c = count; c > largeKept; --c)
-        ApplyDecal(base, head.x, kept[c - 1u], input, coneWidth, surface);
+    // Drawn from the bottom up: the large ones (last kept first), then the cell's. One loop, so the
+    // decal's shader is compiled into each material's hit shader once, not twice (2026-12-17: the
+    // decal code was about 40% of every opaque material's camera hit shader, and cost 0.2 to 1 ms
+    // of the camera's pass with no decals in the scene).
+    for (uint d = 0u; d < count; ++d)
+    {
+        const uint at = d < largeKept ? largeKept - 1u - d : count - 1u - (d - largeKept);
+        ApplyDecal(base, head.x, kept[at], input, coneWidth, surface);
+    }
 }
 #else   // (surfaces aren't run by this pass: declared only, as RunSurfaceShader)
 void ApplyDecals(SurfaceInput input, float coneWidth, inout SurfaceOutput surface);

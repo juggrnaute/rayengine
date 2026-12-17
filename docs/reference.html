@@ -1417,6 +1417,8 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: network blind to its history</strong> (each frame's estimate from that frame alone, the history kept only by the blend; always on for networks trained that way),
 <strong>Check: unfused passes</strong> (the exposure and the network's input are made straight from the renderer's images; this brings back the pass that copied them into a buffer first, about 0.1 ms slower, to compare: the picture shouldn't change),
 <strong>Check: no short average</strong> (RayDenoiser keeps a short average of the last few frames beside its long one; where the two are further apart than the picture's own frame-to-frame wobble, the light there has changed, and it keeps less of the long one for a few frames, so a light or a shadow that changes settles quickly; this turns that off, to compare; <strong>Short average's length</strong> and <strong>Short average's band</strong> beside it set how many frames the short one covers and how far apart the two may sit, while they are being tuned),
+<strong>Check: depths from the full inputs</strong> (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
+<strong>Check: network input as halves</strong> (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
 <strong>Check: no moving-caster rule</strong> (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; <strong>Moving caster's mark lasts</strong> and <strong>Moving caster keeps</strong> beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
 <strong>Check: no keep when still</strong> (a network that blends keeps more of last frame's picture the longer a pixel hasn't moved, up to about 200 frames averaged, and falls back the moment it moves: it calms a still view's slow crawl in dim bounce light, and a light changing over still pixels lags as long; this turns it off, to compare),
 <strong>Check: the other keep</strong> (a network that blends keeps a share of last frame's picture: its own, learned choice, as the network the engine ships makes, or, for a network trained with it, a simple rule, a running average of the pixel's history; this swaps to the other one, to compare) and <strong>Check: glass keeps old history (the old way)</strong> (glass and water hand RayDenoiser the depth of what is behind them, so it is also told how far the first glass is, and starts a pixel afresh where glass arrives or leaves; this turns that off, as before 2026-12-14, when a glass ball moving over water left a ghost of itself; to compare),
@@ -1518,7 +1520,7 @@ is unchanged. Compare the Bounce light rows and the light under the canopy.</li>
 2026-11-06, instead of numbers spread evenly over neighbouring pixels and frames. Random numbers
 clump, which shows as slowly moving blotches (swimming) in dim, bounce-lit areas; the even ones
 calm them, at no measurable cost (under 0.1 ms on an RTX 5050 Laptop). Compare those areas and
-Stats' <code>PT: new paths</code> row.</li>
+Stats' <code>Bounce light</code> row.</li>
 <li><strong>Rebuild the TLAS Every Frame</strong>: while only trees and grass sway (or meshes deform) and nothing is
 placed or moved, the scene's ray tracing structure (its TLAS) is refitted to the new shapes, not
 built again; this switch builds it every frame, as before. Compare Stats' <strong>TLAS refit</strong> and
@@ -1542,15 +1544,20 @@ from their opacity micromaps, accurate to a few texels, without running the leaf
 switch runs the material there instead, as before, to compare the cost and the look. Shadows the
 camera sees and the camera's own rays are always exact.</li>
 <li><strong>No Opacity Micromaps</strong>: Cutout surfaces traced without their micromaps, to compare.</li>
-<li><strong>Don't Reorder Rays</strong>: bounce light's and the camera's rays, through their ray tracing pipelines,
-are normally regrouped by what they hit before its shader runs, so rays meeting the same material
-are shaded together (Shader Execution Reordering; DirectX 12). This switch turns that off, as
-before, to compare Stats' PT rows and &quot;Primary rays, G-buffer&quot;. Looks the same.</li>
+<li><strong>Don't Reorder Rays</strong>: bounce light's rays (and the camera's, with Camera's Rays Reordered),
+through their ray tracing pipelines, are normally regrouped by what they hit before its shader
+runs, so rays meeting the same material are shaded together (Shader Execution Reordering;
+DirectX 12). This switch turns that off, as before, to compare Stats' &quot;Bounce light&quot; row. Looks
+the same.</li>
+<li><strong>Camera's Rays Reordered</strong>: the camera's rays are regrouped by what they hit too, as bounce
+light's always are (as before 2026-12-16). Camera rays mostly meet the same material already, so
+the regrouping cost more than it saved (0.3 to 0.4 ms of &quot;Primary rays, G-buffer&quot; at Native on an
+RTX 4070 Super). Looks the same.</li>
 <li><strong>Camera's Pass Through a Compute Shader</strong>: the camera's pass (Stats' &quot;Primary rays, G-buffer&quot;)
 normally goes through a ray tracing pipeline, each material's shader on its own (made at start; the
 Console says how long). This switch runs it through one compute shader holding every material's
 shader, as before, to compare that row. Looks the same.</li>
-<li><strong>Bounce Light Through Compute Shaders</strong>: bounce light's paths (Stats' &quot;PT: new paths&quot;)
+<li><strong>Bounce Light Through Compute Shaders</strong>: bounce light's paths (Stats' &quot;Bounce light&quot;)
 normally go through a ray tracing pipeline, each
 material's shader on its own (made at start, about half a second; the Console says how long).
 This switch runs them through a compute shader holding every material's shader, as before, to
@@ -1698,6 +1705,14 @@ component; the shader guide, &quot;Post shaders&quot;) isn't run. The &quot;Post
 texture's own picture shows). The &quot;UI on textures&quot; row, and the light they give, on and off.</li>
 <li><strong>No Decals</strong>: a measurement: no decals are drawn. The Primary rays row with it on and off:
 what the scene's decals cost.</li>
+<li><strong>Camera's Pass Picks Lights Itself</strong>: as before 2026-12-16, the camera's pass picks each pixel's
+direct light itself instead of a pass of its own after it (Stats: <strong>Primary rays, light picking</strong>).
+The same picture; compare the two Primary rays rows together with it on and off.</li>
+<li><strong>Camera Ray and Material Only</strong>: a measurement, wrong on purpose: the camera's pass only traces
+the camera's ray and runs the surface's material (no mirrors or glass followed, no light picked:
+no direct light, nothing in mirrors or through glass). It runs a separate, smaller program, so
+the Primary rays row shows what a lean camera pass would cost. Not with Camera's Pass Through a
+Compute Shader.</li>
 <li><strong>Camera Rays Take Everything as Solid</strong>, <strong>Nothing Seen Past Water and Glass</strong>: two
 measurements, wrong on purpose, for what a pixel behind water or glass costs the camera's pass.
 The first: the camera's rays don't ask any surface whether it's solid where they cross it
@@ -14437,7 +14452,7 @@ Per Instance.</li>
 the water (the seabed, rocks under the surface). <strong>Global</strong> (the default) follows Edit &gt; Graphics Settings &gt;
 Bounces; a number is never more than that: the list shows the numbers up to the global one, marked
 &quot;(global)&quot;, and greys out the higher ones. Fewer is faster: the bounce light's new paths from
-under the water are shorter (Stats' &quot;PT: new paths&quot;). Under water the light is dimmed by the water anyway, so the lost bounces show little;
+under the water are shorter (Stats' &quot;Bounce light&quot;). Under water the light is dimmed by the water anyway, so the lost bounces show little;
 very shallow, clear water shows them most. With several Waters, the lowest set counts. It also
 counts for what's seen through solid glass. The real-time renderer only (not Reference); Stats'
 second line shows it when it's fewer than the global Bounces (&quot;4 bounces (2 under water)&quot;).</li>
@@ -14994,8 +15009,18 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-17</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: its finished picture is kept in half precision, as everything after it reads it, so the denoiser's last step and the enlarging read and write half as much for it. The picture is the same.</li>
+<li><strong>RayDenoiser</strong>: the debug view of where history is trusted, and the editor's RayDenoiser check, read the network's input correctly again after this morning's change to it.</li>
+<li><strong>RayDenoiser</strong>: packing its network's input moves fewer bytes: each pixel's depth kept in a small buffer of its own for the next frame, and the network's input written a byte a value, as the network reads it.</li>
+<li><strong>Rendering</strong>: the camera's pass is faster on every surface that can carry a decal: the decals' code is in each surface's shader once instead of twice. The picture is the same.</li>
+</ul>
 <p><strong>2026-12-16</strong></p>
 <ul>
+<li><strong>Rendering</strong>: the camera's pass is faster: its rays are no longer regrouped by what they hit before shading, which cost more than it saved for them (about 0.3 to 0.4 ms at Native on an RTX 4070 Super). Bounce light's rays still are. The picture is the same.</li>
+<li><strong>Stats</strong>: bounce light is one row, right after Direct light (its part &quot;PT: new paths&quot; only repeated it).</li>
+<li><strong>Rendering</strong>: each pixel's direct light is picked in a pass of its own after the camera's, so the camera's pass carries less. Stats shows it as its own row, Primary rays, light picking. The picture is the same.</li>
 <li><strong>RayDenoiser</strong>: the shadows of moving objects no longer trail on a still view. The renderer marks the pixels whose light was stopped by something that moved, and RayDenoiser keeps very little of the past there for a few frames. The strip under and just behind a moving shadow is a little grainier while it passes.</li>
 <li><strong>Rendering</strong>: each pixel's light is checked for shadow once a frame, not twice. The picture is the same.</li>
 <li><strong>RayDenoiser</strong>: lighting that changes settles in a few frames again on a still view (the sun moving, lights and glowing objects switching on or off): where a short average of the picture and the long one disagree, less of the long one is kept for a few frames.</li>

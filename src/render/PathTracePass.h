@@ -63,6 +63,7 @@ namespace ray
         // only: the default since 2026-10-30 (the author's laptop: the frame 22.0 to 20.5 ms). Off: View >
         // Debug > Measurements > Don't Reorder Rays.
         bool reorderRays = true;
+        bool cameraNoReorder = true;    // the camera's rays not reordered (LIGHTING_TEST2_CAMERA_NO_REORDER), the default since 2026-12-16; off: Camera's Rays Reordered
         bool testLeavesStopBounces = false;   // View > Debug > Measurements (LIGHTING_TEST_LEAVES_STOP_BOUNCES)
         // Bounce light's first bounce from independent random numbers, as before 2026-11-06, instead
         // of evenly spread ones (LIGHTING_PT_EVEN_FIRST, used while bounce reuse is off): View > Debug >
@@ -88,6 +89,8 @@ namespace ray
         bool testNoUiTextures = false;        // a measurement: no Screen drawn into a texture (the textures' own pictures show)
         bool testNoDecals = false;            // a measurement: no decals drawn (the shaders told there are none)
         bool testCameraAllSolid = false;      // LIGHTING_TEST2_CAMERA_ALL_SOLID: a measurement, no any-hit shader for the camera's rays
+        bool testCameraLean = false;          // a measurement: the camera's pass only traces the camera's ray and runs the material (RayGenLean); wrong picture
+        bool testCameraPicksLight = false;    // as before 2026-12-16: the camera's pass picks each pixel's light itself (RayGen), no pass of its own
         bool testFirstGlassEnds = false;      // LIGHTING_TEST2_FIRST_GLASS_ENDS: a measurement, the first water or glass ends the pixel as sky
         bool testNoContactLook = false;       // LIGHTING_TEST2_NO_CONTACT_LOOK: a measurement, no look for ground touching water going in
         bool testNothingPastGlass = false;    // LIGHTING_TEST2_NOTHING_PAST_GLASS: a measurement, the view not followed through water and glass

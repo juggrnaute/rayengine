@@ -54,6 +54,9 @@ namespace ray
                  float jitterShiftY);
         // Run's parts, in this order (to time each): the exposure; the network's input; (the network); the picture.
         void Expose(nvrhi::ICommandList* commandList, bool starting, float jitterShiftX, float jitterShiftY);
+        // Whether this frame's Pack writes the network's input as signed bytes (set by Expose): the network must read it
+        // so (RayDenoiserNetwork::SetInputBytes) before it runs.
+        [[nodiscard]] bool InputBytes() const { return m_constants.inputStepInv > 0.f; }
         void Pack(nvrhi::ICommandList* commandList);
         void Finish(nvrhi::ICommandList* commandList);
         // 0 the picture; 1 the history's trust as the picture (white where it's used), to look at.
@@ -64,7 +67,7 @@ namespace ray
         [[nodiscard]] uint32_t Tests() const { return m_tests; }
         void SetAgeCap(float frames) { m_ageCap = frames; }
 
-        // The last frame run's picture: float4 a pixel (light, linear; 1), width x height.
+        // The last frame run's picture: 4 halves a pixel (light, linear; 1), width x height.
         [[nodiscard]] nvrhi::IBuffer* Picture() const { return m_picture.Get(); }
         // The exposure: 3 floats (the steadied brightness, the scale to 0.18, last frame's scale).
         [[nodiscard]] nvrhi::IBuffer* Exposure() const { return m_exposure.Get(); }
@@ -84,6 +87,8 @@ namespace ray
         uint32_t m_outputWidth = 0, m_outputHeight = 0;
         float m_pixelAngle = 0.f;
         nvrhi::BufferHandle m_inputs[2], m_history[2], m_blockMeans, m_exposure, m_picture, m_held;
+        float m_inputStepInv = 0.f;   // the network's (InputStepInv), from SetSize: 0, the input as halves
+        nvrhi::BufferHandle m_depths[2];   // each pixel's depth and the glass test's, for next frame's taps (fused: Frame.hlsl's PreviousDepths)
         nvrhi::BindingSetHandle m_sets[2];      // by which of the pairs is this frame's
         uint32_t m_current = 0;
         uint32_t m_view = 0, m_tests = 0;
@@ -110,7 +115,7 @@ namespace ray
         struct Constants
         {
             uint32_t width, height, paddedWidth, paddedHeight;
-            uint32_t inChannels, outChannels, memory, starting;
+            uint32_t inChannels, outChannels, memoryStride, starting;   // (the memory's channels; the history's floats from bit 8)
             float jitterShiftX, jitterShiftY;
             uint32_t view;
             uint32_t tests;
@@ -130,7 +135,7 @@ namespace ray
             uint32_t outputSize;   // (the width, and the height from bit 16)
             float pixelAngle;
             uint32_t inputMaskLow, inputMaskHigh;
-            uint32_t historyStride;   // 12, or 4 for a blind network (no memory kept): SetSize
+            float inputStepInv;   // not 0: the network's input as signed bytes (RayDenoiserNetwork::InputStepInv); 0: halves
         } m_constants{};   // (as Frame.hlsl's FrameConstants: this frame's, set by Expose)
         void Dispatch(nvrhi::ICommandList* commandList, nvrhi::IComputePipeline* pipeline, uint32_t x, uint32_t y,
                       bool fused = false);

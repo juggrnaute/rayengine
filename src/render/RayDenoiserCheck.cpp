@@ -73,6 +73,9 @@ namespace ray
                 return false;
             }
             temporal.SetSize(network, clip.width, clip.height);
+            // (The network's input as halves, as the clip has it, to compare channel by channel: the engine otherwise
+            // writes it as bytes, Frame.hlsl's Pack, since 2026-12-17.)
+            temporal.SetTests(temporal.Tests() | 67108864u, 0.f);
             if (network.Width() != clip.paddedWidth || network.Height() != clip.paddedHeight)
             {
                 donut::log::error("RayDenoiser check: the network's size %u x %u isn't the clip's %u x %u.",
@@ -82,7 +85,8 @@ namespace ray
 
             const uint32_t inPadded = network.InputPadded();
             const size_t pixels = size_t(clip.width) * clip.height, padded = size_t(clip.paddedWidth) * clip.paddedHeight;
-            nvrhi::BufferHandle pictureBack = Readback(device, pixels * 16, "RayDenoiser check picture");
+            nvrhi::BufferHandle pictureBack = Readback(device, pixels * 8, "RayDenoiser check picture");
+            std::vector<float> pictureFloats(pixels * 4);   // (the picture is 4 halves a pixel: back to floats to compare)
             nvrhi::BufferHandle inputBack = Readback(device, padded * inPadded * 2, "RayDenoiser check input");
             nvrhi::BufferHandle exposureBack = Readback(device, 16, "RayDenoiser check exposure");
             nvrhi::TimerQueryHandle timer = device->createTimerQuery();
@@ -114,7 +118,7 @@ namespace ray
                 list->beginTimerQuery(timer);
                 temporal.Run(list, network, frame.fresh, frame.jitterX - lastJitterX, frame.jitterY - lastJitterY);
                 list->endTimerQuery(timer);
-                list->copyBuffer(pictureBack, 0, temporal.Picture(), 0, pixels * 16);
+                list->copyBuffer(pictureBack, 0, temporal.Picture(), 0, pixels * 8);
                 list->copyBuffer(inputBack, 0, network.Input(), 0, padded * inPadded * 2);
                 list->copyBuffer(exposureBack, 0, temporal.Exposure(), 0, 16);
                 list->close();
@@ -155,10 +159,12 @@ namespace ray
                 }
                 device->unmapBuffer(inputBack);
 
-                const float* picture = static_cast<const float*>(device->mapBuffer(pictureBack, nvrhi::CpuAccessMode::Read));
-                const RayDenoiserPictureDifference d = CompareRayDenoiserPictures(
-                    reinterpret_cast<const float*>(clip.data.data() + frame.picture), picture, 4, pixels);
+                const uint16_t* halves = static_cast<const uint16_t*>(device->mapBuffer(pictureBack, nvrhi::CpuAccessMode::Read));
+                for (size_t i = 0; i < pixels * 4; ++i)
+                    pictureFloats[i] = CaptureHalfToFloat(halves[i]);
                 device->unmapBuffer(pictureBack);
+                const RayDenoiserPictureDifference d = CompareRayDenoiserPictures(
+                    reinterpret_cast<const float*>(clip.data.data() + frame.picture), pictureFloats.data(), 4, pixels);
 
                 const bool matches = d.Matches() && scaleOff <= 1e-3;
                 allMatch = allMatch && matches;

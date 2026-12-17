@@ -317,6 +317,7 @@ namespace ray
         }
         {
             GpuScope part(profiler, commandList, "  RayDenoiser: network");
+            m_network.SetInputBytes(m_temporal.InputBytes());
             m_network.Run(commandList);
         }
         {

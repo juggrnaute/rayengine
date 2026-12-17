@@ -2096,7 +2096,7 @@ without any mesh of your own:
   the water (the seabed, rocks under the surface). **Global** (the default) follows Edit > Graphics Settings >
   Bounces; a number is never more than that: the list shows the numbers up to the global one, marked
   "(global)", and greys out the higher ones. Fewer is faster: the bounce light's new paths from
-  under the water are shorter (Stats' "PT: new paths"). Under water the light is dimmed by the water anyway, so the lost bounces show little;
+  under the water are shorter (Stats' "Bounce light"). Under water the light is dimmed by the water anyway, so the lost bounces show little;
   very shallow, clear water shows them most. With several Waters, the lowest set counts. It also
   counts for what's seen through solid glass. The real-time renderer only (not Reference); Stats'
   second line shows it when it's fewer than the global Bounces ("4 bounces (2 under water)").

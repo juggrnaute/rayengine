@@ -1184,7 +1184,7 @@ namespace ray
                         m_viewer.TestSettings().testRandomFirstBounce = !m_viewer.TestSettings().testRandomFirstBounce;
                     ImGui::SetItemTooltip("Bounce light's first bounce from independent random numbers, as before, instead of numbers "
                                           "spread evenly over neighbouring pixels and frames. Random numbers clump, which shows as slowly "
-                                          "moving blotches in dim, bounce-lit areas. Compare those areas and Stats' PT: new paths row. "
+                                          "moving blotches in dim, bounce-lit areas. Compare those areas and Stats' Bounce light row. "
                                           "Bounce reuse on always uses random numbers. Off when the editor starts.");
                     // Particles P1's measuring switch.
                     if (ImGui::MenuItem("No Particles", nullptr, m_viewer.ParticlesOff()))
@@ -1221,11 +1221,17 @@ namespace ray
                                           "compare the Stats panel's Bounce light time with it on and off. Off when the editor starts.");
                     if (ImGui::MenuItem("Don't Reorder Rays", nullptr, !m_viewer.TestSettings().reorderRays))
                         m_viewer.TestSettings().reorderRays = !m_viewer.TestSettings().reorderRays;
-                    ImGui::SetItemTooltip("Bounce light's and the camera's rays, through their ray tracing pipelines, are normally regrouped "
+                    ImGui::SetItemTooltip("Bounce light's rays (and the camera's, with Camera's Rays Reordered), through their ray tracing pipelines, are normally regrouped "
                                           "by what they hit before its shader runs, so rays meeting the same material are shaded together "
                                           "(Shader Execution Reordering; DirectX 12). With this on they aren't, as before 2026-10-30. Looks "
                                           "the same; compare Stats' PT rows and Primary rays, G-buffer with it on and off. Off when the "
                                           "editor starts.");
+                    if (ImGui::MenuItem("Camera's Rays Reordered", nullptr, !m_viewer.TestSettings().cameraNoReorder))
+                        m_viewer.TestSettings().cameraNoReorder = !m_viewer.TestSettings().cameraNoReorder;
+                    ImGui::SetItemTooltip("The camera's rays are regrouped by what they hit too, as bounce light's always are (as before "
+                                          "2026-12-16). Camera rays from neighbouring pixels mostly meet the same material already, so "
+                                          "the regrouping cost more than it saved: 0.3 to 0.4 ms of Primary rays, G-buffer at Native on "
+                                          "an RTX 4070 Super. Looks the same. Off when the editor starts.");
                     if (ImGui::MenuItem("Camera's Pass Through a Compute Shader", nullptr, !m_viewer.CameraPipeline()))
                         m_viewer.SetCameraPipeline(!m_viewer.CameraPipeline());
                     ImGui::SetItemTooltip("The camera's pass (Stats: Primary rays, G-buffer) normally goes through a ray tracing pipeline, "
@@ -1235,7 +1241,7 @@ namespace ray
                                           " The first time it's turned on, its compute shader is made then (a moment); with the project's own shaders, they're compiled into it too (the Console says when).");
                     if (ImGui::MenuItem("Bounce Light Through Compute Shaders", nullptr, !m_viewer.PathPipeline()))
                         m_viewer.SetPathPipeline(!m_viewer.PathPipeline());
-                    ImGui::SetItemTooltip("Bounce light's paths (Stats: PT: new paths, reuse over time, reuse from neighbours) normally go "
+                    ImGui::SetItemTooltip("Bounce light's paths (Stats: Bounce light) normally go "
                                           "through a ray tracing pipeline, each material's shader on its own. With this on they go through "
                                           "compute shaders holding every material's shader, as before 2026-10-30 (and wherever the GPU "
                                           "can't make the pipeline). Looks the same; compare those rows with it on and off. Off when the "
@@ -1431,6 +1437,18 @@ namespace ray
                     ImGui::SetItemTooltip("A measurement: no decals are drawn (the shaders are told the scene has none). Compare "
                                           "the Primary rays row with it on and off: the difference is what the scene's decals cost. "
                                           "Off when the editor starts.");
+                    if (ImGui::MenuItem("Camera's Pass Picks Lights Itself", nullptr, tests.testCameraPicksLight))
+                        tests.testCameraPicksLight = !tests.testCameraPicksLight;
+                    ImGui::SetItemTooltip("As before 2026-12-16: the camera's pass picks each pixel's direct light itself, instead of "
+                                          "a pass of its own after it (Stats: Primary rays, light picking). The same picture; compare "
+                                          "the two Primary rays rows together with it on and off. Off when the editor starts.");
+                    if (ImGui::MenuItem("Camera Ray and Material Only", nullptr, tests.testCameraLean))
+                        tests.testCameraLean = !tests.testCameraLean;
+                    ImGui::SetItemTooltip("A measurement, wrong on purpose: the camera's pass only traces the camera's ray and runs "
+                                          "the surface's material. No mirrors or glass are followed and no light is picked, so there "
+                                          "is no direct light and nothing shows in mirrors or through glass. It runs a separate, "
+                                          "smaller program, so the Primary rays row shows what a lean camera pass would cost. Not "
+                                          "with Camera's Pass Through a Compute Shader. Off when the editor starts.");
                     if (ImGui::MenuItem("Camera Rays Take Everything as Solid", nullptr, tests.testCameraAllSolid))
                         tests.testCameraAllSolid = !tests.testCameraAllSolid;
                     ImGui::SetItemTooltip("A measurement, wrong on purpose: the camera's rays don't ask any surface whether it's "

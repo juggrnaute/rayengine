@@ -39,8 +39,17 @@ namespace ray
         [[nodiscard]] bool LayerEightBit(size_t layer) const { return layer < m_eightBit.size() && m_eightBit[layer]; }
         [[nodiscard]] bool LayerStoresEightBit(size_t layer) const { return layer < m_out8.size() && m_out8[layer]; }
 
-        // Half precision, pixel after pixel, InputPadded() channels each, Pitch(0) pixels a row.
+        // Half precision, pixel after pixel, InputPadded() channels each, Pitch(0) pixels a row; or, while
+        // SetInputBytes(true) is in force, a signed byte a channel at the step InputStepInv() gives.
         [[nodiscard]] nvrhi::IBuffer* Input() const { return m_input.Get(); }
+        // 1 / the input's step where the input may be stored as signed bytes: every layer reading it runs in 8 bits,
+        // and it's stored at the first one's step, so that layer's rounding happens once, when it's written (Frame.hlsl's
+        // Pack), exactly as on loading; a later reader rounds the bytes again to its own step, as the network's other
+        // skip connections do. 0: halves only.
+        [[nodiscard]] float InputStepInv() const { return m_inputStepInv; }
+        // Whether Run reads the input as signed bytes (only if InputStepInv() isn't 0). Pack must write it the same way.
+        void SetInputBytes(bool bytes) { m_inputBytes = bytes && m_inputStepInv > 0.f; }
+        [[nodiscard]] bool InputBytes() const { return m_inputBytes; }
         // The last layer's output, the same layout with OutputPadded() channels.
         [[nodiscard]] nvrhi::IBuffer* Output() const { return m_outputs.empty() ? nullptr : m_outputs.back().Get(); }
         [[nodiscard]] uint32_t Width(uint32_t level = 0) const { return m_width >> level; }
@@ -60,6 +69,8 @@ namespace ray
         unsigned m_rows8 = kDefaultEightBitRows;
         std::vector<bool> m_out8;                        // a layer's output stored in 8 bits (all its readers 8-bit)
         std::vector<float> m_outStep;                    // that output's step: its first reader's input step
+        float m_inputStep = 0.f, m_inputStepInv = 0.f;   // the input's, as bytes (InputStepInv), 0: halves only
+        bool m_inputBytes = false;
         nvrhi::BindingLayoutHandle m_layout;
         nvrhi::BufferHandle m_weights;              // the file's data, as it is
         nvrhi::BufferHandle m_input;

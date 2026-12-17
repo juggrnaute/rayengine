@@ -62,7 +62,11 @@ namespace ray
         PipelineLibraries libraries;
         uint32_t surfaceShaders = 0;
         bool apart = false;
+        uint32_t extras = 0;    // the camera's pass: the measurements' entry points it holds (LightingPass::kCamera...)
         double seconds = 0.0;   // how long the driver took
-        [[nodiscard]] bool Matches(uint32_t shaders, bool apartToo) const { return pipeline && surfaceShaders == shaders && apart == apartToo; }
+        [[nodiscard]] bool Matches(uint32_t shaders, bool apartToo, uint32_t extrasToo = 0) const
+        {
+            return pipeline && surfaceShaders == shaders && apart == apartToo && extras == extrasToo;
+        }
     };
 }

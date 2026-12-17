@@ -135,7 +135,7 @@ TracedSurface TraceSurface(RayDesc ray, float travelled)
     // (LIGHTING_TEST2_CAMERA_ALL_SOLID, a measurement: no any-hit shader for the camera's rays.)
     TRACE_RAY_REORDERED(t_SceneBVH, ((g_Const.testFlags2 & LIGHTING_TEST2_CAMERA_OMM_2_STATE) != 0 ? RAY_FLAG_FORCE_OMM_2_STATE : RAY_FLAG_NONE)
         | ((g_Const.testFlags2 & LIGHTING_TEST2_CAMERA_ALL_SOLID) != 0 ? RAY_FLAG_FORCE_OPAQUE : RAY_FLAG_NONE),
-        ray, p, (g_Const.testFlags & LIGHTING_TEST_REORDER) != 0);
+        ray, p, (g_Const.testFlags & LIGHTING_TEST_REORDER) != 0 && (g_Const.testFlags2 & LIGHTING_TEST2_CAMERA_NO_REORDER) == 0);
     return TracedFromPayload(p);
 }
 
@@ -219,6 +219,27 @@ bool PathTraceRayForLocalLight(float3 origin, float3 direction, float tMin, floa
 void RayGen()
 {
     GBufferPixel(DispatchRaysIndex().xy);
+}
+
+// The camera's pass by default (2026-12-16): the G-buffer without the light picking, then RayGenLights picks each
+// pixel's light in a dispatch of its own. RayGen, both in one, is the editor's Camera's Pass Picks Lights Itself.
+[shader("raygeneration")]
+void RayGenSplit()
+{
+    GBufferPixel(DispatchRaysIndex().xy, false, false);
+}
+
+[shader("raygeneration")]
+void RayGenLights()
+{
+    GBufferPickLight(DispatchRaysIndex().xy);
+}
+
+// The measurement's entry point: the camera's ray and the material only (GBufferPixel's `lean`).
+[shader("raygeneration")]
+void RayGenLean()
+{
+    GBufferPixel(DispatchRaysIndex().xy, true);
 }
 
 [shader("miss")]

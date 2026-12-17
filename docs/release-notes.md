@@ -15,7 +15,16 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-17**
+- **RayDenoiser**: its finished picture is kept in half precision, as everything after it reads it, so the denoiser's last step and the enlarging read and write half as much for it. The picture is the same.
+- **RayDenoiser**: the debug view of where history is trusted, and the editor's RayDenoiser check, read the network's input correctly again after this morning's change to it.
+- **RayDenoiser**: packing its network's input moves fewer bytes: each pixel's depth kept in a small buffer of its own for the next frame, and the network's input written a byte a value, as the network reads it.
+- **Rendering**: the camera's pass is faster on every surface that can carry a decal: the decals' code is in each surface's shader once instead of twice. The picture is the same.
+
 **2026-12-16**
+- **Rendering**: the camera's pass is faster: its rays are no longer regrouped by what they hit before shading, which cost more than it saved for them (about 0.3 to 0.4 ms at Native on an RTX 4070 Super). Bounce light's rays still are. The picture is the same.
+- **Stats**: bounce light is one row, right after Direct light (its part "PT: new paths" only repeated it).
+- **Rendering**: each pixel's direct light is picked in a pass of its own after the camera's, so the camera's pass carries less. Stats shows it as its own row, Primary rays, light picking. The picture is the same.
 - **RayDenoiser**: the shadows of moving objects no longer trail on a still view. The renderer marks the pixels whose light was stopped by something that moved, and RayDenoiser keeps very little of the past there for a few frames. The strip under and just behind a moving shadow is a little grainier while it passes.
 - **Rendering**: each pixel's light is checked for shadow once a frame, not twice. The picture is the same.
 - **RayDenoiser**: lighting that changes settles in a few frames again on a still view (the sun moving, lights and glowing objects switching on or off): where a short average of the picture and the long one disagree, less of the long one is kept for a few frames.

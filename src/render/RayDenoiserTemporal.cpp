@@ -46,9 +46,10 @@ namespace ray
             nvrhi::BindingLayoutDesc fused;
             fused.visibility = nvrhi::ShaderType::Compute;
             fused.bindings = { nvrhi::BindingLayoutItem::PushConstants(0, sizeof(Constants)) };
-            for (uint32_t i = 1; i < 5; ++i)
+            // (t0 and u8: last frame's and this frame's depths, apart from the inputs, for the four taps a pixel.)
+            for (uint32_t i = 0; i < 5; ++i)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(i));
-            for (uint32_t i = 0; i < 8; ++i)
+            for (uint32_t i = 0; i < 9; ++i)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
             for (uint32_t i = 5; i < 17; ++i)   // (t16: each pixel's chosen light, for the moving-caster rule's mark)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_SRV(i));
@@ -113,6 +114,7 @@ namespace ray
         m_fusedImages = {};
         m_fused = false;
         m_networkInput = network.Input();
+        m_inputStepInv = network.InputStepInv();
         m_networkOutput = network.Output();
 
         auto makeBuffer = [&](uint64_t bytes, const char* name) {
@@ -128,6 +130,8 @@ namespace ray
         const uint64_t pixels = uint64_t(width) * height, padded = uint64_t(m_paddedWidth) * m_paddedHeight;
         m_inputs[0] = makeBuffer(pixels * 128, "RayDenoiser inputs A");   // (eight float4s a pixel: Renderer.hlsl's Gather)
         m_inputs[1] = makeBuffer(pixels * 128, "RayDenoiser inputs B");
+        m_depths[0] = makeBuffer(pixels * 8, "RayDenoiser depths A");
+        m_depths[1] = makeBuffer(pixels * 8, "RayDenoiser depths B");
         m_history[0] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history A");
         m_history[1] = makeBuffer(padded * m_historyStride * 4, "RayDenoiser history B");
         // (Option raw_mean: the raw light's mean and its count, a float4 a pixel. Without it, the short average: the
@@ -136,7 +140,7 @@ namespace ray
         m_rawMeans[1] = makeBuffer(padded * 16, "RayDenoiser raw mean or short average B");
         m_blockMeans = makeBuffer(uint64_t((width + 15) / 16) * ((height + 15) / 16) * 4, "RayDenoiser blocks");
         m_exposure = makeBuffer(16, "RayDenoiser exposure");
-        m_picture = makeBuffer(pixels * 16, "RayDenoiser picture");
+        m_picture = makeBuffer(pixels * 8, "RayDenoiser picture");   // (4 halves a pixel: Frame.hlsl's Finish)
         m_held = makeBuffer(padded * 32, "RayDenoiser held history");   // (the history through the curve and its trust; the age and the motion's length)
 
         for (uint32_t i = 0; i < 2; ++i)
@@ -178,6 +182,7 @@ namespace ray
                 nvrhi::BindingSetDesc set;
                 set.bindings = {
                     nvrhi::BindingSetItem::PushConstants(0, sizeof(Constants)),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(0, m_depths[1 - i]),
                     nvrhi::BindingSetItem::RawBuffer_SRV(1, m_inputs[1 - i]),
                     nvrhi::BindingSetItem::RawBuffer_SRV(2, m_history[1 - i]),
                     nvrhi::BindingSetItem::RawBuffer_SRV(3, m_networkOutput),
@@ -190,6 +195,7 @@ namespace ray
                     nvrhi::BindingSetItem::RawBuffer_UAV(5, m_held),
                     nvrhi::BindingSetItem::RawBuffer_UAV(6, m_rawMeans[i]),
                     nvrhi::BindingSetItem::RawBuffer_UAV(7, m_inputs[i]),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(8, m_depths[i]),
                     nvrhi::BindingSetItem::Texture_SRV(5, f.noisy),
                     nvrhi::BindingSetItem::Texture_SRV(6, f.gbufferDiffuse),
                     nvrhi::BindingSetItem::Texture_SRV(7, f.gbufferNormal),
@@ -242,14 +248,15 @@ namespace ray
         static_assert(sizeof(Constants) <= nvrhi::c_MaxPushConstantSize);
         Constants& c = m_constants;
         c = {};
-        c.historyStride = m_historyStride;
         c.width = m_width;
         c.height = m_height;
         c.paddedWidth = m_paddedWidth;
         c.paddedHeight = m_paddedHeight;
         c.inChannels = m_inChannels;
         c.outChannels = m_outChannels;
-        c.memory = m_memory;
+        c.memoryStride = m_memory | (m_historyStride << 8);
+        // (The network's input as signed bytes where every layer reading it runs in 8 bits; check 67108864: halves.)
+        c.inputStepInv = (m_tests & 67108864u) != 0 ? 0.f : m_inputStepInv;
         c.starting = starting ? 1 : 0;
         c.jitterShiftX = starting ? 0.f : jitterShiftX;
         c.jitterShiftY = starting ? 0.f : jitterShiftY;
@@ -301,6 +308,7 @@ namespace ray
     {
         Expose(commandList, starting, jitterShiftX, jitterShiftY);
         Pack(commandList);
+        network.SetInputBytes(InputBytes());
         network.Run(commandList);
         Finish(commandList);
     }
