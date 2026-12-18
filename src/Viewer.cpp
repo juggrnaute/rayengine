@@ -8191,6 +8191,8 @@ namespace ray
         m_freezeWind = on;
         if (m_deform)
             m_deform->SetFrozenTime(on ? float(m_surfaceTime) : -1.f);
+        if (m_lean)
+            m_lean->SetFrozenTime(on ? float(m_surfaceTime) : -1.f);
     }
 
     void Viewer::SetDeformInTurn(bool on)

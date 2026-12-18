@@ -67,6 +67,7 @@ namespace ray
             };
             makeFused("BlocksFused_main", m_blocksFused);
             makeFused("PackFused_main", m_packFused);
+            makeFused("FinishFused_main", m_finishFused);
         }
         if (!make("Blocks_main", m_blocks) || !make("Exposure_main", m_exposurePass) || !make("Pack_main", m_pack) ||
             !make("Finish_main", m_finish))
@@ -266,6 +267,14 @@ namespace ray
         // hand-built keep, any other by its own, learned keep (net8rq, the bundled one from 2026-12-14: the author, moving
         // shadows "a much better job"). Check 32768 swaps them, to compare.)
         c.tests = (m_tests ^ m_ownKeep) | m_trustShare | m_blind;
+        // (One pass moves the history and blends it (2026-12-17): Finish reprojects for itself, so Pack hands it nothing
+        // through Held and the short means (about 48 bytes a pixel written and read back, less). Where Finish can: the
+        // fused passes, a blind network with the short history, no crossover (it reads its neighbours' Held), raw mean or
+        // specular history. Check 134217728 puts it back in Pack, to compare: the picture should not change.)
+        m_historyInFinish = m_fused && m_finishFused && (m_blind & 512u) != 0 && (m_blind & 1024u) == 0 && m_rawMean == 0 &&
+                            m_specularHistory == 0 && m_historyStride == 4u && (c.tests & (3072u | 134217728u)) == 0;
+        if (m_historyInFinish)
+            c.tests |= 8u;
         // (The moving-caster rule needs the direct light pass's marks: without them, its check is forced on.)
         if (!m_fused || !m_fusedImages.directChoice)
             c.tests |= 16777216u;
@@ -299,7 +308,8 @@ namespace ray
 
     void RayDenoiserTemporal::Finish(nvrhi::ICommandList* commandList)
     {
-        Dispatch(commandList, m_finish, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8);
+        Dispatch(commandList, m_historyInFinish ? m_finishFused : m_finish, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8,
+                 m_historyInFinish);
         m_current = 1 - m_current;
     }
 

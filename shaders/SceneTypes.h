@@ -22,6 +22,9 @@ typedef uint32_t uint;
 // 2026-11-10). Every other entry has all the bits, so rays traced with
 // 0xFF (all of them, normally) meet both.
 #define GPU_INSTANCE_WATER 2u
+// An instance the lean pass sways (deform/Lean.hlsl sets and clears it each dispatch): its transform changes every
+// frame in wind without the object going anywhere, so the moving-caster rule (DirectShade.hlsl) leaves it out.
+#define GPU_INSTANCE_LEANS 4u
 #define RAY_MASK_WATER 0x02u
 #define RAY_MASK_NOT_WATER 0xFDu
 

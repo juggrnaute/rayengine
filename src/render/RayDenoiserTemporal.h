@@ -78,7 +78,8 @@ namespace ray
         nvrhi::ComputePipelineHandle m_blocks, m_exposurePass, m_pack, m_finish;
         // The fused passes: their own layout (the images, and this frame's inputs written), pipelines and sets.
         nvrhi::BindingLayoutHandle m_fusedLayout;
-        nvrhi::ComputePipelineHandle m_blocksFused, m_packFused;
+        nvrhi::ComputePipelineHandle m_blocksFused, m_packFused, m_finishFused;
+        bool m_historyInFinish = false;   // (this frame: Finish moves the history itself, FinishFused; Expose decides)
         nvrhi::BindingSetHandle m_fusedSets[2];
         FusedImages m_fusedImages;
         nvrhi::IBuffer* m_networkInput = nullptr;    // (for the fused sets, made when the images are known)

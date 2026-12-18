@@ -24,7 +24,7 @@ using namespace donut::math;
 struct LeanConstants
 {
     uint count;     // leaning instances in the list
-    uint pad0;
+    uint frozenTime; // Freeze Wind: the surface time held (a float's bits; 0: not held), as DeformConstants'
     uint pad1;
     uint pad2;
     float4 view;        // this frame's

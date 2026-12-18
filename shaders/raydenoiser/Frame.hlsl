@@ -402,7 +402,7 @@ float PreviousDepth(uint2 p)
 {
 #ifdef FUSED
     if ((g_Frame.Tests & 33554432u) == 0)
-        return asfloat(PreviousDepths.Load(PixelOf(p) * 8));
+        return asfloat(PreviousDepths.Load(PixelOf(p) * 8) & 0x7FFFFFFFu);   // (the sign bit: StillBefore's)
 #endif
     return Input(PreviousInputs, p, 0).a;
 }
@@ -486,6 +486,37 @@ float3 HistoryCubic(Taps h)
 // model.warp's position: off screen when it isn't a number; held within two pixels of the picture.
 static const float kInPlaceStill = 0.05;   // rendered pixels a frame under which a pixel's history is fetched in place
 
+// Whether a still pixel's history is kept without the depth tests; check 2097152 puts the tests back for it, to
+// compare (2026-12-18: still foliage stays grainy, worse the smaller its leaves on screen; the still
+// count's view showed the uncovered rule, then the depth test, setting the count back all over the canopy every
+// frame; with this, "that fixed it exactly", and "it helped with shadow ghosting too"). The tests are there for a pixel that shows
+// something it didn't last frame, and that takes something moving: this pixel's surface (then it isn't still) or
+// what was there before (then that moved, and Pack marked it in the depth's sign bit). Where neither moved, a depth
+// that differs is the jitter landing on another leaf or on what's behind it, not a change, and dropping the history
+// for it left foliage smaller than a pixel with no long average at all. The 3 x 3 pixels round it must all have been
+// still, so a pixel beside something moving keeps today's tests (0.1.2's trail fix). Rejecting history by what moved
+// rather than by depth is an old idea in temporal anti-aliasing; this arrangement of it is ours. What it gives up:
+// something that appears or goes without moving (spawned, removed) is left to the short average to catch.
+bool StillBefore(uint2 pixel, float3 motion)
+{
+#ifdef FUSED
+    if ((g_Frame.Tests & 2097152u) != 0 || (g_Frame.Tests & 33554432u) != 0)
+        return false;
+    if (!all(isfinite(motion.xy)) || dot(motion.xy, motion.xy) >= kInPlaceStill * kInPlaceStill)
+        return false;
+    uint moved = 0;
+    [unroll] for (int dy = -1; dy <= 1; ++dy)
+        [unroll] for (int dx = -1; dx <= 1; ++dx)
+        {
+            const int2 p = clamp(int2(pixel) + int2(dx, dy), int2(0, 0), int2(g_Frame.Width - 1, g_Frame.Height - 1));
+            moved |= PreviousDepths.Load(PixelOf(uint2(p)) * 8);
+        }
+    return (moved & 0x80000000u) == 0;
+#else
+    return false;
+#endif
+}
+
 float2 FetchPosition(uint2 pixel, float2 motion)
 {
     float2 p = float2(pixel) + motion;
@@ -493,6 +524,199 @@ float2 FetchPosition(uint2 pixel, float2 motion)
         p = float2(-2.0, -2.0);
     return clamp(p, float2(-2.0, -2.0), float2(g_Frame.PaddedWidth + 1, g_Frame.PaddedHeight + 1));
 }
+
+// Last frame's history moved to this pixel: the depth test's trust, the history fetched (in place where still), the
+// still count and the moving-caster mark carried on (Held's last two floats), the short mean moved, the age. Pack's, and
+// (HistoryInFinish) Finish's, so the blend needs nothing handed over from Pack (2026-12-17: one pass reprojects and
+// blends; Pack's 32 bytes a pixel into Held, and the short mean's 16, no longer written and read back).
+// Check 1048576 (the trust view as the still count; 2026-12-18: still foliage below Native stays grainy and
+// "no keep when still" changes nothing there): what set keep when still's count back this frame. 0 nothing; 1 the
+// fetch was off the screen; 2 the depth test at the jitter's shift failed; 3 no in-place tap agreed (the uncovered
+// rule); 4 the pixel moved 0.1 pixel or more; 5 the short average brought it down; 6 the moving-caster rule did.
+static uint s_CountWhy = 0;
+
+struct MovedHistory
+{
+    float trust;
+    bool inside;
+    bool agrees;
+    float expected;
+    float3 motion;
+    float moved[12];
+    float3 past;          // last frame's picture, through the curve, at this frame's exposure
+    float2 ageMotion;     // option history_length: the age (where trusted, capped) and the motion's length over 4
+    float stillFrames;
+    float casterMark;
+    float4 fastMoved;
+};
+
+MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float scale, float lastScale, bool fastHistory)
+{
+    float stillFrames = 0.0;
+    float casterMark = 0.0;
+    float4 fastMoved = float4(0.0, 0.0, 0.0, -1.0);
+    const float3 motion = motionIn;
+    // How far to trust it (tested where this frame's jittered sample was last frame, the depth buffers being
+    // jittered); the history itself fetched there too for a network trained on the jittered samples, else with the
+    // plain motion (a centred network's output sits at pixel centres).
+    const float2 tested = FetchPosition(pixel, motion.xy + g_Frame.JitterShift);
+    // (Inside the picture, not the network's padding: the padding repeats the edge pixels, so their depth agrees and
+    // a fetch landing there took a stretched copy of the edge as trusted history: streaks along the bottom and right
+    // edges in motion, the author's Swimming scene, 2026-12-06. model.warp, trained on unpadded crops, has no such band.)
+    const float2 top = float2(g_Frame.Width - 1, g_Frame.Height - 1);
+    const bool inside = all(tested >= 0.0) && all(tested <= top);
+    const Taps d = TapsAt(tested);
+    const float expected = noisyDepth.a + motion.z;
+    bool agrees;
+    float share = 1.0;   // (check 64: the trust as the agreeing taps' share of the blend, not all or nothing)
+    if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+    {
+        // (Option closest_depth: any of the four pixels round the fetch agreeing, by its share of the bilinear blend:
+        // model.warp's weight > 1e-4.)
+        const float4 w = AgreeingWeights(d, expected);
+        // (Check 32: at least half the blend's weight must agree, not any of it: foliage ghosted in motion with "any",
+        // a leaf beside the sky always finding one agreeing neighbour; 2026-12-04.)
+        agrees = w.x + w.y + w.z + w.w > ((g_Frame.Tests & 32u) != 0 ? 0.5 : 1e-4);
+        if ((g_Frame.Tests & 64u) != 0)
+            share = saturate(w.x + w.y + w.z + w.w);
+    }
+    else
+    {
+        const float wasDepth = Blend(PreviousDepth(d.p00), PreviousDepth(uint2(d.p11.x, d.p00.y)),
+                                     PreviousDepth(uint2(d.p00.x, d.p11.y)), PreviousDepth(d.p11), d.f);
+        agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
+    }
+    // (A still pixel where nothing was moving last frame keeps its history whatever the depths say: StillBefore.)
+    bool waived = false;
+    if (inside && !agrees && StillBefore(pixel, motion))
+    {
+        agrees = true;
+        share = 1.0;
+        waived = true;
+    }
+    float trust = inside && agrees ? share : 0.0;
+
+    // (The history fetched with the plain motion, in place, for every network (2026-12-13: "history fetched in
+    // place did it"). A network trained on the jittered samples used to fetch it at the jitter's shift (`tested`),
+    // between pixels, every frame, so a still view's history, kept up to about 200 frames, was smoothed again each
+    // frame: foliage's light came out as painted clumps (by a 1-D copy, a leaf-scale pattern kept 8 % of its contrast
+    // against 97 % in place; Fable's review). The network's estimate is a single frame's, so nothing needs the shift.
+    // The trust is still tested at `tested`, where this frame's jittered sample was last frame. Check 16384 puts the old
+    // fetch back, to compare. Only a still pixel (moving under kInPlaceStill rendered pixels a frame) is fetched in
+    // place: in motion the in-place fetch sat up to a pixel from where the trust was tested, so at an edge old colour
+    // slipped past the test (2026-12-13: "it does increase ghosting a tad, at performance"); there the history
+    // is short-lived anyway, so the shift's blur doesn't compound, and it's fetched as before.)
+    const bool inPlace = g_Frame.Centred != 0 ||
+                         ((g_Frame.Tests & 16384u) == 0 && all(isfinite(motion.xy)) && dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill);
+    const Taps h = TapsAt(inPlace ? FetchPosition(pixel, motion.xy) : tested);
+    // (Option closest_depth: the history fetched from the four pixels whose depth agrees, their weights renormalised;
+    // plain bilinear where none does. model.warp_history: the plain motion's position, tested against the same
+    // expected depth.)
+    float4 tap = float4((1.0 - h.f.x) * (1.0 - h.f.y), h.f.x * (1.0 - h.f.y), (1.0 - h.f.x) * h.f.y, h.f.x * h.f.y);
+    bool allAgree = true;   // (check 256's cubic only where the four taps all agree: an edge keeps the depth-tested fetch)
+    if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+    {
+        const float4 w = AgreeingWeights(h, expected);
+        const float sum = w.x + w.y + w.z + w.w;
+        allAgree = abs(sum - 1.0) < 1e-4;
+        if (sum > 1e-4)
+            tap = w / max(sum, 1e-4);
+        else if (inPlace && (g_Frame.Tests & 262144u) == 0 && !waived && !StillBefore(pixel, motion))
+            trust = 0.0;
+        // (Fetched in place, the trust is still tested at `tested`, up to a pixel away (the jitter's shift). Where
+        // none of the in-place taps agrees, a pixel just uncovered by something that moved, plain bilinear took
+        // the occluder's history (and its age, so a keep near 0.97 at once) while the test, a pixel off, found
+        // the background and trusted it: a trail in the moving object's colour along its outline (the author,
+        // 2026-12-13: a white trail behind an emissive cube over water, dark trails behind grass; Fable's
+        // diagnosis). No agreeing tap where it's fetched, no history. Check 262144 puts the old way back.)
+    }
+    {
+        // (Keep when still's count: one more where this pixel moved under a tenth of a pixel (the motion without
+        // the jitter's part) and its history is trusted, else none. Kept in Held, read here before this frame's is
+        // written: a still pixel is the same pixel, so it needs no fetch along the motion.)
+        const float moving = length(motion.xy);
+        const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
+        stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
+        s_CountWhy = !inside ? 1u : !agrees ? 2u : trust <= 0.0 ? 3u : !(isfinite(moving) && moving < 0.1) ? 4u : 0u;
+        // (The moving-caster rule's mark, kept as the still count is: last frame's, a step fainter, where the pixel
+        // is still; this frame's ray sets it again below.)
+        const float marked = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 28));
+        casterMark = stillFrames > 0.0 && isfinite(marked) ? saturate(marked - 1.0 / CasterFrames()) : 0.0;
+    }
+    if (fastHistory && trust > 0.0)
+    {
+        // (Fetched as the raw mean is: with the motion, in place where still, from the taps whose depth agrees.)
+        const Taps r = TapsAt(FetchPosition(pixel, motion.xy));
+        float4 rt = float4((1.0 - r.f.x) * (1.0 - r.f.y), r.f.x * (1.0 - r.f.y), (1.0 - r.f.x) * r.f.y, r.f.x * r.f.y);
+        if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
+        {
+            const float4 w = AgreeingWeights(r, expected);
+            const float sum = w.x + w.y + w.z + w.w;
+            if (sum > 1e-4)
+                rt = w / max(sum, 1e-4);
+        }
+        const float4 a = RawMeanAt(r.p00), b = RawMeanAt(uint2(r.p11.x, r.p00.y)), c = RawMeanAt(uint2(r.p00.x, r.p11.y)),
+                     e = RawMeanAt(r.p11);
+        // (A tap with no short mean (w under 0) leaves the pixel without one this frame.)
+        if (a.w >= 0.0 && b.w >= 0.0 && c.w >= 0.0 && e.w >= 0.0)
+        {
+            const float4 was = rt.x * a + rt.y * b + rt.z * c + rt.w * e;
+            const float3 light = float3(Expm1Clamped(was.r), Expm1Clamped(was.g), Expm1Clamped(was.b)) * (scale / lastScale);
+            if (all(isfinite(was)))
+                fastMoved = float4(ToPu(light), max(was.w, 0.0));
+        }
+    }
+    // (The short history (HistoryStride 4): the picture and the age only, the age stored fourth and read here as the
+    // twelfth; the memory's eight, which a blind network reads as zero, not fetched: 16 loads a pixel where 48 were.)
+    const bool shortHistory = HistoryStride() == 4u;
+    float moved[12];
+    [unroll] for (uint c = 0; c < 12; ++c)
+    {
+        moved[c] = 0.0;
+        if (!shortHistory || c < 3 || c == 11)
+        {
+            const uint from = shortHistory && c == 11 ? 3u : c;
+            moved[c] = tap.x * HistoryAt(h.p00, from) + tap.y * HistoryAt(uint2(h.p11.x, h.p00.y), from) +
+                       tap.z * HistoryAt(uint2(h.p00.x, h.p11.y), from) + tap.w * HistoryAt(h.p11, from);
+        }
+    }
+    if ((g_Frame.Tests & 256u) != 0 && allAgree)
+    {
+        const float3 cubic = HistoryCubic(h);
+        moved[0] = cubic.r;
+        moved[1] = cubic.g;
+        moved[2] = cubic.b;
+    }
+    // Last frame's picture at this frame's exposure (model.rescale_history), through the curve; as its difference
+    // from the noisy picture (option history_delta), zero where it isn't trusted, beside the trust and the memory.
+    const float ratio = scale / lastScale;
+    const float3 past = ToPu(float3(Expm1Clamped(moved[0]), Expm1Clamped(moved[1]), Expm1Clamped(moved[2])) * ratio);
+    MovedHistory r;
+    r.trust = trust;
+    r.inside = inside;
+    r.agrees = agrees;
+    r.expected = expected;
+    r.motion = motion;
+    r.moved = moved;
+    r.past = past;
+    r.ageMotion = float2(0.0, 0.0);
+    if (g_Frame.HistoryLength != 0)
+    {
+        // (Option history_length: the age as fetched, where trusted (oidn_unet.py: the count x held), and the motion's
+        // length without the jitter's part, over 4, at most 1, a broken motion reading as moving.)
+        float moving = length(motion.xy) / 4.0;
+        moving = isfinite(moving) ? saturate(moving) : 1.0;
+        r.ageMotion = float2(min(moved[11] * trust, g_Frame.AgeCap), moving);
+    }
+    r.stillFrames = stillFrames;
+    r.casterMark = casterMark;
+    r.fastMoved = fastMoved;
+    return r;
+}
+
+// Check 8 (set by RayDenoiserTemporal, not a setting: the fused passes, a blind network with the short history, no
+// crossover, raw mean or specular history; check 134217728 off): the history moved in Finish, not Pack.
+bool HistoryInFinish() { return (g_Frame.Tests & 8u) != 0; }
 
 [numthreads(8, 8, 1)]
 void Pack_main(uint3 id : SV_DispatchThreadID)
@@ -519,7 +743,11 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             // (Part 6's w stored as the glass test's depth, not the footprint: only its rgb is read back.)
             NewInputs.Store4(to + 96, asuint(float4(current[6].rgb, max(t_Motion[inside].w, 0.0))));
             NewInputs.Store4(to + 112, asuint(current[7]));
-            NewDepths.Store2(PixelOf(pixel) * 8, asuint(float2(current[0].a, max(t_Motion[inside].w, 0.0))));
+            // (The depth's sign bit: set where this pixel moved, kInPlaceStill rendered pixels or more, or its motion
+            // is broken: next frame's StillBefore. PreviousDepth reads the depth without it.)
+            const bool movedNow = !all(isfinite(current[3].xy)) || dot(current[3].xy, current[3].xy) >= kInPlaceStill * kInPlaceStill;
+            NewDepths.Store2(PixelOf(pixel) * 8, uint2((asuint(current[0].a) & 0x7FFFFFFFu) | (movedNow ? 0x80000000u : 0u),
+                                                       asuint(max(t_Motion[inside].w, 0.0))));
         }
     }
 #else
@@ -568,75 +796,19 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     // w under 0: none (a cut, or the history not trusted). For Finish, through NewRawMeans.)
     const bool fastHistory = g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0;
     float4 fastMoved = float4(0.0, 0.0, 0.0, -1.0);
-    if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
+    if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0 && !HistoryInFinish())
     {
-        const float3 motion = current[3].xyz;
-        // How far to trust it (tested where this frame's jittered sample was last frame, the depth buffers being
-        // jittered); the history itself fetched there too for a network trained on the jittered samples, else with the
-        // plain motion (a centred network's output sits at pixel centres).
-        const float2 tested = FetchPosition(pixel, motion.xy + g_Frame.JitterShift);
-        // (Inside the picture, not the network's padding: the padding repeats the edge pixels, so their depth agrees and
-        // a fetch landing there took a stretched copy of the edge as trusted history: streaks along the bottom and right
-        // edges in motion, the author's Swimming scene, 2026-12-06. model.warp, trained on unpadded crops, has no such band.)
-        const float2 top = float2(g_Frame.Width - 1, g_Frame.Height - 1);
-        const bool inside = all(tested >= 0.0) && all(tested <= top);
-        const Taps d = TapsAt(tested);
-        const float expected = noisyDepth.a + motion.z;
-        bool agrees;
-        float share = 1.0;   // (check 64: the trust as the agreeing taps' share of the blend, not all or nothing)
-        if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
-        {
-            // (Option closest_depth: any of the four pixels round the fetch agreeing, by its share of the bilinear blend:
-            // model.warp's weight > 1e-4.)
-            const float4 w = AgreeingWeights(d, expected);
-            // (Check 32: at least half the blend's weight must agree, not any of it: foliage ghosted in motion with "any",
-            // a leaf beside the sky always finding one agreeing neighbour; 2026-12-04.)
-            agrees = w.x + w.y + w.z + w.w > ((g_Frame.Tests & 32u) != 0 ? 0.5 : 1e-4);
-            if ((g_Frame.Tests & 64u) != 0)
-                share = saturate(w.x + w.y + w.z + w.w);
-        }
-        else
-        {
-            const float wasDepth = Blend(PreviousDepth(d.p00), PreviousDepth(uint2(d.p11.x, d.p00.y)),
-                                         PreviousDepth(uint2(d.p00.x, d.p11.y)), PreviousDepth(d.p11), d.f);
-            agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
-        }
-        float trust = inside && agrees ? share : 0.0;
-
-        // (The history fetched with the plain motion, in place, for every network (2026-12-13: "history fetched in
-        // place did it"). A network trained on the jittered samples used to fetch it at the jitter's shift (`tested`),
-        // between pixels, every frame, so a still view's history, kept up to about 200 frames, was smoothed again each
-        // frame: foliage's light came out as painted clumps (by a 1-D copy, a leaf-scale pattern kept 8 % of its contrast
-        // against 97 % in place; Fable's review). The network's estimate is a single frame's, so nothing needs the shift.
-        // The trust is still tested at `tested`, where this frame's jittered sample was last frame. Check 16384 puts the old
-        // fetch back, to compare. Only a still pixel (moving under kInPlaceStill rendered pixels a frame) is fetched in
-        // place: in motion the in-place fetch sat up to a pixel from where the trust was tested, so at an edge old colour
-        // slipped past the test (2026-12-13: "it does increase ghosting a tad, at performance"); there the history
-        // is short-lived anyway, so the shift's blur doesn't compound, and it's fetched as before.)
-        const bool inPlace = g_Frame.Centred != 0 ||
-                             ((g_Frame.Tests & 16384u) == 0 && all(isfinite(motion.xy)) && dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill);
-        const Taps h = TapsAt(inPlace ? FetchPosition(pixel, motion.xy) : tested);
-        // (Option closest_depth: the history fetched from the four pixels whose depth agrees, their weights renormalised;
-        // plain bilinear where none does. model.warp_history: the plain motion's position, tested against the same
-        // expected depth.)
-        float4 tap = float4((1.0 - h.f.x) * (1.0 - h.f.y), h.f.x * (1.0 - h.f.y), (1.0 - h.f.x) * h.f.y, h.f.x * h.f.y);
-        bool allAgree = true;   // (check 256's cubic only where the four taps all agree: an edge keeps the depth-tested fetch)
-        if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
-        {
-            const float4 w = AgreeingWeights(h, expected);
-            const float sum = w.x + w.y + w.z + w.w;
-            allAgree = abs(sum - 1.0) < 1e-4;
-            if (sum > 1e-4)
-                tap = w / max(sum, 1e-4);
-            else if (inPlace && (g_Frame.Tests & 262144u) == 0)
-                trust = 0.0;
-            // (Fetched in place, the trust is still tested at `tested`, up to a pixel away (the jitter's shift). Where
-            // none of the in-place taps agrees, a pixel just uncovered by something that moved, plain bilinear took
-            // the occluder's history (and its age, so a keep near 0.97 at once) while the test, a pixel off, found
-            // the background and trusted it: a trail in the moving object's colour along its outline (the author,
-            // 2026-12-13: a white trail behind an emissive cube over water, dark trails behind grass; Fable's
-            // diagnosis). No agreeing tap where it's fetched, no history. Check 262144 puts the old way back.)
-        }
+        const MovedHistory mh = MoveHistory(pixel, noisyDepth, current[3].xyz, scale, lastScale, fastHistory);
+        const float3 motion = mh.motion;
+        const float expected = mh.expected;
+        const bool inside = mh.inside;
+        const bool agrees = mh.agrees;
+        const float trust = mh.trust;
+        float moved[12] = mh.moved;
+        const float3 past = mh.past;
+        stillFrames = mh.stillFrames;
+        casterMark = mh.casterMark;
+        fastMoved = mh.fastMoved;
         if (g_Frame.RawMean != 0)
         {
             // (model.raw_mean_step: the mean fetched with the motion without the jitter's shift (a still camera fetches it
@@ -665,66 +837,6 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             mean += (rawNow - mean) / count;
             rawMean = float4(mean, count);
         }
-        {
-            // (Keep when still's count: one more where this pixel moved under a tenth of a pixel (the motion without
-            // the jitter's part) and its history is trusted, else none. Kept in Held, read here before this frame's is
-            // written: a still pixel is the same pixel, so it needs no fetch along the motion.)
-            const float moving = length(motion.xy);
-            const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
-            stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
-            // (The moving-caster rule's mark, kept as the still count is: last frame's, a step fainter, where the pixel
-            // is still; this frame's ray sets it again below.)
-            const float marked = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 28));
-            casterMark = stillFrames > 0.0 && isfinite(marked) ? saturate(marked - 1.0 / CasterFrames()) : 0.0;
-        }
-        if (fastHistory && trust > 0.0)
-        {
-            // (Fetched as the raw mean is: with the motion, in place where still, from the taps whose depth agrees.)
-            const Taps r = TapsAt(FetchPosition(pixel, motion.xy));
-            float4 rt = float4((1.0 - r.f.x) * (1.0 - r.f.y), r.f.x * (1.0 - r.f.y), (1.0 - r.f.x) * r.f.y, r.f.x * r.f.y);
-            if (g_Frame.ClosestDepth != 0 && (g_Frame.Tests & 16u) == 0)
-            {
-                const float4 w = AgreeingWeights(r, expected);
-                const float sum = w.x + w.y + w.z + w.w;
-                if (sum > 1e-4)
-                    rt = w / max(sum, 1e-4);
-            }
-            const float4 a = RawMeanAt(r.p00), b = RawMeanAt(uint2(r.p11.x, r.p00.y)), c = RawMeanAt(uint2(r.p00.x, r.p11.y)),
-                         e = RawMeanAt(r.p11);
-            // (A tap with no short mean (w under 0) leaves the pixel without one this frame.)
-            if (a.w >= 0.0 && b.w >= 0.0 && c.w >= 0.0 && e.w >= 0.0)
-            {
-                const float4 was = rt.x * a + rt.y * b + rt.z * c + rt.w * e;
-                const float3 light = float3(Expm1Clamped(was.r), Expm1Clamped(was.g), Expm1Clamped(was.b)) * (scale / lastScale);
-                if (all(isfinite(was)))
-                    fastMoved = float4(ToPu(light), max(was.w, 0.0));
-            }
-        }
-        // (The short history (HistoryStride 4): the picture and the age only, the age stored fourth and read here as the
-        // twelfth; the memory's eight, which a blind network reads as zero, not fetched: 16 loads a pixel where 48 were.)
-        const bool shortHistory = HistoryStride() == 4u;
-        float moved[12];
-        [unroll] for (uint c = 0; c < 12; ++c)
-        {
-            moved[c] = 0.0;
-            if (!shortHistory || c < 3 || c == 11)
-            {
-                const uint from = shortHistory && c == 11 ? 3u : c;
-                moved[c] = tap.x * HistoryAt(h.p00, from) + tap.y * HistoryAt(uint2(h.p11.x, h.p00.y), from) +
-                           tap.z * HistoryAt(uint2(h.p00.x, h.p11.y), from) + tap.w * HistoryAt(h.p11, from);
-            }
-        }
-        if ((g_Frame.Tests & 256u) != 0 && allAgree)
-        {
-            const float3 cubic = HistoryCubic(h);
-            moved[0] = cubic.r;
-            moved[1] = cubic.g;
-            moved[2] = cubic.b;
-        }
-        // Last frame's picture at this frame's exposure (model.rescale_history), through the curve; as its difference
-        // from the noisy picture (option history_delta), zero where it isn't trusted, beside the trust and the memory.
-        const float ratio = scale / lastScale;
-        const float3 past = ToPu(float3(Expm1Clamped(moved[0]), Expm1Clamped(moved[1]), Expm1Clamped(moved[2])) * ratio);
         // (Option light_blend: the history is the light, so its difference from the noisy light; else from the noisy picture.)
         const float3 deltaBase = g_Frame.LightBlend != 0 ? noisy : picturePu;
         channels[12] = (past.r - deltaBase.r) * trust;
@@ -737,15 +849,10 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         held = float4(past, trust);
         if (g_Frame.HistoryLength != 0)
         {
-            // (Option history_length: the age as fetched, where trusted (oidn_unet.py: the count x held), and the motion's
-            // length without the jitter's part, over 4, at most 1, a broken motion reading as moving.)
-            age = moved[11] * trust;
-            age = min(age, g_Frame.AgeCap);
-            float moving = length(motion.xy) / 4.0;
-            moving = isfinite(moving) ? saturate(moving) : 1.0;
+            age = mh.ageMotion.x;
             channels[16 + MemoryChannels()] = saturate(age / kAgeMax);
-            channels[17 + MemoryChannels()] = moving;
-            ageMotion = float2(age, moving);
+            channels[17 + MemoryChannels()] = mh.ageMotion.y;
+            ageMotion = mh.ageMotion;
         }
     }
     else if (g_Frame.HistoryLength != 0)
@@ -835,15 +942,19 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
                 channels[at + k] = 0.0;
         }
     }
-    const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
-    Held.Store4(heldAt, asuint(held));
+    if (!HistoryInFinish())
+    {
+        // (Moved in Finish instead, HistoryInFinish: nothing handed over.)
+        const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
+        Held.Store4(heldAt, asuint(held));
 #ifdef FUSED
-    if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
-        casterMark = 1.0;
+        if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
+            casterMark = 1.0;
 #endif
-    Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, casterMark)));
-    if (fastHistory)
-        NewRawMeans.Store4((pixel.y * g_Frame.PaddedWidth + pixel.x) * 16, asuint(fastMoved));
+        Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, casterMark)));
+        if (fastHistory)
+            NewRawMeans.Store4((pixel.y * g_Frame.PaddedWidth + pixel.x) * 16, asuint(fastMoved));
+    }
 
     if ((g_Frame.InputMaskLow | g_Frame.InputMaskHigh) != 0)
     {
@@ -882,7 +993,14 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-#ifndef FUSED   // (Finish is the unfused build's: it reads this frame's inputs as Pack, either way, stored them)
+// (Finish: the unfused build's, reading this frame's inputs as Pack, either way, stored them; and, FUSED, FinishFused,
+// which moves the history itself (HistoryInFinish), reading them from where the fused Pack wrote them.)
+#ifdef FUSED
+#define Finish_main FinishFused_main
+float4 ThisFrameInput(uint2 p, uint part) { return asfloat(NewInputs.Load4((PixelOf(p) * 8 + part) * 16)); }
+#else
+float4 ThisFrameInput(uint2 p, uint part) { return Input(Inputs, p, part); }
+#endif
 [numthreads(8, 8, 1)]
 void Finish_main(uint3 id : SV_DispatchThreadID)
 {
@@ -904,8 +1022,50 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     const float norm = PuNormScale();
     // (Hold, the check: a fixed share of the history, times its trust, kept: the blend the design proposes, untrained.)
     const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
-    const float4 held = asfloat(Held.Load4(heldAt));
-    const float2 ageMotion = asfloat(Held.Load4(heldAt + 16)).xy;
+    float4 held;
+    float2 ageMotion;
+    float4 fastMovedHere = float4(0.0, 0.0, 0.0, -1.0);   // (HistoryInFinish: the short mean moved here, not by Pack)
+    if (HistoryInFinish())
+    {
+        // (The history moved here, as Pack moves it otherwise (MoveHistory): this pass both reprojects and blends, and
+        // nothing is handed between passes: Held keeps only the still count and the caster mark, from frame to frame.)
+        const float scaleNow = asfloat(Exposure.Load(4));
+        const float scaleBefore = asfloat(Exposure.Load(8));
+        const float4 noisyDepth = ThisFrameInput(pixel, 0);
+        const float3 motion = ThisFrameInput(pixel, 3).xyz;
+        const bool fastHistory = g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0;
+        float stillFrames = 0.0, casterMark = 0.0;
+        held = float4(0.0, 0.0, 0.0, 0.0);
+        ageMotion = float2(0.0, 0.0);
+#ifdef FUSED
+        // (The glass test's depth, as Pack reads it: stored in part 6's w.)
+        s_GlassNow = (g_Frame.Tests & 131072u) == 0 ? max(ThisFrameInput(pixel, 6).w, 0.0) : -1.0;
+#endif
+        if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
+        {
+            const MovedHistory mh = MoveHistory(pixel, noisyDepth, motion, scaleNow, scaleBefore, fastHistory);
+            held = float4(mh.past, mh.trust);
+            ageMotion = mh.ageMotion;
+            stillFrames = mh.stillFrames;
+            casterMark = mh.casterMark;
+            fastMovedHere = mh.fastMoved;
+        }
+        else if (g_Frame.HistoryLength != 0)
+        {
+            float moving = length(motion.xy) / 4.0;
+            ageMotion = float2(0.0, isfinite(moving) ? saturate(moving) : 1.0);
+        }
+#ifdef FUSED
+        if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
+            casterMark = 1.0;
+#endif
+        Held.Store2(heldAt + 24, asuint(float2(stillFrames, casterMark)));
+    }
+    else
+    {
+        held = asfloat(Held.Load4(heldAt));
+        ageMotion = asfloat(Held.Load4(heldAt + 16)).xy;
+    }
     // (Option blend: keep = cap x sigmoid(its output 3) x the trust, as oidn_unet.py's forward; else the Hold check. Option
     // history_length: the logit plus the age's and the motion's direct terms.)
     float logit = raw[3];
@@ -937,8 +1097,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     if (g_Frame.Demod != 0 && g_Frame.LightBlend == 0)
     {
         const float scaleNow = asfloat(Exposure.Load(4));
-        const float3 reflect = max(Input(Inputs, pixel, 6).rgb, 0.0);
-        const float3 rest = max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0) * scaleNow;
+        const float3 reflect = max(ThisFrameInput(pixel, 6).rgb, 0.0);
+        const float3 rest = max(Sanitised(ThisFrameInput(pixel, 7).rgb), 0.0) * scaleNow;
         [unroll] for (uint e = 0; e < 3; ++e)
         {
             const float light = max(PuInverse(est[e] / norm), 0.0);
@@ -953,7 +1113,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     if (g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0)
     {
         const uint fastAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 16;
-        const float4 moved = asfloat(NewRawMeans.Load4(fastAt));
+        const float4 moved = HistoryInFinish() ? fastMovedHere : asfloat(NewRawMeans.Load4(fastAt));
         const float3 now = float3(est[0], est[1], est[2]);
         float3 fast = now;
         float wobble = 0.0;
@@ -986,6 +1146,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                     // network's own keep, low everywhere, cleared it but "gets noisy like crazy on bistro".)
                     fastLimit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(over - 1.0));
                     keep = min(keep, fastLimit / (fastLimit + 1.0));
+                    if (s_CountWhy == 0u && asfloat(Held.Load(heldAt + 24)) > fastLimit)
+                        s_CountWhy = 5u;
                     Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), fastLimit)));
                 }
             }
@@ -1002,6 +1164,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
         const float limit = CasterRestart();
         fastLimit = fastLimit >= 0.0 ? min(fastLimit, limit) : limit;
         keep = min(keep, limit / (limit + 1.0));
+        if (s_CountWhy == 0u && asfloat(Held.Load(heldAt + 24)) > limit)
+            s_CountWhy = 6u;
         Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), limit)));
     }
     float history[12];
@@ -1097,8 +1261,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
         {
             // (Option light_blend: the blended light (the history) times this frame's reflectance with the fog's
             // transmittance, plus the noise-free rest: the picture, as oidn_unet.py composes it after the blend.)
-            const float3 reflect = max(Input(Inputs, pixel, 6).rgb, 0.0);
-            const float3 rest = max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0);
+            const float3 reflect = max(ThisFrameInput(pixel, 6).rgb, 0.0);
+            const float3 rest = max(Sanitised(ThisFrameInput(pixel, 7).rgb), 0.0);
             light = light * reflect + rest;
         }
         if (g_Frame.View == 2)
@@ -1109,7 +1273,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             [unroll] for (uint e = 0; e < 3; ++e)
                 light[e] = max(PuInverse(min(est[e], 1.0) / norm), 0.0) / scale;
             if (g_Frame.LightBlend != 0)
-                light = light * max(Input(Inputs, pixel, 6).rgb, 0.0) + max(Sanitised(Input(Inputs, pixel, 7).rgb), 0.0);
+                light = light * max(ThisFrameInput(pixel, 6).rgb, 0.0) + max(Sanitised(ThisFrameInput(pixel, 7).rgb), 0.0);
         }
         if (g_Frame.View == 1)
         {
@@ -1117,7 +1281,22 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             // the trust it was given, as packed for it: channel 15 of its input, half precision. Not the packed trust for a
             // blending network: the blind check zeroes that input, and the view read black while the blend kept history,
             // 2026-12-07.)
-            if (g_Frame.Blend != 0 || g_Frame.Hold > 0.0)
+            if ((g_Frame.Tests & 1048576u) != 0)
+            {
+                // (Check 1048576: keep when still's count, black at none to white at 100 frames; where something set
+                // it back this frame, why (s_CountWhy): yellow off the screen, red the depth test, magenta no
+                // in-place tap, blue moving, green the short average, cyan the moving-caster rule. Only with the
+                // history moved in this pass, the default.)
+                const float n = asfloat(Held.Load(heldAt + 24));
+                light = saturate(n / 100.0);
+                if (s_CountWhy == 1u) light = float3(1.0, 1.0, 0.0);
+                if (s_CountWhy == 2u) light = float3(1.0, 0.0, 0.0);
+                if (s_CountWhy == 3u) light = float3(1.0, 0.0, 1.0);
+                if (s_CountWhy == 4u) light = float3(0.0, 0.2, 1.0);
+                if (s_CountWhy == 5u) light = float3(0.0, 1.0, 0.0);
+                if (s_CountWhy == 6u) light = float3(0.0, 1.0, 1.0);
+            }
+            else if (g_Frame.Blend != 0 || g_Frame.Hold > 0.0)
                 light = keep;
             else
             {
@@ -1143,4 +1322,3 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                        uint2(f32tof16(kept.r) | (f32tof16(kept.g) << 16), f32tof16(kept.b) | (f32tof16(1.0) << 16)));
     }
 }
-#endif

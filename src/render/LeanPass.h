@@ -41,6 +41,8 @@ namespace ray
             float swayDistance = 0.f;                   // the Wind's Sway Distance (0: everywhere)
         };
         void Run(nvrhi::ICommandList* commandList, const Inputs& inputs, Profiler* profiler);
+        // Freeze Wind: the surface time the lean is held at (below 0: not held), as DeformPass's.
+        void SetFrozenTime(float seconds) { m_frozenTime = seconds; }
 
         // The place pass (deform/Place.hlsl), loaded with the lean pass: instances placed straight
         // into the lists on the GPU from a compact list (PlacedInstance). Before Run.
@@ -55,6 +57,7 @@ namespace ray
         // The last two dispatches' views (camera, Sway Distance), for LeanConstants; none yet: everywhere.
         donut::math::float4 m_viewBefore = donut::math::float4(0.f);
         donut::math::float4 m_viewEarlier = donut::math::float4(0.f);
+        float m_frozenTime = -1.f;
         nvrhi::ComputePipelineHandle m_pipeline;
         nvrhi::BindingSetHandle m_set;
         Inputs m_setFor;   // what m_set was made for

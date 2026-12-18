@@ -8,6 +8,7 @@
 #include <donut/engine/ShaderFactory.h>
 
 #include <algorithm>
+#include <cstring>
 
 namespace ray
 {
@@ -92,6 +93,11 @@ namespace ray
         commandList->setComputeState(state);
         shader::LeanConstants constants = Zeroed<shader::LeanConstants>();
         constants.count = inputs.count;
+        if (m_frozenTime >= 0.f)
+        {
+            const float held = std::max(m_frozenTime, 1e-3f);   // (0 means not held)
+            std::memcpy(&constants.frozenTime, &held, sizeof(held));
+        }
         constants.view = donut::math::float4(inputs.camera, std::max(inputs.swayDistance, 0.f));
         constants.viewBefore = m_viewBefore;
         constants.viewEarlier = m_viewEarlier;

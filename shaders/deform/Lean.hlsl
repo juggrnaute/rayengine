@@ -107,11 +107,16 @@ void main(uint id : SV_DispatchThreadID)
     float3x4 before = placed.prevTransform;
     if (shader != 0xFFFFFFFFu)
     {
-        now = Leaned(placed.transform, shader, SurfaceTime(), fade);
-        before = Leaned(placed.prevTransform, shader, SurfacePreviousTime(), fadeBefore);
+        // (Freeze Wind holds the lean's time as it holds the deform's: it held only the deform, and frozen grass still
+        // swayed by its lean, moving foliage's history in a still view (2026-12-18).)
+        const bool frozen = g_Lean.frozenTime != 0u;
+        now = Leaned(placed.transform, shader, frozen ? asfloat(g_Lean.frozenTime) : SurfaceTime(), fade);
+        before = Leaned(placed.prevTransform, shader, frozen ? asfloat(g_Lean.frozenTime) : SurfacePreviousTime(), fadeBefore);
     }
     u_Instances[index].transform = now;
     u_Instances[index].prevTransform = before;
+    const uint flags = u_Instances[index].flags;
+    u_Instances[index].flags = shader != 0xFFFFFFFFu ? flags | GPU_INSTANCE_LEANS : flags & ~GPU_INSTANCE_LEANS;
     u_TlasInstances[index].row0 = now[0];
     u_TlasInstances[index].row1 = now[1];
     u_TlasInstances[index].row2 = now[2];

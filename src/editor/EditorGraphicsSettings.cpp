@@ -316,6 +316,22 @@ namespace ray
                          "would round it on reading, so half as much is written and read. This writes it at twice the "
                          "precision, as before, to compare the packing's and the network's time in Stats. The picture should "
                          "look the same (one later layer that reads the input again rounds it a second time).");
+                    flag("Check: history moved while packing (the old way)", 134217728u,
+                         "RayDenoiser moves last frame's picture to where each pixel is now in the same pass that blends it in, "
+                         "so nothing is handed between its passes. This moves it while packing the network's input, as before, "
+                         "to compare the packing's and the picture's time in Stats. The picture is the same.");
+                    flag("Check: still pixels use the depth tests (the old way)", 2097152u,
+                         "RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells "
+                         "that something was uncovered. A pixel that is still, with nothing round it moving last frame either, "
+                         "keeps its history whatever the depths say: foliage smaller than a pixel failed the test every frame "
+                         "with nothing moving (the jitter lands on one leaf, then on another or on what's behind) and stayed "
+                         "grainy. This puts the tests back for those pixels, as before 2026-12-18, to compare.");
+                    flag("Check: trust view shows the still count", 1048576u,
+                         "With Show where history is trusted on: how many frames running each pixel has counted as still, "
+                         "black at none to white at 100, which is what lets a still pixel keep a long average. Where "
+                         "something set the count back this frame, a colour says what: red the depth test, magenta no "
+                         "matching pixel where the history is fetched, blue the pixel counted as moving, green the short "
+                         "average, cyan the moving-caster rule, yellow off the screen.");
                     flag("Check: no moving-caster rule", 16777216u,
                          "The renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved "
                          "this frame. There a shadow is arriving, crossing or has just left, and RayDenoiser keeps very little "

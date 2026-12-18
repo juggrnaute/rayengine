@@ -15,7 +15,13 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-18**
+- **RayDenoiser**: still foliage settles. Leaves and grass smaller than a pixel stayed grainy in a still view, worse with distance and at lower resolutions: the denoiser took the camera's sub-pixel jitter landing on a different leaf for something being uncovered, and started that pixel's history again every frame. A pixel that is still, with nothing around it moving, now keeps its history. Shadows in still views ghost less too. Something that appears or vanishes without moving may take a little longer to settle.
+- **Editor**: Freeze Wind holds plants' whole-plant sway as well as their bending; before, frozen grass and trees still swayed a little, which also kept the denoiser from settling on still foliage.
+- **RayDenoiser**: swaying plants no longer count as moving objects for its shadow rule, so foliage in a tree's shade stays calm in wind instead of grainy below Native; real moving objects still count. Dappled shadows under swaying trees can trail slightly.
+
 **2026-12-17**
+- **RayDenoiser**: last frame's picture is moved to where each pixel is now in the same pass that blends it in, so nothing is handed between its passes. A little faster; the picture is the same.
 - **RayDenoiser**: its finished picture is kept in half precision, as everything after it reads it, so the denoiser's last step and the enlarging read and write half as much for it. The picture is the same.
 - **RayDenoiser**: the debug view of where history is trusted, and the editor's RayDenoiser check, read the network's input correctly again after this morning's change to it.
 - **RayDenoiser**: packing its network's input moves fewer bytes: each pixel's depth kept in a small buffer of its own for the next frame, and the network's input written a byte a value, as the network reads it.
