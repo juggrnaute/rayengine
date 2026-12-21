@@ -6,6 +6,8 @@
 // read at one output pixel of each rendered pixel, as the training's tools do.
 // Copyright (c) 2026 RayEngine contributors.
 
+#include "Platform.hlsli"   // (push constants on both graphics APIs)
+
 struct RendererConstants
 {
     uint Width;          // the render size: RayDenoiser's
@@ -16,7 +18,13 @@ struct RendererConstants
     uint GlassOutOfFactor; // 1: the check (Tests 65536): glass or water seen first left out of the light's factors, as before
 };
 
+// (Vulkan allows one block of push constants an entry point: Upscale_main's is g_Upscale, compiled with
+// RAY_UPSCALE_PASS, Shaders.cfg; it reads nothing of g_Renderer.)
+#if RAY_UPSCALE_PASS
 ConstantBuffer<RendererConstants> g_Renderer : register(b0);
+#else
+RAY_PUSH_CONSTANT ConstantBuffer<RendererConstants> g_Renderer : register(b0);
+#endif
 
 Texture2D<float4> t_Noisy : register(t0);           // the composite with no denoiser: light, linear
 Texture2D<uint4> t_GBufferDiffuse : register(t1);   // PackDiffuse: the albedo's r, g in x; b in y's low half
@@ -106,7 +114,11 @@ struct UpscaleConstants
     uint Restart;        // 1: no history
 };
 
+#if RAY_UPSCALE_PASS
+RAY_PUSH_CONSTANT ConstantBuffer<UpscaleConstants> g_Upscale : register(b1);
+#else
 ConstantBuffer<UpscaleConstants> g_Upscale : register(b1);
+#endif
 ByteAddressBuffer FrameInputs : register(t6);       // RayDenoiserTemporal::Inputs: depth in part 0's w, motion in part 3
 ByteAddressBuffer UpscaleHistory : register(t7);    // 8 floats an output pixel: light rgb, weight, depth, 3 spare
 RWByteAddressBuffer NewUpscaleHistory : register(u2);

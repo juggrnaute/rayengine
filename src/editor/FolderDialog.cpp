@@ -13,16 +13,38 @@
 #endif
 #include <windows.h>
 #include <shobjidl.h>
+#else
+#include "editor/FolderPickerProgram.h"
+
+#ifndef GLFW_INCLUDE_NONE
+#define GLFW_INCLUDE_NONE   // (no OpenGL headers: they needn't be installed)
+#endif
+#include <GLFW/glfw3.h>
+#include <cstdlib>
+#include <imgui.h>
 #endif
 
 namespace ray
 {
+#ifndef _WIN32
+    static const std::filesystem::path& FolderPicker()
+    {
+        // (Looked for once: asked every frame a dialog with a Browse button is open.)
+        static const std::filesystem::path program = [] {
+            const char* search = std::getenv("PATH");
+            const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+            return FindFolderPicker(search ? search : "", desktop ? desktop : "");
+        }();
+        return program;
+    }
+#endif
+
     bool HasFolderDialog()
     {
 #ifdef _WIN32
         return true;
 #else
-        return false;
+        return !FolderPicker().empty();
 #endif
     }
 
@@ -69,9 +91,17 @@ namespace ray
             CoUninitialize();
         return chosen;
 #else
-        (void)title;
-        (void)start;
-        return std::nullopt;
+        if (FolderPicker().empty())
+            return std::nullopt;
+        // The window's events are still taken in while the picker is open, or the desktop calls the editor
+        // "not responding" after a few seconds.
+        const std::optional<std::filesystem::path> chosen = RunFolderPicker(FolderPickerCommand(FolderPicker(), title, start), glfwPollEvents);
+        // Clicks and keys the editor got meanwhile are dropped: the picker was in front.
+        ImGuiIO& io = ImGui::GetIO();
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+        return chosen;
 #endif
     }
 }

@@ -54,6 +54,7 @@ struct [raypayload] PathPayload
 
 #include "lighting/UnitVector.hlsli"
 #include "lighting/Reorder.hlsli"
+RAY_REORDER_PAYLOAD(PathPayload)
 
 // ---- What the ray generation shader calls ---------------------------------------------------------
 

@@ -54,12 +54,16 @@ TEST_CASE("Stats: the stats file holds the scene, memory and timings as JSON")
     stats.lastUpdateMs = 42.5;
     stats.processBytes = 512ull * 1024 * 1024;
 
+    stats.graphicsApi = "Vulkan";
+    stats.gpu = "NVIDIA GeForce RTX 4070 SUPER";
     Json::Value root;
     Json::CharReaderBuilder reader;
     std::string errors;
     std::istringstream text(FormatStatsJson(stats, profiler));
     REQUIRE(Json::parseFromStream(reader, text, &root, &errors));
     CHECK(root["renderer"].asString() == "Real time, denoised");
+    CHECK(root["graphicsApi"].asString() == "Vulkan");
+    CHECK(root["graphicsCard"].asString() == "NVIDIA GeForce RTX 4070 SUPER");
     CHECK(root["resolution"].asString() == "1280x720");
     CHECK(root["scene"]["instances"].asUInt() == 100000);
     CHECK(root["scene"]["tables"][0]["bytesPerEntity"].asUInt() == 152);
@@ -94,4 +98,16 @@ TEST_CASE("Stats: byte counts read naturally")
     CHECK(FormatBytes(640 * 1024) == "640 KB");
     CHECK(FormatBytes(27ull * 1024 * 1024 + 300 * 1024) == "27.3 MB");
     CHECK(FormatBytes(3ull * 1024 * 1024 * 1024) == "3.00 GB");
+}
+
+TEST_CASE("Stats: the graphics card's name, its maker in front, without trademark marks")
+{
+    CHECK(GraphicsCardName("NVIDIA GeForce RTX 4070 SUPER") == "NVIDIA GeForce RTX 4070 SUPER");
+    CHECK(GraphicsCardName("GeForce RTX 5050 Laptop GPU") == "NVIDIA GeForce RTX 5050 Laptop GPU");
+    CHECK(GraphicsCardName("AMD Radeon RX 7900 XTX (RADV NAVI31)") == "AMD Radeon RX 7900 XTX (RADV NAVI31)");
+    CHECK(GraphicsCardName("Radeon RX 9070") == "AMD Radeon RX 9070");
+    CHECK(GraphicsCardName("Intel(R) Arc(TM) A770 Graphics") == "Intel Arc A770 Graphics");
+    CHECK(GraphicsCardName("Apple M3 Max") == "Apple M3 Max");
+    CHECK(GraphicsCardName("M4 Pro") == "Apple M4 Pro");
+    CHECK(GraphicsCardName("llvmpipe (LLVM 19.1.7, 256 bits)") == "llvmpipe (LLVM 19.1.7, 256 bits)");
 }

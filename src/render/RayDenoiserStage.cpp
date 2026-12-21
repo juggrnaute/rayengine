@@ -35,7 +35,9 @@ namespace ray
     }
 
     std::string RayDenoiserStage::Load(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaders,
-                                       const std::string& weightsPath, bool half)
+                                       const std::string& weightsPath, bool half, const std::vector<std::string>& halfLayers,
+                                       bool joinedInput, const std::string& watch, float exposureFloor,
+                                       int inputDither)
     {
         m_device = device;
         m_ready = false;
@@ -53,6 +55,13 @@ namespace ray
         RayDenoiserFile file;
         if (std::string why = ParseRayDenoiserFile(bytes, file); !why.empty())
             return fail(weightsPath + ": " + why);
+        m_network.SetHalfLayers(halfLayers);
+        m_network.SetSplitInput(!joinedInput);
+        m_network.SetWatch(watch);
+        if (inputDither >= 0)
+            m_temporal.SetInputDither(uint32_t(inputDither));
+        if (exposureFloor >= 0.f)
+            m_temporal.SetExposureFloor(exposureFloor);
         if (std::string why = m_network.Load(device, shaders, file, support.int8 && !half ? support.int8K : 0); !why.empty())
             return fail(why);
         if (std::string why = m_temporal.Load(device, shaders); !why.empty())
@@ -95,7 +104,9 @@ namespace ray
                 nvrhi::BindingLayoutItem::RawBuffer_UAV(2),
             };
             m_upscaleLayout = device->createBindingLayout(up);
-            nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Renderer.hlsl", "Upscale_main", nullptr,
+            // (RAY_UPSCALE_PASS: its push constants are g_Upscale, Vulkan's one block an entry point; Shaders.cfg.)
+            const std::vector<donut::engine::ShaderMacro> upscaleDefines = { { "RAY_UPSCALE_PASS", "1" } };
+            nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Renderer.hlsl", "Upscale_main", &upscaleDefines,
                                                               nvrhi::ShaderType::Compute);
             nvrhi::ComputePipelineDesc desc;
             desc.CS = shader;
@@ -318,6 +329,7 @@ namespace ray
         {
             GpuScope part(profiler, commandList, "  RayDenoiser: network");
             m_network.SetInputBytes(m_temporal.InputBytes());
+            m_network.SetWatchExposure(m_temporal.Exposure());
             m_network.Run(commandList);
         }
         {

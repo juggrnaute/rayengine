@@ -45,6 +45,8 @@ namespace ray
         // Before the graphics device is made. `windowed`: frames are shown in a window. `verbose`: its own log
         // asked for. `preset`: which of its models (0: its default). False: it can't run (Status).
         bool BeforeDevice(nvrhi::GraphicsAPI api, bool windowed, bool verbose, uint32_t preset);
+        // Vulkan: the instance and device extensions it asks for, after BeforeDevice (empty: none, or not started).
+        void VulkanExtensions(std::vector<std::string>& instance, std::vector<std::string>& device) const;
         // With the device: asks it whether it can run here. Once.
         void AfterDevice(nvrhi::IDevice* device);
 
@@ -120,6 +122,9 @@ namespace ray
     // `folder`: where plugins are (the program's `plugins` folder). Says in the log what it found.
     void StartDenoiserPlugin(const std::filesystem::path& folder, nvrhi::GraphicsAPI api, bool windowed, bool verbose, uint32_t preset);
     [[nodiscard]] DenoiserPlugin* LoadedDenoiserPlugin();
+    // Vulkan: the extensions the started plugin asks for, added to what the device asks of the driver where it has them
+    // (optional: a device without them is still made, and the plugin says it can't run). Nothing on DirectX 12.
+    void AddDenoiserPluginVulkanExtensions(std::vector<std::string>& optionalInstance, std::vector<std::string>& optionalDevice);
     // A plugin found there whose maker's files aren't installed yet: never started, offered by the editor (Install).
     [[nodiscard]] DenoiserPlugin* OfferedDenoiserPlugin();
     // Before the device goes.

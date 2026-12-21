@@ -2,8 +2,10 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/RayDenoiserNetwork.h"
+#include "render/VulkanLanes.h"
 #include "render/Zeroed.h"
 
+#include <donut/core/log.h>
 #include <donut/engine/ShaderFactory.h>
 
 #include <algorithm>
@@ -32,6 +34,14 @@ namespace ray
             float outStep;
             float inScaleInv, outStepInv;
         };
+        struct WatchConstants   // (Watch.hlsl's)
+        {
+            uint32_t width, height, pitch, channels;
+            float top, halfStep;
+            uint32_t format;
+            float step;
+        };
+        constexpr uint32_t kWatchEvery = 60, kWatchReadAfter = 10;   // frames
 
         uint32_t RoundUp(uint32_t v, uint32_t m) { return (v + m - 1) / m * m; }
     }
@@ -70,6 +80,9 @@ namespace ray
             nvrhi::BindingLayoutItem::RawBuffer_UAV(0),
         };
         m_layout = device->createBindingLayout(layout);
+        const Vulkan32Lanes lanes(device);   // (for every pipeline made here: the matrix tiles' lanes)
+        if (!lanes.Ok())
+            return "its shaders need 32 lanes a subgroup, which this Vulkan device can't be asked for";
         for (int i = 0; i < 3; ++i)
         {
             const std::vector<donut::engine::ShaderMacro> defines = { { "WAVES", std::to_string(1 << i) } };
@@ -89,8 +102,77 @@ namespace ray
         {
             // (Assigned on its own line: inside `any8 || (...)` it stopped being evaluated after the first 8-bit layer,
             // and only enc_conv0 ran in 8 bits: the laptop's first check, 2026-12-04, "16 layers (1 in 8 bits)".)
-            m_eightBit[l] = eightBitK != 0 && m_file.layers[l].EightBit();
+            m_eightBit[l] = eightBitK != 0 && m_file.layers[l].EightBit() &&
+                            std::find(m_halfLayers.begin(), m_halfLayers.end(), m_file.layers[l].name) == m_halfLayers.end();
             any8 = any8 || m_eightBit[l];
+        }
+        for (const std::string& name : m_halfLayers)
+            if (std::none_of(m_file.layers.begin(), m_file.layers.end(), [&](const RayDenoiserLayer& layer) { return layer.name == name; }))
+                donut::log::warning("RayDenoiser: no layer named %s (--raydenoiser-half-layers)", name.c_str());
+        m_watches.clear();
+        m_watchPipeline = nullptr;
+        m_watchPending = false;
+        if (!m_watch.empty())
+        {
+            // (Each part of a watched 8-bit layer that reads another layer; "all": every such layer.)
+            bool known = m_watch == "all", inputWatched = false;
+            for (size_t l = 0; l < m_file.layers.size(); ++l)
+            {
+                if (m_watch != "all" && m_file.layers[l].name != m_watch)
+                    continue;
+                known = true;
+                // (The network's input, source -1, once: at its first reader, whose range the input's bytes are in.)
+                for (size_t p = 0; m_eightBit[l] && p < m_file.layers[l].parts.size(); ++p)
+                    if (m_file.layers[l].source[p] >= 0 || !inputWatched)
+                    {
+                        inputWatched = inputWatched || m_file.layers[l].source[p] < 0;
+                        m_watches.push_back({ int(l), int(p), m_file.layers[l].source[p], nullptr, nullptr, nullptr });
+                    }
+            }
+            if (!known || m_watches.empty())
+                donut::log::warning("--raydenoiser-watch: %s isn't an 8-bit layer reading another layer (or \"all\")",
+                                    m_watch.c_str());
+            if (!m_watches.empty())
+            {
+                nvrhi::BindingLayoutDesc watchLayout;
+                watchLayout.visibility = nvrhi::ShaderType::Compute;
+                watchLayout.bindings = { nvrhi::BindingLayoutItem::PushConstants(0, sizeof(WatchConstants)),
+                                         nvrhi::BindingLayoutItem::RawBuffer_SRV(0), nvrhi::BindingLayoutItem::RawBuffer_UAV(0) };
+                m_watchLayout = device->createBindingLayout(watchLayout);
+                nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Watch.hlsl", "main", nullptr,
+                                                                  nvrhi::ShaderType::Compute);
+                nvrhi::ComputePipelineDesc pipeline;
+                pipeline.CS = shader;
+                pipeline.bindingLayouts = { m_watchLayout };
+                m_watchPipeline = shader ? device->createComputePipeline(pipeline) : nullptr;
+                if (!m_watchPipeline)
+                {
+                    donut::log::warning("--raydenoiser-watch: its shader isn't there (raydenoiser/Watch.hlsl)");
+                    m_watches.clear();
+                }
+                for (Watch& watch : m_watches)
+                {
+                    const uint64_t bytes = uint64_t(WatchChannels(watch.source)) * 16;
+                    nvrhi::BufferDesc counts;
+                    counts.byteSize = bytes;
+                    counts.canHaveRawViews = true;
+                    counts.canHaveUAVs = true;
+                    counts.debugName = "RayDenoiser watch";
+                    counts.initialState = nvrhi::ResourceStates::UnorderedAccess;
+                    counts.keepInitialState = true;
+                    watch.counts = device->createBuffer(counts);
+                    nvrhi::BufferDesc back;
+                    back.byteSize = bytes;
+                    back.cpuAccess = nvrhi::CpuAccessMode::Read;
+                    back.debugName = "RayDenoiser watch readback";
+                    watch.back = device->createBuffer(back);
+                }
+                nvrhi::BufferDesc exposure;
+                exposure.byteSize = 32;
+                exposure.cpuAccess = nvrhi::CpuAccessMode::Read;
+                exposure.debugName = "RayDenoiser watch exposure";
+                m_watchExposureBack = device->createBuffer(exposure);
+            }
         }
         // Outputs stored in 8 bits where every layer reading them runs in 8 bits (not the last: Frame.hlsl reads it), at
         // the first reader's input step: that reader's rounding then happens once, here, exactly as it would on loading;
@@ -107,6 +189,10 @@ namespace ray
             bool all8 = m_eightBit[l] && !readers[l].empty();
             for (size_t r : readers[l])
                 all8 = all8 && m_eightBit[r];
+            // (Watched: its first source stays in half precision, the values before rounding.)
+            for (const Watch& watch : m_watches)
+                if (watch.source == int(l))
+                    all8 = false;
             m_out8[l] = all8;
             if (all8)
                 m_outStep[l] = m_file.layers[readers[l][0]].actTop / 127.f;
@@ -131,6 +217,41 @@ namespace ray
                 m_inputStep = m_file.layers[first].actTop / 127.f;   // (as the layer's own InScale and InScaleInv, below)
                 m_inputStepInv = m_inputStep > 0.f ? 1.f / m_inputStep : 0.f;
             }
+        }
+        // An 8-bit layer of two parts whose second is the network's input, after the input's first reader (whose step
+        // the input's bytes are stored at): its 8-bit weights made again with the two steps' ratio folded in, kept
+        // after the file's own (used while the input is in bytes: Run).
+        m_split.assign(m_file.layers.size(), false);
+        m_foldWeights.assign(m_file.layers.size(), 0);
+        m_foldScales.assign(m_file.layers.size(), 0);
+        for (size_t l = 0; l < m_file.layers.size(); ++l)
+        {
+            const RayDenoiserLayer& layer = m_file.layers[l];
+            if (!(m_splitInput && m_eightBit[l] && m_inputStep > 0.f && layer.parts.size() == 2 && layer.source[1] < 0 &&
+                  layer.source[0] >= 0 && layer.actTop / 127.f != m_inputStep))
+                continue;
+            std::vector<int8_t> weights8;
+            std::vector<float> scales;
+            if (!FoldInputStep(m_file, l, m_inputStep, weights8, scales))
+                continue;
+            auto append = [&](const void* bytes, size_t size) {
+                m_file.data.resize((m_file.data.size() + 15) / 16 * 16);
+                const uint64_t at = m_file.data.size();
+                m_file.data.insert(m_file.data.end(), static_cast<const uint8_t*>(bytes),
+                                   static_cast<const uint8_t*>(bytes) + size);
+                return at;
+            };
+            m_foldWeights[l] = append(weights8.data(), weights8.size());
+            m_foldScales[l] = append(scales.data(), scales.size() * sizeof(float));
+            m_split[l] = true;
+        }
+        {
+            // (Each layer, its picture's size and whether it runs in 8 bits: the names --raydenoiser-half-layers takes.)
+            std::string list;
+            for (size_t l = 0; l < m_file.layers.size(); ++l)
+                list += (l ? ", " : "") + m_file.layers[l].name + " (1/" + std::to_string(1u << m_file.layers[l].level) +
+                        (m_split[l] ? ", 8-bit, the input at its own step)" : m_eightBit[l] ? ", 8-bit)" : ", half)");
+            donut::log::info("RayDenoiser's layers: %s", list.c_str());
         }
         if (any8)
         {
@@ -194,6 +315,7 @@ namespace ray
         }
 
         m_sets.clear();
+        m_setsFold.assign(m_file.layers.size(), nullptr);
         for (size_t i = 0; i < m_file.layers.size(); ++i)
         {
             const RayDenoiserLayer& layer = m_file.layers[i];
@@ -218,6 +340,24 @@ namespace ray
                 nvrhi::BindingSetItem::RawBuffer_UAV(0, m_outputs[i]),
             };
             m_sets.push_back(m_device->createBindingSet(set, m_layout));
+            if (m_split[i])
+            {
+                // (The same with the folded weights and their scales: Run's choice while the input is in bytes.)
+                set.bindings[3] = nvrhi::BindingSetItem::RawBuffer_SRV(2, m_weights,
+                                                                       nvrhi::BufferRange(m_foldWeights[i], layer.weights8Bytes));
+                set.bindings[5] = nvrhi::BindingSetItem::RawBuffer_SRV(4, m_weights,
+                                                                       nvrhi::BufferRange(m_foldScales[i], layer.scalesBytes));
+                m_setsFold[i] = m_device->createBindingSet(set, m_layout);
+            }
+        }
+        m_watchPending = false;
+        for (Watch& watch : m_watches)
+        {
+            nvrhi::BindingSetDesc set;
+            set.bindings = { nvrhi::BindingSetItem::PushConstants(0, sizeof(WatchConstants)),
+                             nvrhi::BindingSetItem::RawBuffer_SRV(0, watch.source < 0 ? m_input : m_outputs[size_t(watch.source)]),
+                             nvrhi::BindingSetItem::RawBuffer_UAV(0, watch.counts) };
+            watch.set = m_device->createBindingSet(set, m_watchLayout);
         }
     }
 
@@ -261,6 +401,11 @@ namespace ray
             };
             std::tie(c.format0, c.step0) = formatOf(0);
             std::tie(c.format1, c.step1) = formatOf(1);
+            // (Folded: the input's bytes read as they are, the layer's weights holding the two steps' ratio. The
+            // kernel takes bytes as stored where their step is the layer's own, so it is told so.)
+            const bool folded = m_split[i] && m_inputBytes && c.format1 == 1;
+            if (folded)
+                c.step1 = c.inScale;
             c.outFormat = m_out8[i] ? 1 : 0;
             c.outStep = m_outStep[i];
             c.inScaleInv = c.inScale > 0.f ? 1.f / c.inScale : 0.f;
@@ -272,7 +417,7 @@ namespace ray
             const uint32_t waves = 1u << pick;
             nvrhi::ComputeState state;
             state.pipeline = m_eightBit[i] ? m_pipelines8[pick] : m_pipelines[pick];
-            state.bindings = { m_sets[i] };
+            state.bindings = { folded ? m_setsFold[i] : m_sets[i] };
             commandList->setComputeState(state);
             commandList->setPushConstants(&c, sizeof(c));
             const bool timed = layerTimers && i < layerTimers->size();
@@ -283,6 +428,82 @@ namespace ray
             commandList->dispatch((c.width + strip - 1) / strip, (c.height + rows - 1) / rows, (tiles + waves - 1) / waves);
             if (timed)
                 commandList->endTimerQuery((*layerTimers)[i]);
+        }
+        if (!m_watches.empty())
+            RunWatch(commandList);
+    }
+
+    uint32_t RayDenoiserNetwork::WatchChannels(int source) const
+    {
+        return source < 0 ? m_file.inputPadded : m_file.layers[size_t(source)].outPadded;
+    }
+
+    void RayDenoiserNetwork::RunWatch(nvrhi::ICommandList* commandList)
+    {
+        const uint32_t frame = m_watchFrame++ % kWatchEvery;
+        if (frame == kWatchReadAfter && m_watchPending)
+        {
+            // (Counted ten frames ago: long done.)
+            if (m_watchExposureRead)
+                if (const void* mapped = m_device->mapBuffer(m_watchExposureBack, nvrhi::CpuAccessMode::Read))
+                {
+                    float e[5];   // (Frame.hlsl's Exposure: the steadied brightness, the scale, last frame's; the median, the mean)
+                    std::memcpy(e, mapped, sizeof(e));
+                    m_device->unmapBuffer(m_watchExposureBack);
+                    donut::log::info("RayDenoiser watch: exposure: the blocks' median %.5g, their mean %.5g (the median %.3f of "
+                                     "the mean); brightness used %.5g, scale %.4g",
+                                     e[3], e[4], e[4] > 0.f ? e[3] / e[4] : 0.f, e[0], e[1]);
+                }
+            for (const Watch& watch : m_watches)
+            {
+                const RayDenoiserLayer& layer = m_file.layers[size_t(watch.layer)];
+                const uint32_t level = watch.source < 0 ? 0u : m_file.layers[size_t(watch.source)].level;
+                if (const void* mapped = m_device->mapBuffer(watch.back, nvrhi::CpuAccessMode::Read))
+                {
+                    std::vector<uint32_t> counts(size_t(WatchChannels(watch.source)) * 4);
+                    std::memcpy(counts.data(), mapped, counts.size() * 4);
+                    m_device->unmapBuffer(watch.back);
+                    const std::string from = watch.source < 0
+                        ? std::string(m_inputBytes ? "the input, as stored in 8 bits" : "the input")
+                        : m_file.layers[size_t(watch.source)].name;
+                    donut::log::info("%s", DescribeRayDenoiserWatch(
+                        layer.name + " (from " + from + ")", layer.actTop, counts.data(),
+                        watch.source < 0 ? m_file.inputChannels : m_file.layers[size_t(watch.source)].out,
+                        uint64_t(Width(level)) * Height(level), watch.source < 0 ? 12u : 0u).c_str());
+                }
+            }
+            m_watchPending = false;
+        }
+        if (frame != 0)
+            return;
+        m_watchExposureRead = m_watchExposure != nullptr;
+        if (m_watchExposure)
+            commandList->copyBuffer(m_watchExposureBack, 0, m_watchExposure, 0, 20);
+        for (const Watch& watch : m_watches)
+        {
+            if (!watch.set)
+                continue;
+            const RayDenoiserLayer& layer = m_file.layers[size_t(watch.layer)];
+            const uint32_t level = watch.source < 0 ? 0u : m_file.layers[size_t(watch.source)].level;
+            const uint32_t channels = WatchChannels(watch.source);
+            WatchConstants c{};
+            c.width = Width(level);
+            c.height = Height(level);
+            c.pitch = Pitch(level);
+            c.channels = channels;
+            c.top = layer.actTop;
+            c.halfStep = layer.actTop / 127.f / 2.f;
+            c.format = watch.source < 0 && m_inputBytes ? 1u : 0u;
+            c.step = m_inputStep;
+            commandList->clearBufferUInt(watch.counts, 0);
+            nvrhi::ComputeState state;
+            state.pipeline = m_watchPipeline;
+            state.bindings = { watch.set };
+            commandList->setComputeState(state);
+            commandList->setPushConstants(&c, sizeof(c));
+            commandList->dispatch((c.width + 15) / 16, (c.height + 15) / 16, (channels + 31) / 32);
+            commandList->copyBuffer(watch.back, 0, watch.counts, 0, uint64_t(channels) * 16);
+            m_watchPending = true;
         }
     }
 }

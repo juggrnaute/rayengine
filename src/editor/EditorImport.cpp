@@ -232,11 +232,14 @@ namespace ray
     void Editor::DrawImportMenuItems()
     {
         const bool project = !m_viewer.ProjectFolder().empty();
-        if (ImGui::MenuItem("Import Assets...", nullptr, false, project && !m_import))
+        if (ImGui::MenuItem("Import Assets...", nullptr, false, project && !m_import && HasFolderDialog()))
         {
             if (const std::optional<std::filesystem::path> chosen = PickFolder("Import Assets: choose the pack's folder", {}))
                 ImportDroppedFiles({ *chosen }, ToUtf8(chosen->filename()));
         }
+        if (!HasFolderDialog() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("Needs the desktop's folder picker: install zenity (or kdialog), then start the editor again. "
+                              "Files dropped on the Explorer work without it.");
         ImGui::SetItemTooltip("Copies a folder into the project's Packages and opens the Import Assistant on it: where it came "
                               "from, its materials, prefabs and colliders, checked by you before anything is made.");
         bool ask = !m_prefs.importJustCopy;

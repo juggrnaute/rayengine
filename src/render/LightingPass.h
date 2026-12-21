@@ -276,6 +276,8 @@ namespace ray
         uint32_t m_gbufferRtShaders = 0;
         std::vector<uint32_t> m_shaderOfGeometry;          // each geometry's surface shader (for the table)
         nvrhi::ComputePipelineHandle m_compositePipeline;
+        nvrhi::ComputePipelineHandle m_frostMaskPipeline;         // which pixels it reads (BlurMask)
+        nvrhi::ComputePipelineHandle m_frostReflectAcrossPipeline, m_frostReflectDownPipeline;   // what the glass reflects, blurred on its own
         nvrhi::ComputePipelineHandle m_frostHorizontalPipeline;   // frosted glass's blur (S5c, FrostBlur.hlsl)
         nvrhi::ComputePipelineHandle m_frostVerticalPipeline;
         nvrhi::ComputePipelineHandle m_dlssInputsPipeline;

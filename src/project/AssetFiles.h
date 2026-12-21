@@ -10,12 +10,12 @@
 namespace ray
 {
     // Deletes an asset (a file, or a folder with everything in it) and its .meta sidecar. On
-    // Windows they go to the Recycle Bin, so a mistake can be undone there; elsewhere they are
-    // deleted for good. `path` is Assets-relative. The asset watcher notices the change as it
+    // Windows they go to the Recycle Bin, on Linux to the desktop's Trash (project/Trash.h), so a mistake
+    // can be undone there. `path` is Assets-relative. The asset watcher notices the change as it
     // would any other.
     bool DeleteAssetFiles(const std::filesystem::path& assetsFolder, const std::string& path, std::string& error);
     // Many files and folders to the Recycle Bin (Windows) in one go: one shell call, not one each (a
-    // pack's Tidy, hundreds of files). Elsewhere, deleted. Missing ones are skipped. Safe on a worker.
+    // pack's Tidy, hundreds of files). On Linux, the Trash. Missing ones are skipped. Safe on a worker.
     bool RecycleFiles(const std::vector<std::filesystem::path>& files, std::string& error);
 
     // Renames an asset or folder in place (F2 in the Explorer), with its sidecar, so its GUID and

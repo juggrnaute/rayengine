@@ -71,6 +71,12 @@ namespace ray
         ImGui::MarkIniSettingsDirty();
     }
 
+    void Editor::SetLightSamplesPref(uint32_t samples)
+    {
+        m_prefs.lightPicking = int(ClampedLightSamples(samples));
+        ImGui::MarkIniSettingsDirty();
+    }
+
     void Editor::SetFogQualityPref(uint32_t quality)
     {
         m_prefs.fogQuality = int(std::min(quality, 3u));
@@ -95,10 +101,13 @@ namespace ray
         if (!m_prefs.graphicsSettings)
             return;
         ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(760.f * m_scale, 0.f), ImGuiCond_Appearing);
+        // The height fits every row, every frame (2026-12-20: "the bottom of the window was clipping a bit"): 0 on
+        // an axis is ImGui's fit to the contents; the width stays as dragged.
+        ImGui::SetNextWindowSize(ImVec2(m_graphicsSettingsWidth > 0.f ? m_graphicsSettingsWidth : 760.f * m_scale, 0.f), ImGuiCond_Always);
         ImGui::SetNextWindowSizeConstraints(ImVec2(560.f * m_scale, 0.f), ImVec2(FLT_MAX, FLT_MAX));
         bool open = true;
         const bool shown = ImGui::Begin("Graphics Settings", &open, ImGuiWindowFlags_NoCollapse);
+        m_graphicsSettingsWidth = ImGui::GetWindowWidth();
         if (!open)
         {
             m_prefs.graphicsSettings = false;   // (closed: remembered)
@@ -210,10 +219,10 @@ namespace ray
                     ImGui::SetItemTooltip("RayDenoiser: the picture replaced by where last frame's picture is used (white) and "
                                           "where it starts fresh (black: newly uncovered, off screen, or the depth changed).");
                     // Checks for the flicker (Fable's review, 2026-12-04): which part of the loop makes it.
-                    uint32_t tests = m_viewer.RayDenoiserTests();
+                    uint64_t tests = m_viewer.RayDenoiserTests();   // (bits 32 on: the moving-caster rule's settings)
                     float hold = m_viewer.RayDenoiserHold();
                     bool changed = false;
-                    auto flag = [&](const char* label, uint32_t bit, const char* tip) {
+                    auto flag = [&](const char* label, uint64_t bit, const char* tip) {
                         bool v = (tests & bit) != 0;
                         if (ImGui::Checkbox(label, &v))
                         {
@@ -291,16 +300,16 @@ namespace ray
                     {
                         // (The short average's length and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
                         int frames = int((tests >> 28) & 3u), band = int((tests >> 30) & 3u);
-                        if (ImGui::Combo("Short average's length", &frames, "8 frames\0002 frames\0004 frames\00016 frames\0"))
+                        if (ImGui::Combo("Short average's length", &frames, "2 frames\0008 frames\0004 frames\00016 frames\0"))
                         {
-                            tests = (tests & ~(3u << 28)) | (uint32_t(frames) << 28);
+                            tests = (tests & ~(uint64_t(3) << 28)) | (uint64_t(frames) << 28);
                             changed = true;
                         }
                         ImGui::SetItemTooltip("How many frames the short average covers. Shorter: changes of light and moving "
                                               "shadows settle faster and blur less, and a still view may show more grain.");
-                        if (ImGui::Combo("Short average's band", &band, "1 wobble\0000.5 wobble\0002 wobbles\000None\0"))
+                        if (ImGui::Combo("Short average's band", &band, "2 wobbles\0000.5 wobble\0001 wobble\000None\0"))
                         {
-                            tests = (tests & ~(3u << 30)) | (uint32_t(band) << 30);
+                            tests = (tests & ~(uint64_t(3) << 30)) | (uint64_t(band) << 30);
                             changed = true;
                         }
                         ImGui::SetItemTooltip("How far the long average may sit from the short one before less of it is kept, in "
@@ -332,6 +341,20 @@ namespace ray
                          "something set the count back this frame, a colour says what: red the depth test, magenta no "
                          "matching pixel where the history is fetched, blue the pixel counted as moving, green the short "
                          "average, cyan the moving-caster rule, yellow off the screen.");
+                    flag("Check: still pixels ask only what was moving (the old way)", 4194304u,
+                         "A still pixel keeps its history past the depth test where nothing has changed. RayDenoiser asks its "
+                         "own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a "
+                         "round of the jitter ago, and nothing has changed along it only if it finds the same depth. So an "
+                         "object switched on or off, or one that starts to move or is dragged, starts afresh at once and "
+                         "doesn't show through or leave its outline. This asks only what was moving last frame, as before "
+                         "2026-12-20, to compare: switch an object on in front of a plain wall, or drag one.");
+                    flag("Check: uncovered pixels start their average at once (the old way)", 8388608u,
+                         "A wall is a little brighter right beside an object close in front of it, and that strip is what a moving "
+                         "object uncovers each frame. RayDenoiser keeps next to nothing there for a few frames (as long as "
+                         "Moving caster's mark lasts, below), so the average starts once the object is clear; and where an "
+                         "object's foot leaves the ground, which the depth test can't tell from the object, that ground starts "
+                         "afresh too. This turns both off, as before 2026-12-20, to compare: a line is left where the object's "
+                         "edge was, each frame, and stripes of speckle where it stood on the ground.");
                     flag("Check: no moving-caster rule", 16777216u,
                          "The renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved "
                          "this frame. There a shadow is arriving, crossing or has just left, and RayDenoiser keeps very little "
@@ -339,11 +362,12 @@ namespace ray
                          "compare. (Objects that only bend, like grass in wind, don't count; a moved light is the short "
                          "average's job.)");
                     {
-                        // (The rule's settings while they're tuned: Tests' bits 20 to 23, Frame.hlsl.)
-                        int frames = int((tests >> 20) & 3u), restart = int((tests >> 22) & 3u);
+                        // (The rule's settings while they're tuned: bits 32 to 35, RayDenoiserTemporal::SetTests. They were bits 20 to
+                        // 23 until 2026-12-20, two of them also the two checks above: picking a length ticked a check.)
+                        int frames = int((tests >> 32) & 3u), restart = int((tests >> 34) & 3u);
                         if (ImGui::Combo("Moving caster's mark lasts", &frames, "4 frames\0001 frame\0002 frames\0008 frames\0"))
                         {
-                            tests = (tests & ~(3u << 20)) | (uint32_t(frames) << 20);
+                            tests = (tests & ~(uint64_t(3) << 32)) | (uint64_t(frames) << 32);
                             changed = true;
                         }
                         ImGui::SetItemTooltip("How long a pixel stays marked after the last ray a moving object stopped. Longer: "
@@ -351,7 +375,7 @@ namespace ray
                                               "and a wider strip behind a moving shadow shows grain.");
                         if (ImGui::Combo("Moving caster keeps", &restart, "Half a frame\000Nothing\0001 frame\0002 frames\0"))
                         {
-                            tests = (tests & ~(3u << 22)) | (uint32_t(restart) << 22);
+                            tests = (tests & ~(uint64_t(3) << 34)) | (uint64_t(restart) << 34);
                             changed = true;
                         }
                         ImGui::SetItemTooltip("How much of the past a marked pixel keeps, as frames averaged. Less: no trail at "
@@ -382,7 +406,7 @@ namespace ray
                     ImGui::SetNextItemWidth(200.f);
                     if (ImGui::Combo("Check: enlarging's jitter", &jitterCheck, jitterChecks, 3))
                         m_viewer.SetRayDenoiserJitterCheck(uint32_t(jitterCheck));
-                    ImGui::SetItemTooltip("Below Native: where the enlarging places RayDenoiser's samples. At the pixel centres: "
+                    ImGui::SetItemTooltip("Where the enlarging places RayDenoiser's samples. At the pixel centres: "
                                           "if a flicker stops, the jittered network's samples aren't where its jitter says. "
                                           "FSR's flipped: if FSR's flicker stops, its jitter was the wrong way round.");
                     ImGui::SetNextItemWidth(120.f);
@@ -405,7 +429,7 @@ namespace ray
                     ImGui::SetNextItemWidth(120.f);
                     if (ImGui::SliderFloat("Enlarging's history", &upscaleHistory, 1.f, 32.f, "%.0f frames"))
                         m_viewer.SetRayDenoiserUpscaleHistory(upscaleHistory);
-                    ImGui::SetItemTooltip("Below Native only: how many frames the enlarging keeps on its own, after "
+                    ImGui::SetItemTooltip("RayDenoiser's own enlarging (not FSR): how many frames it keeps itself, after "
                                           "RayDenoiser's own history. Fewer: less ghosting and smearing in motion, a little "
                                           "less smoothing of edges. 1: none (each frame enlarged alone). Default 16.");
                     // The enlarging itself (2026-12-06): AMD's upscaler, to see how much of Performance's blur and
@@ -416,20 +440,23 @@ namespace ray
                     ImGui::SetNextItemWidth(160.f);
                     if (ImGui::Combo("Enlarging", &enlarger, enlargers, fsr ? 2 : 1))
                         m_viewer.SetRayDenoiserEnlarger(uint32_t(enlarger));
+                    // (Here, before the sharpening: a tooltip goes with the control just drawn.)
+                    const std::string fsrStatus = m_viewer.FsrStatus();
+                    ImGui::SetItemTooltip("How RayDenoiser's picture is enlarged to the view and its edges smoothed over frames. At "
+                                          "Native too, at the same size, for the smoothing (anti-aliasing), with a network trained "
+                                          "for it, as the one that comes with the engine is. AMD FidelityFX Super Resolution 3.1 (the "
+                                          "default where it runs: much less ghosting, a little slower; it ignores Enlarging's "
+                                          "history), or RayDenoiser's own. FSR 3.1: %s.",
+                                          fsr ? "available" : fsrStatus.c_str());
                     if (fsr && enlarger == 1)
                     {
                         float sharpening = m_viewer.RayDenoiserSharpening();
                         ImGui::SetNextItemWidth(120.f);
                         if (ImGui::SliderFloat("FSR sharpening", &sharpening, 0.f, 1.f, "%.2f"))
                             m_viewer.SetRayDenoiserSharpening(sharpening);
-                        ImGui::SetItemTooltip("FSR 3.1's own sharpening after it enlarges, 0 to 1 (1, the default; 0: off). Higher: "
+                        ImGui::SetItemTooltip("FSR 3.1's own sharpening of its picture, 0 to 1 (1, the default; 0: off). Higher: "
                                               "crisper textures and edges, and in the end halos and more visible noise.");
                     }
-                    const std::string fsrStatus = m_viewer.FsrStatus();
-                    ImGui::SetItemTooltip("Below Native only: how RayDenoiser's picture is enlarged to the view and smoothed "
-                                          "over frames. AMD FidelityFX Super Resolution 3.1 (the default where it runs: much less ghosting, "
-                                          "a little slower; it ignores Enlarging's history), or RayDenoiser's own. FSR 3.1: %s.",
-                                          fsr ? "available" : fsrStatus.c_str());
                     ImGui::TreePop();
                 }
                 const double rrMs = TimingMs(profiler, "Denoiser (plugin)");
@@ -509,6 +536,17 @@ namespace ray
                 const double pt = TimingMs(profiler, "Bounce light");
                 cost(pt >= 0.0 ? "Bounce light " + Ms(pt) + " (3 is the default)" : std::string(bounces == 0 ? "none (direct light only)" : ""));
             }
+            // Light Picking (2026-12-20).
+            {
+                row("Light Picking");
+                int step = int(LightSamplesStep(m_viewer.LightSamples()));
+                const std::string shown = std::to_string(LightSamplesAt(uint32_t(step)));
+                if (ImGui::SliderInt("##lightPicking", &step, 0, int(kLightSamplesSteps) - 1, shown.c_str()))   // (five stops, as Bounces')
+                    SetLightSamplesPref(LightSamplesAt(uint32_t(step)));
+                ImGui::SetItemTooltip("%s", LightSamplesHelp(LightSamplesAt(uint32_t(step))).c_str());
+                const double picking = TimingMs(profiler, "Primary rays, light picking");
+                cost(picking >= 0.0 ? "Light picking " + Ms(picking) : std::string());
+            }
             // Fog Quality.
             {
                 row("Fog Quality");
@@ -564,6 +602,7 @@ namespace ray
             SetResolutionPref(defaults.resolution);
             SetResolutionScalePref(defaults.resolutionScale);
             SetBouncesPref(defaults.bounces);
+            SetLightSamplesPref(defaults.lightPicking);
             SetFogQualityPref(defaults.fogQuality);
             SetTextureQualityPref(defaults.textureQuality);
         }
@@ -576,6 +615,7 @@ namespace ray
             g.resolution = now.resolution;
             g.resolutionScale = now.resolutionScale;
             g.bounces = now.bounces;
+            g.lightPicking = now.lightPicking;
             g.fogQuality = now.fogQuality;
             g.textureQuality = now.textureQuality;
             m_viewer.SetGraphicsDefaults(g);

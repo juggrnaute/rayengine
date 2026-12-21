@@ -63,6 +63,11 @@ namespace ray
         // most expensive settings: each bounce costs about as much again (around a millisecond each on
         // a mid-range card), 0 is direct light only, much the cheapest (shadowed places go dark).
         int bounces = 3;
+        // Light Picking, 2, 4, 8, 16 or 32 (another number is taken down to one of them): how many of the scene's lights each pixel weighs up
+        // before it picks one to be lit by. Lower is faster and noisier, and small lights among many can
+        // look dimmer; with few lights it may not make any difference. The sun, the sky and bounce light
+        // don't change with it.
+        int lightPicking = 8;
         FogQuality fogQuality = FogQuality::High;        // the fog's quality, where a Fog follows the game's
         TextureQuality textureQuality = TextureQuality::Full;   // the textures' size in video memory
     };
@@ -83,6 +88,7 @@ namespace ray
             out.resolution = RenderResolution(data.resolution);
             out.resolutionScale = int(data.resolutionScale);
             out.bounces = int(data.bounces);
+            out.lightPicking = int(data.lightPicking);
             out.fogQuality = FogQuality(data.fogQuality);
             out.textureQuality = TextureQuality(data.textureQuality);
             return out;
@@ -101,6 +107,7 @@ namespace ray
             out.resolution = RenderResolution(data.resolution);
             out.resolutionScale = int(data.resolutionScale);
             out.bounces = int(data.bounces);
+            out.lightPicking = int(data.lightPicking);
             out.fogQuality = FogQuality(data.fogQuality);
             out.textureQuality = TextureQuality(data.textureQuality);
             return out;
@@ -125,12 +132,13 @@ namespace ray
             data.resolution = uint32_t(settings.resolution);
             data.resolutionScale = settings.resolutionScale < 50 ? 50u : settings.resolutionScale > 100 ? 100u : uint32_t(settings.resolutionScale);
             data.bounces = settings.bounces < 0 ? 0u : settings.bounces > 4 ? 4u : uint32_t(settings.bounces);
+            data.lightPicking = uint32_t(settings.lightPicking < 2 ? 2 : settings.lightPicking > 32 ? 32 : settings.lightPicking);   // (no <algorithm> in a game's headers)
             data.fogQuality = uint32_t(settings.fogQuality);
             data.textureQuality = uint32_t(settings.textureQuality);
             detail::g_api->setGraphics(detail::g_api->engine, &data);
         }
         // Takes a photo: every quality setting raised to its highest for a moment (Native resolution,
-        // Resolution Scale 100, 4 bounces, Fog Ultra, Texture Quality Full), the game held still while the
+        // Resolution Scale 100, 4 bounces, Light Picking 32, Fog Ultra, Texture Quality Full), the game held still while the
         // light settles (about a second: the game's code, physics and animation wait, as with the window in
         // the background), the picture saved as a PNG in the player's Pictures folder, in a folder named
         // after the game, then the settings put back. The game's UI isn't in it. False if one is being

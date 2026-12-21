@@ -58,6 +58,7 @@ TEST_CASE("Photos: every quality setting at its highest, the display and vsync a
     now.resolutionScale = 60;
     now.bounces = 1;
     now.fogQuality = 0;
+    now.lightPicking = 2;
     now.textureQuality = 2;
     const GameGraphics photo = PhotoGraphics(now);
     CHECK(photo.display == GameGraphics::Display::Windowed);
@@ -66,6 +67,7 @@ TEST_CASE("Photos: every quality setting at its highest, the display and vsync a
     CHECK(photo.resolutionScale == 100);
     CHECK(photo.bounces == 4);
     CHECK(photo.fogQuality == 3);        // Ultra
+    CHECK(photo.lightPicking == 32);     // the most
     CHECK(photo.textureQuality == 0);    // Full
     CHECK(kPhotoSettleFrames >= 30);     // (the denoiser's history filled)
 

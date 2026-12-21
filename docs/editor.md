@@ -21,7 +21,9 @@ prefabs and scenes in `docs/assets.md`; writing surface shaders in `docs/shaders
   are higher than they were before 2026-11-09, when Windows stretched a smaller picture.
 - **Stats** is over the Scene view: the **Stats** button at the right end of the Scene's toolbar
   shows it in the view's top right corner (and hides it), so it's there with the Scene maximized
-  and while playing: the frame's time and frame rate, the rendered size, the frame's whole **GPU**
+  and while playing: the frame's time and frame rate, the rendered size, what renders it (under the
+  renderer's line: the graphics API, **DirectX 12** or **Vulkan**, and the graphics card, its maker
+  first, e.g. **DirectX 12, NVIDIA GeForce RTX 4070 SUPER**), the frame's whole **GPU**
   and **CPU** time (one line under it: the GPU's from its first pass to its last, the CPU's making
   the frame up to handing it over) with the video memory (**VRAM**) and the computer's memory
   (**RAM**) the engine uses beside them (each part of the top lines at a fixed place, so they don't
@@ -63,7 +65,8 @@ prefabs and scenes in `docs/assets.md`; writing surface shaders in `docs/shaders
   for themselves, the shaders, and anything the list doesn't know of yet). Sizes are the graphics
   API's own for each image and buffer (alignment included), worked out twice a second: no cost to the
   frame. Buffers the CPU writes or reads (uploads, readbacks) are in the computer's memory and not
-  listed. The video memory's figures need DirectX 12 (on Vulkan the list shows, the totals don't).
+  listed. The video memory's figures are Windows' on DirectX 12 and the graphics driver's on Vulkan (nearly every driver
+  gives them), read twice a second there.
   The **Scene** section's storage tables (how the entities are grouped in memory, for finding many
   small groups) fold under one line, closed at first. While the game plays sounds, the Scene section
   shows "Sound: N playing (M streamed), K files held, size": sounds over 2 MB are streamed, the
@@ -183,7 +186,20 @@ choices are greyed out).
   (**Enlarging**, below). A network trained on the jittered samples goes through the enlarging at Native too, at the
   same size: its picture moves with each frame's jitter, so it's gathered back into place and anti-aliased. Its tooltip names the network loaded, or why it can't run. A network trained for 8 bits runs in 8 bits where the
   driver lists the 8-bit tiles (the tooltip says how many layers); `--raydenoiser-half` runs it in half precision
-  instead, to compare. It costs about 6.3 ms at 960 x 540
+  instead, to compare; `--raydenoiser-joined-input` rounds the network's input at a coarser step where it joins the
+  last layers, as before 2026-12-19 (rings in smooth light: for comparing the picture and the time);
+  `--raydenoiser-watch dec_conv1b` (or `all`, for every layer) writes to the log, about once a second, what that layer reads against the range it
+  rounds to 8 bits in (the largest value, the share above the range and so cut off, the share too small to survive the
+  rounding, the channels cut off most), with the exposure's numbers (the picture's median and mean brightness, the
+  scale) and how much of its 8-bit range the network's input uses: for telling why a layer fails in a scene;
+  `--raydenoiser-input-dither off` rounds its network's input to 8 bits plainly, as before 2026-12-20 (faint rings in a
+  lamp's smooth falloff); as it runs, a random part of a step, another each pixel and frame, is added to the frame's
+  light first, so the steps become fine noise that averages away (`all`: to every channel), to compare;
+  `--raydenoiser-exposure-floor 0.25` sets the share of the frame's mean brightness that its exposure is worked out
+  from at the least (0.15 unless given; `0`: none, as before 2026-12-20, when a frame more than half dark got an
+  enormous scale and turned pink or red);
+  `--raydenoiser-half-layers enc_conv0,dec_conv0` only the layers named (the log's "RayDenoiser's
+  layers" line lists them, each with its size and precision), to find which 8-bit layers band or shift colour in a scene. It costs about 6.3 ms at 960 x 540
   on an RTX 5050 laptop GPU; the Stats panel shows it as **Denoiser (RayDenoiser)**, with its four parts (inputs and
   exposure, packing, network, picture).
   With RayDenoiser chosen, its checks and tuning are under the list, folded into **Development checks** (closed by default, and shown only when the editor is started with
@@ -197,6 +213,8 @@ choices are greyed out).
   **Check: depths from the full inputs** (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
   **Check: network input as halves** (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
   **Check: still pixels use the depth tests (the old way)** (RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells that something was uncovered; a still pixel, with nothing around it moving last frame either, keeps its history whatever the depths say, because foliage smaller than a pixel failed the test every frame with nothing moving and stayed grainy; this puts the tests back for those pixels, to compare),
+  **Check: still pixels ask only what was moving (the old way)** (a still pixel keeps its history past the depth test where nothing has changed; RayDenoiser asks its own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a round of the jitter ago, and nothing has changed along it only if it finds the same depth, so an object switched on or off, or one that starts to move or is dragged, starts afresh at once; this asks only what was moving last frame, as before, to compare),
+  **Check: uncovered pixels start their average at once (the old way)** (a wall is a little brighter right beside an object close in front of it, and that strip is what a moving object uncovers each frame; RayDenoiser keeps next to nothing there for as many frames as **Moving caster's mark lasts**, so the average starts once the object is clear, and the ground an object's foot leaves, which the depth test can't tell from the object, starts afresh too; this turns both off, as before, to compare),
   **Check: trust view shows the still count** (with Show where history is trusted on: how many frames running each pixel has counted as still, black at none to white at 100; where something set the count back this frame, a colour says what: red the depth test, magenta no matching pixel where the history is fetched, blue the pixel counted as moving, green the short average, cyan the moving-caster rule, yellow off the screen),
   **Check: history moved while packing (the old way)** (RayDenoiser moves last frame's picture to where each pixel is now in the same pass that blends it in, so nothing is handed between its passes; this moves it while packing the network's input, as before, to compare the packing's and the picture's time in Stats; the picture is the same),
   **Check: no moving-caster rule** (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; **Moving caster's mark lasts** and **Moving caster keeps** beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
@@ -212,15 +230,17 @@ choices are greyed out).
   **Check: enlarge the blended picture** (below Native, a network trained on the
   jittered samples: its picture after its own blend goes to the enlarging, on by default; off, its estimate before the
   blend, which flickers), **Check: enlarging's
-  jitter** (below Native: the samples placed as the network was trained, at the pixel centres, or with FSR's jitter
+  jitter** (the samples placed as the network was trained, at the pixel centres, or with FSR's jitter
   flipped) (each part of its loop switched off or held back, to see which one calms the flicker or the
   ghosting) and **Check: hold** (a fixed share of last frame's picture
   kept after it, in place of a blending network's own share, up to 0.99; 0 off), **History age cap** (a network that reads its history's age: the age held to 1 to 32 frames,
-  32 off, 25 by default: above it worms lock into dim floors), and **Enlarging's history** (below Native: how many frames the enlarging keeps on its own,
-  1 to 32, 16 by default; fewer ghosts less in motion), and **Enlarging** (below Native: **AMD FSR 3.1** by default,
+  32 off, 25 by default: above it worms lock into dim floors), and **Enlarging's history** (RayDenoiser's own enlarging: how many frames it keeps itself,
+  1 to 32, 16 by default; fewer ghosts less in motion), and **Enlarging** (how the picture is enlarged to the view and its edges
+  smoothed over frames; at Native too, at the same size, as the anti-aliasing, with a network trained on the jittered samples,
+  which the engine's is: **AMD FSR 3.1** by default,
   AMD's FidelityFX Super Resolution 3.1, a separate upscaler that ghosts much less in motion and ignores Enlarging's
   history; a little slower, about 0.4 ms at Performance on an RTX 5050 laptop, its Stats row "RayDenoiser: enlarging (FSR
-  3.1)"; Windows with D3D12 only, its tooltip says why when it can't run, and then RayDenoiser's own is used; or
+  3.1)"; its tooltip says why when it can't run, and then RayDenoiser's own is used; or
   **RayDenoiser's own**), with **FSR sharpening** under it while FSR is chosen (0 to 1, 1 by default; 0 off). For development; not saved.
 - **Display** and **Vsync**: the built game's only (shown with what it starts with). The editor draws
   in its window without vsync, to show the frame time.
@@ -247,6 +267,14 @@ choices are greyed out).
   Tracer is on it sets that one's bounces. `--bounces` on the command line wins over it (then shown
   greyed out). (Until 2026-11-25 this was a Bounce Light checkbox and Bounces 1 to 4, each number
   one bounce fewer than it said: the old 4 is today's 3, the old 1 was no bounce light.)
+- **Light Picking**: 2, 4, 8, 16 or 32 (8 by default; a slider of five stops): how many of the scene's lights each pixel
+  weighs up before it picks one to be lit by. More is cleaner and slower: in a hall of 200 lights at about
+  1920 x 1000 on an RTX 4070 SUPER, 16 cost 0.4 ms more than 8 and 32 1.2 ms more. **Below 8, small lights among many can come
+  out dimmer**, not only noisier: they are picked rarely, and the denoiser loses some of the rare bright
+  samples. Check a scene's lights at the lowest setting your game offers. It only changes the frame time
+  and how accurate the light is in scenes with many lights; in a scene with few lights it may not make any
+  difference. The sun and the sky don't follow it; bounce light has **Bounces**, and fog its own quality. The row shows
+  the time of Stats' **Primary rays, light picking** now (part of what it takes: reflections pick lights too).
 - **Fog Quality**: **Low**, **Medium**, **High** (the default) or **Ultra**, for every Fog whose
   Quality is **Global** (its default; a Fog given a Quality of its own keeps it). Each choice's
   tooltip gives the fog grid's video memory at the size being rendered now: at 1920 x 1080
@@ -327,7 +355,7 @@ switches for measuring, never remembered between runs (so none is left on by mis
 - **Don't Reorder Rays**: bounce light's rays (and the camera's, with Camera's Rays Reordered),
   through their ray tracing pipelines, are normally regrouped by what they hit before its shader
   runs, so rays meeting the same material are shaded together (Shader Execution Reordering;
-  DirectX 12). This switch turns that off, as before, to compare Stats' "Bounce light" row. Looks
+  on Vulkan bounce light's only, where the driver can: NVIDIA's). This switch turns that off, to compare Stats' "Bounce light" row. Looks
   the same.
 - **Camera's Rays Reordered**: the camera's rays are regrouped by what they hit too, as bounce
   light's always are (as before 2026-12-16). Camera rays mostly meet the same material already, so
@@ -424,7 +452,15 @@ switches for measuring, never remembered between runs (so none is left on by mis
   a direction and such water as its surface. **Frosted Glass's Width
   Each Frame**: how wide frosted glass blurs each pixel, and whether a pixel is frosted at all, taken
   from each frame alone, as before 2026-12-13 (with the camera still, the panes' edges shimmered);
-  normally steadied over the frames a still camera holds. **Water in Mirrors
+  normally steadied over the frames a still camera holds. **Frosted Glass Not Blurred**: frosted glass's blur isn't run, so the glass shows what's behind it
+  sharp: the picture the blur would read, for telling a fault in the blur from one in what it is given (wrong on
+  purpose). **Frosted Glass's Reflection Blurred With the Glass**: what frosted glass reflects (a lamp, the sky) is
+  blurred together with what's seen through the glass, as before 2026-12-20 (as wide as that is far behind the
+  glass, so a lamp's reflection was cut out where something stood just behind the pane); normally the reflection is
+  blurred on its own, as wide as the glass spreads it. **Frosted Glass Blurs Its Edges In**: frosted glass's
+  blur reads every frosted pixel, those at the glass's edge too, as before 2026-12-20 (something bright in front of
+  the glass, such as a lamp, spread into the glass around it as a shimmering halo); normally the blur reads a pixel
+  the less the nearer it is to the glass's edge. **Water in Mirrors
   Picked at Random**: water or glass seen in a
   mirror reflects or lets through at random each frame, as before 2026-11-11 (speckled); normally its
   reflection is lit fully, as the water's seen directly. **Window Keeps Its Reflection**: water seen through a window keeps a
@@ -456,9 +492,9 @@ switches for measuring, never remembered between runs (so none is left on by mis
     (research): a walk down a tree over the lights that favours lights near each
     surface; the same picture on average, less grain where there are many lights, for more work per
     pixel (the Primary rays row) and a **Light tree** row on frames when lights move; it uses 72
-    bytes of memory a light while on. **32**, **16**, **8**, **4** or **2 Candidates**: how many
-    lights from the list each pixel tries (8 is the
-    default; about 0.05 ms each past 8 By Power in a full-HD view). Also
+    bytes of memory a light while on. How many lights from the list each pixel tries: **As the
+    Graphics Setting** (the default: Edit > Graphics Settings > Light Picking's), or **32**, **16**, **8**, **4** or **2
+    Candidates** in its place (about 0.05 ms each past 8 By Power in a full-HD view). Also
     `--light-picking power|tree` and `--light-candidates <n>`.
   - **Direct Light's BRDF Ray from Every Surface**, **Direct Light Without Its BRDF Ray**,
     **Direct Light With Its First Shadow Ray**, **Direct Light's First Rays Ask the Leaves**:
@@ -1315,7 +1351,7 @@ project's `Project.json` at once (`docs/assets.md`); not part of the scene's und
   Report). See "License report and credits".
 - **Graphics** (its tab): the game's graphics settings the first time a player starts it: **Display** (Full
   screen or Windowed), **Vsync**, **Resolution Scale** (50% to 100%), **Resolution** (Native, Quality,
-  Balanced, Performance), **Bounces** (0 to 4; 0 is direct light only), **Fog Quality** (for every Fog whose Quality is Global) and **Texture Quality**
+  Balanced, Performance), **Bounces** (0 to 4; 0 is direct light only), **Light Picking** (2 to 32 in five stops), **Fog Quality** (for every Fog whose Quality is Global) and **Texture Quality**
   (Full, Half, Quarter: the textures' size in video memory); their
   tooltips give the memory each takes. After that,
   the player's own: the game's code changes them with `ray::Graphics::Set` (`docs/code.md`, "Settings
@@ -1952,7 +1988,8 @@ fraction of near grass (Widen Up To 1 turns that off).
 - **File > New Project...**: a name and a location (**Browse...** picks a folder); **Create** makes
   the folder with a sample scene (a cube, a Standard material, and Settings with the fog) and opens
   it.
-- **File > Open Project...**: the system's folder picker (Windows); choose the project's folder (the
+- **File > Open Project...**: the system's folder picker (on Linux, zenity's or kdialog's; without
+  either, you type the path); choose the project's folder (the
   one with `Project.json`). **Open Recent** lists the last ten.
 - Opening another project **restarts the editor on it**: unsaved changes are asked about first
   (Cancel stays), then this window closes and a fresh one opens the other project, once the first has
@@ -2148,7 +2185,8 @@ The asset browser.
   asks first; **Delete is highlighted and Enter deletes**, Esc cancels. Several selected: one prompt
   listing them. Dropping a prefab into the Scene or the Hierarchy gives that panel the keys, so Delete
   straight after deletes what was just placed, not the asset still selected here (2026-11-18).
-  The asset and its `.meta` go to the Recycle Bin, so a mistake can be restored there
+  The asset and its `.meta` go to the Recycle Bin (on Linux, the desktop's Trash; so does everything
+  this guide says goes to the Recycle Bin), so a mistake can be restored there
   (then it comes back with its GUID). The open scene can't be deleted; instances of a deleted prefab
   stay in scenes as placeholders.
 - Not yet available: thumbnails and an icon view.
@@ -2464,7 +2502,7 @@ each kind its own way.
   and its API, every component, assets and shaders.
 - **Help > Connect an Agent** lets an AI agent work with the open project (see "Agents").
 - **Help > Show Log File** shows the file every message of this run goes to
-  (`%LOCALAPPDATA%\RayEngine\Logs\Editor.log`; the run before's is `Editor-previous.log`), with any
+  (`%LOCALAPPDATA%\RayEngine\Logs\Editor.log`, on Linux `~/.config/rayengine/Logs/Editor.log`; the run before's is `Editor-previous.log`), with any
   crash report and its crash dump beside it: what to send when something goes wrong. Double-clicked,
   the editor opens no console window (Windows 11 24H2 or later), so this is where its messages are;
   started from a terminal, they print there too.

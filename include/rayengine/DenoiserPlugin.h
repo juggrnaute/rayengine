@@ -6,6 +6,9 @@
 // A plugin exports one function, RayDenoiserPluginGet, which returns its RayDenoiserPlugin: what it is, and the
 // functions the engine calls. In order:
 //   BeforeDevice   once, before the graphics device is made (some SDKs must start first). Optional.
+//   VulkanInstanceExtensions, VulkanDeviceExtensions
+//                  Vulkan only, after BeforeDevice and before the instance and device are made: what the plugin needs
+//                  turned on. Optional.
 //   AfterDevice    once, with the device: whether the plugin can run here. Its Status says why not.
 //   RenderSize     the size to render at for an output size and a mode (a plugin that enlarges). Optional.
 //   Denoise        each frame it is the chosen denoiser: the frame's images and camera in, the picture out.
@@ -28,7 +31,7 @@ extern "C" {
 #endif
 
 // The contract's version: a plugin made for another is not loaded.
-#define RAY_DENOISER_PLUGIN_VERSION 2u
+#define RAY_DENOISER_PLUGIN_VERSION 3u   // (3: the Vulkan extensions, 2026-12-19)
 
 #define RAY_DENOISER_API_D3D12 1u
 #define RAY_DENOISER_API_VULKAN 2u
@@ -161,6 +164,13 @@ typedef struct RayDenoiserPlugin
     // Who makes the denoiser, as a plain name ("NVIDIA"): the editor's own sentences about the plugin say it
     // ("NVIDIA's licence"). Null: "its maker".
     const char* maker;
+
+    // Vulkan only (both optional: null for none): the instance and device extensions the plugin needs turned on,
+    // asked after BeforeDevice and before either is made. Each writes up to `capacity` names into `names` (valid
+    // until Shutdown) and returns how many it has; the engine asks with capacity 0 first. Where the driver lacks one,
+    // the device is still made: AfterDevice then says the plugin can't run.
+    uint32_t (*VulkanInstanceExtensions)(const char** names, uint32_t capacity);
+    uint32_t (*VulkanDeviceExtensions)(const char** names, uint32_t capacity);
 } RayDenoiserPlugin;
 
 #if defined(_WIN32)

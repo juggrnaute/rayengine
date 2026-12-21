@@ -1055,12 +1055,14 @@ Turned down, the picture gets a little blurrier or slower to settle, but the lig
 same: the same shadows, the same bounce, the same mood. So there's far less tension between
 performance and the look an artist chose: the scene is lit once, for how it should look, and the
 quality settings decide how sharply that look is drawn.</p>
-<p>Six settings change the picture, the same in the editor (Edit &gt; Graphics Settings) and in a game's
+<p>Seven settings change the picture, the same in the editor (Edit &gt; Graphics Settings) and in a game's
 settings menu (Display and VSync are there too, but don't). <strong>Resolution Scale</strong> and <strong>Resolution</strong>
 make the picture softer and save the most time; <strong>Fog Quality</strong> makes the fog coarser; <strong>Texture
 Quality</strong> makes textures blurrier to save video memory rather than time. All four leave the lighting
 as it is. <strong>Bounces</strong> is the exception: turning it down darkens places lit only by bounced light (at
-0 there is none), so it's best decided once for a game rather than used as a speed setting.</p>
+0 there is none), so it's best decided once for a game rather than used as a speed setting. <strong>Light
+Sampling</strong> sits between: it trades noise for speed, but on its lowest steps small lights among many can look
+dimmer, so check those scenes before offering them.</p>
 <h2 id="path-tracing-how-real-time-rendering-got-here">How real-time rendering got here</h2>
 <p>Most of what a renderer does today is an old idea that became affordable, or a workaround for
 something that once cost too much. Knowing which is which explains a lot of the engine's parts, and
@@ -1152,7 +1154,9 @@ pixels. At 125% that's about 56% more pixels than at 100% for the same panel, so
 are higher than they were before 2026-11-09, when Windows stretched a smaller picture.</li>
 <li><strong>Stats</strong> is over the Scene view: the <strong>Stats</strong> button at the right end of the Scene's toolbar
 shows it in the view's top right corner (and hides it), so it's there with the Scene maximized
-and while playing: the frame's time and frame rate, the rendered size, the frame's whole <strong>GPU</strong>
+and while playing: the frame's time and frame rate, the rendered size, what renders it (under the
+renderer's line: the graphics API, <strong>DirectX 12</strong> or <strong>Vulkan</strong>, and the graphics card, its maker
+first, e.g. <strong>DirectX 12, NVIDIA GeForce RTX 4070 SUPER</strong>), the frame's whole <strong>GPU</strong>
 and <strong>CPU</strong> time (one line under it: the GPU's from its first pass to its last, the CPU's making
 the frame up to handing it over) with the video memory (<strong>VRAM</strong>) and the computer's memory
 (<strong>RAM</strong>) the engine uses beside them (each part of the top lines at a fixed place, so they don't
@@ -1194,7 +1198,8 @@ resolution) and <strong>Not counted</strong> (the driver's total less the list: 
 for themselves, the shaders, and anything the list doesn't know of yet). Sizes are the graphics
 API's own for each image and buffer (alignment included), worked out twice a second: no cost to the
 frame. Buffers the CPU writes or reads (uploads, readbacks) are in the computer's memory and not
-listed. The video memory's figures need DirectX 12 (on Vulkan the list shows, the totals don't).
+listed. The video memory's figures are Windows' on DirectX 12 and the graphics driver's on Vulkan (nearly every driver
+gives them), read twice a second there.
 The <strong>Scene</strong> section's storage tables (how the entities are grouped in memory, for finding many
 small groups) fold under one line, closed at first. While the game plays sounds, the Scene section
 shows &quot;Sound: N playing (M streamed), K files held, size&quot;: sounds over 2 MB are streamed, the
@@ -1406,7 +1411,20 @@ a newer network is a new file, nothing to rebuild). Below Native (Resolution) it
 (<strong>Enlarging</strong>, below). A network trained on the jittered samples goes through the enlarging at Native too, at the
 same size: its picture moves with each frame's jitter, so it's gathered back into place and anti-aliased. Its tooltip names the network loaded, or why it can't run. A network trained for 8 bits runs in 8 bits where the
 driver lists the 8-bit tiles (the tooltip says how many layers); <code>--raydenoiser-half</code> runs it in half precision
-instead, to compare. It costs about 6.3 ms at 960 x 540
+instead, to compare; <code>--raydenoiser-joined-input</code> rounds the network's input at a coarser step where it joins the
+last layers, as before 2026-12-19 (rings in smooth light: for comparing the picture and the time);
+<code>--raydenoiser-watch dec_conv1b</code> (or <code>all</code>, for every layer) writes to the log, about once a second, what that layer reads against the range it
+rounds to 8 bits in (the largest value, the share above the range and so cut off, the share too small to survive the
+rounding, the channels cut off most), with the exposure's numbers (the picture's median and mean brightness, the
+scale) and how much of its 8-bit range the network's input uses: for telling why a layer fails in a scene;
+<code>--raydenoiser-input-dither off</code> rounds its network's input to 8 bits plainly, as before 2026-12-20 (faint rings in a
+lamp's smooth falloff); as it runs, a random part of a step, another each pixel and frame, is added to the frame's
+light first, so the steps become fine noise that averages away (<code>all</code>: to every channel), to compare;
+<code>--raydenoiser-exposure-floor 0.25</code> sets the share of the frame's mean brightness that its exposure is worked out
+from at the least (0.15 unless given; <code>0</code>: none, as before 2026-12-20, when a frame more than half dark got an
+enormous scale and turned pink or red);
+<code>--raydenoiser-half-layers enc_conv0,dec_conv0</code> only the layers named (the log's &quot;RayDenoiser's
+layers&quot; line lists them, each with its size and precision), to find which 8-bit layers band or shift colour in a scene. It costs about 6.3 ms at 960 x 540
 on an RTX 5050 laptop GPU; the Stats panel shows it as <strong>Denoiser (RayDenoiser)</strong>, with its four parts (inputs and
 exposure, packing, network, picture).
 With RayDenoiser chosen, its checks and tuning are under the list, folded into <strong>Development checks</strong> (closed by default, and shown only when the editor is started with
@@ -1420,6 +1438,8 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: depths from the full inputs</strong> (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
 <strong>Check: network input as halves</strong> (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
 <strong>Check: still pixels use the depth tests (the old way)</strong> (RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells that something was uncovered; a still pixel, with nothing around it moving last frame either, keeps its history whatever the depths say, because foliage smaller than a pixel failed the test every frame with nothing moving and stayed grainy; this puts the tests back for those pixels, to compare),
+<strong>Check: still pixels ask only what was moving (the old way)</strong> (a still pixel keeps its history past the depth test where nothing has changed; RayDenoiser asks its own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a round of the jitter ago, and nothing has changed along it only if it finds the same depth, so an object switched on or off, or one that starts to move or is dragged, starts afresh at once; this asks only what was moving last frame, as before, to compare),
+<strong>Check: uncovered pixels start their average at once (the old way)</strong> (a wall is a little brighter right beside an object close in front of it, and that strip is what a moving object uncovers each frame; RayDenoiser keeps next to nothing there for as many frames as <strong>Moving caster's mark lasts</strong>, so the average starts once the object is clear, and the ground an object's foot leaves, which the depth test can't tell from the object, starts afresh too; this turns both off, as before, to compare),
 <strong>Check: trust view shows the still count</strong> (with Show where history is trusted on: how many frames running each pixel has counted as still, black at none to white at 100; where something set the count back this frame, a colour says what: red the depth test, magenta no matching pixel where the history is fetched, blue the pixel counted as moving, green the short average, cyan the moving-caster rule, yellow off the screen),
 <strong>Check: history moved while packing (the old way)</strong> (RayDenoiser moves last frame's picture to where each pixel is now in the same pass that blends it in, so nothing is handed between its passes; this moves it while packing the network's input, as before, to compare the packing's and the picture's time in Stats; the picture is the same),
 <strong>Check: no moving-caster rule</strong> (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; <strong>Moving caster's mark lasts</strong> and <strong>Moving caster keeps</strong> beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
@@ -1435,15 +1455,17 @@ glowed; to compare; off by default), <strong>Check: fine detail from this frame<
 <strong>Check: enlarge the blended picture</strong> (below Native, a network trained on the
 jittered samples: its picture after its own blend goes to the enlarging, on by default; off, its estimate before the
 blend, which flickers), <strong>Check: enlarging's
-jitter</strong> (below Native: the samples placed as the network was trained, at the pixel centres, or with FSR's jitter
+jitter</strong> (the samples placed as the network was trained, at the pixel centres, or with FSR's jitter
 flipped) (each part of its loop switched off or held back, to see which one calms the flicker or the
 ghosting) and <strong>Check: hold</strong> (a fixed share of last frame's picture
 kept after it, in place of a blending network's own share, up to 0.99; 0 off), <strong>History age cap</strong> (a network that reads its history's age: the age held to 1 to 32 frames,
-32 off, 25 by default: above it worms lock into dim floors), and <strong>Enlarging's history</strong> (below Native: how many frames the enlarging keeps on its own,
-1 to 32, 16 by default; fewer ghosts less in motion), and <strong>Enlarging</strong> (below Native: <strong>AMD FSR 3.1</strong> by default,
+32 off, 25 by default: above it worms lock into dim floors), and <strong>Enlarging's history</strong> (RayDenoiser's own enlarging: how many frames it keeps itself,
+1 to 32, 16 by default; fewer ghosts less in motion), and <strong>Enlarging</strong> (how the picture is enlarged to the view and its edges
+smoothed over frames; at Native too, at the same size, as the anti-aliasing, with a network trained on the jittered samples,
+which the engine's is: <strong>AMD FSR 3.1</strong> by default,
 AMD's FidelityFX Super Resolution 3.1, a separate upscaler that ghosts much less in motion and ignores Enlarging's
 history; a little slower, about 0.4 ms at Performance on an RTX 5050 laptop, its Stats row &quot;RayDenoiser: enlarging (FSR
-3.1)&quot;; Windows with D3D12 only, its tooltip says why when it can't run, and then RayDenoiser's own is used; or
+3.1)&quot;; its tooltip says why when it can't run, and then RayDenoiser's own is used; or
 <strong>RayDenoiser's own</strong>), with <strong>FSR sharpening</strong> under it while FSR is chosen (0 to 1, 1 by default; 0 off). For development; not saved.</li>
 <li><strong>Display</strong> and <strong>Vsync</strong>: the built game's only (shown with what it starts with). The editor draws
 in its window without vsync, to show the frame time.</li>
@@ -1470,6 +1492,14 @@ deep crevices and rooms lit only by bounced light darken with fewer. While View 
 Tracer is on it sets that one's bounces. <code>--bounces</code> on the command line wins over it (then shown
 greyed out). (Until 2026-11-25 this was a Bounce Light checkbox and Bounces 1 to 4, each number
 one bounce fewer than it said: the old 4 is today's 3, the old 1 was no bounce light.)</li>
+<li><strong>Light Picking</strong>: 2, 4, 8, 16 or 32 (8 by default; a slider of five stops): how many of the scene's lights each pixel
+weighs up before it picks one to be lit by. More is cleaner and slower: in a hall of 200 lights at about
+1920 x 1000 on an RTX 4070 SUPER, 16 cost 0.4 ms more than 8 and 32 1.2 ms more. <strong>Below 8, small lights among many can come
+out dimmer</strong>, not only noisier: they are picked rarely, and the denoiser loses some of the rare bright
+samples. Check a scene's lights at the lowest setting your game offers. It only changes the frame time
+and how accurate the light is in scenes with many lights; in a scene with few lights it may not make any
+difference. The sun and the sky don't follow it; bounce light has <strong>Bounces</strong>, and fog its own quality. The row shows
+the time of Stats' <strong>Primary rays, light picking</strong> now (part of what it takes: reflections pick lights too).</li>
 <li><strong>Fog Quality</strong>: <strong>Low</strong>, <strong>Medium</strong>, <strong>High</strong> (the default) or <strong>Ultra</strong>, for every Fog whose
 Quality is <strong>Global</strong> (its default; a Fog given a Quality of its own keeps it). Each choice's
 tooltip gives the fog grid's video memory at the size being rendered now: at 1920 x 1080
@@ -1550,7 +1580,7 @@ camera sees and the camera's own rays are always exact.</li>
 <li><strong>Don't Reorder Rays</strong>: bounce light's rays (and the camera's, with Camera's Rays Reordered),
 through their ray tracing pipelines, are normally regrouped by what they hit before its shader
 runs, so rays meeting the same material are shaded together (Shader Execution Reordering;
-DirectX 12). This switch turns that off, as before, to compare Stats' &quot;Bounce light&quot; row. Looks
+on Vulkan bounce light's only, where the driver can: NVIDIA's). This switch turns that off, to compare Stats' &quot;Bounce light&quot; row. Looks
 the same.</li>
 <li><strong>Camera's Rays Reordered</strong>: the camera's rays are regrouped by what they hit too, as bounce
 light's always are (as before 2026-12-16). Camera rays mostly meet the same material already, so
@@ -1647,7 +1677,15 @@ Still</strong>: the sky's motion, and that of water or glass with nothing behind
 a direction and such water as its surface. <strong>Frosted Glass's Width
 Each Frame</strong>: how wide frosted glass blurs each pixel, and whether a pixel is frosted at all, taken
 from each frame alone, as before 2026-12-13 (with the camera still, the panes' edges shimmered);
-normally steadied over the frames a still camera holds. <strong>Water in Mirrors
+normally steadied over the frames a still camera holds. <strong>Frosted Glass Not Blurred</strong>: frosted glass's blur isn't run, so the glass shows what's behind it
+sharp: the picture the blur would read, for telling a fault in the blur from one in what it is given (wrong on
+purpose). <strong>Frosted Glass's Reflection Blurred With the Glass</strong>: what frosted glass reflects (a lamp, the sky) is
+blurred together with what's seen through the glass, as before 2026-12-20 (as wide as that is far behind the
+glass, so a lamp's reflection was cut out where something stood just behind the pane); normally the reflection is
+blurred on its own, as wide as the glass spreads it. <strong>Frosted Glass Blurs Its Edges In</strong>: frosted glass's
+blur reads every frosted pixel, those at the glass's edge too, as before 2026-12-20 (something bright in front of
+the glass, such as a lamp, spread into the glass around it as a shimmering halo); normally the blur reads a pixel
+the less the nearer it is to the glass's edge. <strong>Water in Mirrors
 Picked at Random</strong>: water or glass seen in a
 mirror reflects or lets through at random each frame, as before 2026-11-11 (speckled); normally its
 reflection is lit fully, as the water's seen directly. <strong>Window Keeps Its Reflection</strong>: water seen through a window keeps a
@@ -1679,9 +1717,9 @@ default: each candidate straight from the lights' power table. <strong>Light Tre
 (research): a walk down a tree over the lights that favours lights near each
 surface; the same picture on average, less grain where there are many lights, for more work per
 pixel (the Primary rays row) and a <strong>Light tree</strong> row on frames when lights move; it uses 72
-bytes of memory a light while on. <strong>32</strong>, <strong>16</strong>, <strong>8</strong>, <strong>4</strong> or <strong>2 Candidates</strong>: how many
-lights from the list each pixel tries (8 is the
-default; about 0.05 ms each past 8 By Power in a full-HD view). Also
+bytes of memory a light while on. How many lights from the list each pixel tries: <strong>As the
+Graphics Setting</strong> (the default: Edit &gt; Graphics Settings &gt; Light Picking's), or <strong>32</strong>, <strong>16</strong>, <strong>8</strong>, <strong>4</strong> or <strong>2
+Candidates</strong> in its place (about 0.05 ms each past 8 By Power in a full-HD view). Also
 <code>--light-picking power|tree</code> and <code>--light-candidates &lt;n&gt;</code>.</li>
 <li><strong>Direct Light's BRDF Ray from Every Surface</strong>, <strong>Direct Light Without Its BRDF Ray</strong>,
 <strong>Direct Light With Its First Shadow Ray</strong>, <strong>Direct Light's First Rays Ask the Leaves</strong>:
@@ -2589,7 +2627,7 @@ license</strong> (the default) or <strong>Only those asking for attribution</str
 Report). See &quot;License report and credits&quot;.</li>
 <li><strong>Graphics</strong> (its tab): the game's graphics settings the first time a player starts it: <strong>Display</strong> (Full
 screen or Windowed), <strong>Vsync</strong>, <strong>Resolution Scale</strong> (50% to 100%), <strong>Resolution</strong> (Native, Quality,
-Balanced, Performance), <strong>Bounces</strong> (0 to 4; 0 is direct light only), <strong>Fog Quality</strong> (for every Fog whose Quality is Global) and <strong>Texture Quality</strong>
+Balanced, Performance), <strong>Bounces</strong> (0 to 4; 0 is direct light only), <strong>Light Picking</strong> (2 to 32 in five stops), <strong>Fog Quality</strong> (for every Fog whose Quality is Global) and <strong>Texture Quality</strong>
 (Full, Half, Quarter: the textures' size in video memory); their
 tooltips give the memory each takes. After that,
 the player's own: the game's code changes them with <code>ray::Graphics::Set</code> (<code>docs/code.md</code>, &quot;Settings
@@ -3257,7 +3295,8 @@ edit is already written). Prefab files changed by another program still update l
 <li><strong>File &gt; New Project...</strong>: a name and a location (<strong>Browse...</strong> picks a folder); <strong>Create</strong> makes
 the folder with a sample scene (a cube, a Standard material, and Settings with the fog) and opens
 it.</li>
-<li><strong>File &gt; Open Project...</strong>: the system's folder picker (Windows); choose the project's folder (the
+<li><strong>File &gt; Open Project...</strong>: the system's folder picker (on Linux, zenity's or kdialog's; without
+either, you type the path); choose the project's folder (the
 one with <code>Project.json</code>). <strong>Open Recent</strong> lists the last ten.</li>
 <li>Opening another project <strong>restarts the editor on it</strong>: unsaved changes are asked about first
 (Cancel stays), then this window closes and a fresh one opens the other project, once the first has
@@ -3450,7 +3489,8 @@ GUID. A duplicated folder's assets still point at the originals where they point
 asks first; <strong>Delete is highlighted and Enter deletes</strong>, Esc cancels. Several selected: one prompt
 listing them. Dropping a prefab into the Scene or the Hierarchy gives that panel the keys, so Delete
 straight after deletes what was just placed, not the asset still selected here (2026-11-18).
-The asset and its <code>.meta</code> go to the Recycle Bin, so a mistake can be restored there
+The asset and its <code>.meta</code> go to the Recycle Bin (on Linux, the desktop's Trash; so does everything
+this guide says goes to the Recycle Bin), so a mistake can be restored there
 (then it comes back with its GUID). The open scene can't be deleted; instances of a deleted prefab
 stay in scenes as placeholders.</li>
 <li>Not yet available: thumbnails and an icon view.</li>
@@ -3765,7 +3805,7 @@ project, which closes it (the errors shown in the box).</li>
 and its API, every component, assets and shaders.</li>
 <li><strong>Help &gt; Connect an Agent</strong> lets an AI agent work with the open project (see &quot;Agents&quot;).</li>
 <li><strong>Help &gt; Show Log File</strong> shows the file every message of this run goes to
-(<code>%LOCALAPPDATA%\RayEngine\Logs\Editor.log</code>; the run before's is <code>Editor-previous.log</code>), with any
+(<code>%LOCALAPPDATA%\RayEngine\Logs\Editor.log</code>, on Linux <code>~/.config/rayengine/Logs/Editor.log</code>; the run before's is <code>Editor-previous.log</code>), with any
 crash report and its crash dump beside it: what to send when something goes wrong. Double-clicked,
 the editor opens no console window (Windows 11 24H2 or later), so this is where its messages are;
 started from a terminal, they print there too.</li>
@@ -4469,9 +4509,9 @@ RAY_SYSTEM(UsePauseMenu, ray::Phase::Input, (PauseMenu&amp; pause))
 <h3 id="code-a-settings-menu">A settings menu</h3>
 <p>Every graphics setting there is, and the sound's volumes, on the pause menu's settings Screen in two
 columns. The graphics: two <strong>Toggles</strong> (Full Screen,
-VSync) and five <strong>Sliders</strong>, all Whole Numbers, each with a <strong>Text</strong> beside it saying
+VSync) and six <strong>Sliders</strong>, all Whole Numbers, each with a <strong>Text</strong> beside it saying
 its value: the resolution (Minimum 0, Maximum 3: from Performance on the left to Native, the
-sharpest, on the right), Resolution Scale (50 to 100: the percentage), Bounces (0 to 4: how many times light bounces; 0 is direct light only, much the cheapest), Fog Quality
+sharpest, on the right), Resolution Scale (50 to 100: the percentage), Bounces (0 to 4: how many times light bounces; 0 is direct light only, much the cheapest), Light Picking (0 to 4: 2, 4, 8, 16 or 32), Fog Quality
 (0 to 3: Low to Ultra) and Texture Quality (0 to 2: Quarter on the left to Full on the right). Each
 has a Text label too. A game that doesn't want to offer one leaves its row out and takes its lines
 from the code. <code>SettingsMenu</code> goes on the settings Screen itself: its system runs
@@ -4494,6 +4534,8 @@ struct SettingsMenu
     ray::Object scaleText;          // says the scale: &quot;75%&quot;
     ray::Object bouncesSlider;      // Minimum 0, Maximum 4, Whole Numbers: 0 is direct light only
     ray::Object bouncesText;        // says how many
+    ray::Object lightSlider;        // Minimum 0, Maximum 4, Whole Numbers: 2, 4, 8, 16, 32
+    ray::Object lightText;          // shows the light picking's number
     ray::Object fogSlider;          // Minimum 0, Maximum 3, Whole Numbers: Low to Ultra
     ray::Object fogText;            // names the fog's quality
     ray::Object textureSlider;      // Minimum 0, Maximum 2, Whole Numbers: Quarter to Full
@@ -4501,7 +4543,7 @@ struct SettingsMenu
     unsigned long long ranOnFrame = 0;   // (not listed: when the system last ran)
 };
 RAY_COMPONENT(SettingsMenu, fullScreenToggle, vsyncToggle, resolutionSlider, resolutionText, scaleSlider, scaleText,
-    bouncesSlider, bouncesText, fogSlider, fogText, textureSlider, textureText);
+    bouncesSlider, bouncesText, lightSlider, lightText, fogSlider, fogText, textureSlider, textureText);
 
 RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu&amp; menu))
 {
@@ -4513,17 +4555,26 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu&amp; menu))
     ray::Label* scaleValue = menu.scaleText.Get&lt;ray::Label&gt;();
     ray::Slider* bounces = menu.bouncesSlider.Get&lt;ray::Slider&gt;();
     ray::Label* bouncesValue = menu.bouncesText.Get&lt;ray::Label&gt;();
+    ray::Slider* light = menu.lightSlider.Get&lt;ray::Slider&gt;();
+    ray::Label* lightValue = menu.lightText.Get&lt;ray::Label&gt;();
     ray::Slider* fog = menu.fogSlider.Get&lt;ray::Slider&gt;();
     ray::Label* fogName = menu.fogText.Get&lt;ray::Label&gt;();
     ray::Slider* texture = menu.textureSlider.Get&lt;ray::Slider&gt;();
     ray::Label* textureName = menu.textureText.Get&lt;ray::Label&gt;();
     if (!fullScreen || !vsync || !resolution || !resolutionName || !scale || !scaleValue || !bounces || !bouncesValue
-        || !fog || !fogName || !texture || !textureName)
+        || !light || !lightValue || !fog || !fogName || !texture || !textureName)
         return;   // a field not dragged in yet
     // Just opened (it runs only while its Screen is on: it didn't run last frame): show what's set now.
     const bool opened = ray::Time::Frame() != menu.ranOnFrame + 1;
     menu.ranOnFrame = ray::Time::Frame();
     ray::GraphicsSettings settings = ray::Graphics::Get();
+    // Light Picking's slider stops at 2, 4, 8, 16 and 32: 0 to 4.
+    auto lightStep = [](int samples) {
+        int step = 0;
+        while (step &lt; 4 &amp;&amp; (2 &lt;&lt; (step + 1)) &lt;= samples)
+            ++step;
+        return step;
+    };
     if (opened)
     {
         fullScreen-&gt;on = settings.display == ray::DisplayMode::Fullscreen;
@@ -4531,11 +4582,13 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu&amp; menu))
         resolution-&gt;value = float(3 - uint32_t(settings.resolution));   // (the slider's right end: Native, the sharpest)
         scale-&gt;value = float(settings.resolutionScale);
         bounces-&gt;value = float(settings.bounces);
+        light-&gt;value = float(lightStep(settings.lightPicking));
         fog-&gt;value = float(uint32_t(settings.fogQuality));
         texture-&gt;value = float(2 - uint32_t(settings.textureQuality));   // (the slider's right end: Full)
     }
     const bool changed = fullScreen-&gt;Changed() || vsync-&gt;Changed() || resolution-&gt;Changed()
-        || scale-&gt;Changed() || bounces-&gt;Changed() || fog-&gt;Changed() || texture-&gt;Changed();
+        || scale-&gt;Changed() || bounces-&gt;Changed() || light-&gt;Changed() || fog-&gt;Changed()
+        || texture-&gt;Changed();
     if (changed)
     {
         settings.display = fullScreen-&gt;on ? ray::DisplayMode::Fullscreen : ray::DisplayMode::Windowed;
@@ -4543,6 +4596,7 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu&amp; menu))
         settings.resolution = ray::RenderResolution(3 - uint32_t(resolution-&gt;value));
         settings.resolutionScale = int(scale-&gt;value);
         settings.bounces = int(bounces-&gt;value);
+        settings.lightPicking = 2 &lt;&lt; int(light-&gt;value);
         settings.fogQuality = ray::FogQuality(uint32_t(fog-&gt;value));
         settings.textureQuality = ray::TextureQuality(2 - uint32_t(texture-&gt;value));
         ray::Graphics::Set(settings);   // (Texture Quality reads the textures again: a short pause)
@@ -4561,6 +4615,8 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu&amp; menu))
         scaleValue-&gt;text = (std::to_string(int(scale-&gt;value)) + &quot;%&quot;).c_str();
     if (opened || bounces-&gt;Changed())
         bouncesValue-&gt;text = std::to_string(int(bounces-&gt;value)).c_str();
+    if (opened || light-&gt;Changed())
+        lightValue-&gt;text = std::to_string(2 &lt;&lt; int(light-&gt;value)).c_str();
     if (opened || fog-&gt;Changed())
     {
         static const char* const names[] = { &quot;Low&quot;, &quot;Medium&quot;, &quot;High&quot;, &quot;Ultra&quot; };
@@ -7271,7 +7327,9 @@ stretched to fill it; the biggest performance setting, softer below 100, the gam
 <code>resolution</code> works within it), <code>bounces</code> (0 to 4, 3 by default: how many times light bounces
 between surfaces on its way to what you see. One of the most expensive settings: each bounce costs
 about as much again, around a millisecond each on a mid-range card; 0 is direct light only, much the
-cheapest, and shadowed places go dark), <code>fogQuality</code> (<code>ray::FogQuality::Low</code> to <code>Ultra</code>: the quality of every
+cheapest, and shadowed places go dark), <code>lightPicking</code> (2, 4, 8, 16 or 32, 8 by default; another number is taken down to one of them: how many of the scene's lamps
+and glowing surfaces each pixel weighs up before it picks one to be lit by. Lower is faster and noisier, and small lights among many can look
+dimmer; in a scene with few lights it may not make any difference; the sun, the sky and bounce light don't change with it), <code>fogQuality</code> (<code>ray::FogQuality::Low</code> to <code>Ultra</code>: the quality of every
 Fog whose Quality is Global, its default; a Fog given a Quality of its own keeps it),
 <code>textureQuality</code> (<code>ray::TextureQuality::Full</code>, <code>Half</code>, <code>Quarter</code>: every texture's width and height
 halved or quartered in video memory, a quarter or a sixteenth of the textures' memory; no change to
@@ -8104,7 +8162,7 @@ slower computer, say) without undoing anything the player chose.</p>
 the player's next start: change one with <code>auto s = ray::Graphics::Get(); s.vsync = false; ray::Graphics::Set(s);</code>. In the editor, until Stop (full screen and vsync aren't changed there).</p>
 </div>
 <div class="decl"><pre><code>inline bool TakePhoto();</code></pre><p>Takes a photo: every quality setting raised to its highest for a moment (Native resolution,
-Resolution Scale 100, 4 bounces, Fog Ultra, Texture Quality Full), the game held still while the
+Resolution Scale 100, 4 bounces, Light Picking 32, Fog Ultra, Texture Quality Full), the game held still while the
 light settles (about a second: the game's code, physics and animation wait, as with the window in
 the background), the picture saved as a PNG in the player's Pictures folder, in a folder named
 after the game, then the settings put back. The game's UI isn't in it. False if one is being
@@ -10680,10 +10738,11 @@ icon (a picture asset, by GUID), from File &gt; Build Settings &gt; Game (since 
 when not set: the project's name and the engine's icon.</li>
 <li><code>graphics</code>: the game's graphics settings the first time a player starts it (File &gt; Build Settings &gt;
 Graphics, since 2026-10-27): <code>display</code> (<code>Fullscreen</code>, <code>Windowed</code>), <code>vsync</code>, <code>resolution</code>
-(<code>Native</code>, <code>Quality</code>, <code>Balanced</code>, <code>Performance</code>), <code>bounces</code> (0 to 4: how many times light bounces; 0 is direct light only), <code>fogQuality</code>
+(<code>Native</code>, <code>Quality</code>, <code>Balanced</code>, <code>Performance</code>), <code>bounces</code> (0 to 4: how many times light bounces; 0 is direct light only), <code>lightPicking</code>
+(2, 4, 8, 16 or 32, 8 by default: how many lights each pixel weighs up), <code>fogQuality</code>
 (<code>Low</code> to <code>Ultra</code>: every Fog whose Quality is <code>Global</code> follows it), <code>textureQuality</code> (<code>Full</code>, <code>Half</code>,
 <code>Quarter</code>: the textures' size in video memory). Left out while they're the
-engine's defaults (full screen, vsync, Balanced, 3 bounces, High fog). A
+engine's defaults (full screen, vsync, Balanced, 3 bounces, light picking 8, High fog). A
 <code>smokeDetail</code> written before 2026-11-02 is ignored: the smoke is always at its finest now.</li>
 <li><code>navigation</code>: <code>true</code> when the project uses navigation (View &gt; Navigation &gt; Use Navigation: the
 editor's view and the game's meshes at Play); left out while off, as in a new project.</li>
@@ -12598,7 +12657,17 @@ than a grid of dots (2026-10-18). It costs more the wider it is; the Stats panel
 &quot;Frosted glass&quot; line shows it. The sun behind frosted glass isn't blurred with the rest: it's
 drawn as the round glow the glass spreads it into (a Gaussian as wide as the glass's spread, all
 of its light kept) and added after the blur, since blurred it showed the blur's square reach.
-Other very bright things behind it (a lamp's sphere, an emissive cube) are blurred as before. Past six glass surfaces, glass turns into a surface light glows through.</li>
+Other very bright things behind it (a lamp's sphere, an emissive cube) are blurred as before. The blur reads
+the glass's pixels by how far inside the glass they are: one touching the glass's edge counts a thousandth of one
+five rendered pixels or more from it. A pixel near the edge also holds a little of whatever stands beside or in
+front of the glass there, and a bright lamp in front of a frosted window otherwise spreads into the glass round and
+below it as speckle. The edge's own pixels are still blurred, mostly from those further in.
+What frosted glass reflects directly (a lamp, the sky) is blurred on its own and added after: as wide as the glass
+spreads a reflection (four times what one surface spreads what's seen through it) of something that far from it,
+whatever stands behind the pane. (Each pixel blurs at its own width, so where the things mirrored change distance
+the softness changes with them. With DLSS Ray Reconstruction, fog in front of the glass doesn't dim that
+reflection. The light on what the glass mirrors, as against lamps and sky seen in it, is still blurred with what's
+seen through.) It is a second blur: the &quot;Frosted glass&quot; line shows both. Past six glass surfaces, glass turns into a surface light glows through.</li>
 <li><em>(later, with characters)</em> Cloth, Hair, Eye and Subsurface (skin, wax, marble).</li>
 </ul>
 <p><strong>Features, not shaders</strong> (2026-10-14; spec 03): Emission (every model; every library
@@ -14030,7 +14099,10 @@ bends: water 1.33, ice 1.31, diamond 2.42. <strong>Roughness</strong> frosts it 
 Seen at a grazing angle (calm water from its shore, a glass tower looking up), the real-time renderer looks through the first glass or water surface the camera meets and lights what it reflects in full, as the Reference renderer shows it: about 0.2 ms over water filling the view (Stats: <strong>Reflection layer</strong>). Glass and water seen in a mirror or behind other glass either look through or reflect, each pixel picked at random by how much it reflects, and where they look through, what they reflect shows only its glow and the sky.
 Glass is this shader as it comes (2026-10-14: the library names a shader after its
 model where one shader covers the model, as Translucent; glass, water and gems are materials).
-<strong>Emission</strong> (a colour times a strength times a map) makes it glow: neon, a bulb.</li>
+<strong>Emission</strong> (a colour times a strength times a map) makes it glow: neon, a bulb.
+Its Height Map and Normal Map shape what the camera sees; light passing through it or bouncing off it
+(<code>input.cameraRay</code> false) takes its smooth surface, as Water's does, since the detail barely changes how
+much light gets through and every ray of bounce light crossing a window works it out.</li>
 <li><strong>Translucent</strong> (shading model Translucent, <code>cutout</code>): thin things light shines through:
 leaves, grass, paper, cloth, curtains, lampshades, sails. Base colour from a colour times a map
 (its alpha cuts the shape with Surface: Cutout); <strong>Transmission Color</strong> times <strong>Translucency</strong>
@@ -15012,8 +15084,49 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-20</strong></p>
+<ul>
+<li><strong>Stats</strong>: a line at the top says what draws the picture: the graphics API (DirectX 12 or Vulkan) and the graphics card, maker and name (for example &quot;DirectX 12, NVIDIA GeForce RTX 4070 SUPER&quot;). Measurements' saved stats carry both too.</li>
+<li><strong>RayDenoiser</strong>: a shadow clears at once when the object casting it is switched off or pulled away, where it left a speckled imprint or its edge for a second or two. RayDenoiser now notices a change of light over a still surface within a couple of frames.</li>
+<li><strong>RayDenoiser</strong>: an object switched on no longer shows what was behind it through itself for two or three seconds, and one switched off no longer lingers. Each still pixel now checks that its own ray still finds what it found before, where it used to ask only whether anything had been moving.</li>
+<li><strong>RayDenoiser</strong>: an object standing on the ground no longer leaves stripes of speckle where its foot was when it is moved or dragged away.</li>
+<li><strong>RayDenoiser</strong>: an object that starts to move, or is dragged in the editor, no longer leaves its outline behind on a plain wall or floor, with a line for every step of the drag. A still pixel kept its past where nothing had been moving the frame before, which was also true of the ground an object had just left.</li>
+<li><strong>RayDenoiser</strong>: a moving object leaves a much fainter trail of thin lines behind it on a smooth, lamp-lit surface. The ground it uncovers each frame now starts its average a few frames later, once the object is clear of it; the strip just behind a moving object is a little grainier for those frames.</li>
+<li><strong>Editor</strong>: Edit &gt; Graphics Settings is always tall enough for all its rows, so the bottom ones are no longer cut off.</li>
+<li><strong>Graphics settings</strong>: <strong>Light Picking</strong> (2, 4, 8, 16 or 32; 8 by default, the picture as before): how many of the scene's lights each pixel weighs up before it picks one to be lit by. Lower is faster and noisier, and small lights among many can look dimmer; higher is cleaner where there are many lights. In a scene with few lights it may not make any difference. In Edit &gt; Graphics Settings, Build Settings &gt; Graphics, <code>ray::Graphics</code> for a game's code, and the Pause Menu recipe's settings page. Photos use 32.</li>
+<li><strong>Frosted glass</strong>: a lamp or the sky reflected in frosted glass is now blurred by the glass itself, however near or far the things behind the pane are. Before, the reflection was blurred along with whatever showed through the glass, so a lamp's soft reflection had a piece cut out of it wherever something stood just behind the pane. It is a second blur, so frosted glass costs somewhat more; the Stats panel's Frosted glass line shows it. View &gt; Debug &gt; Measurements &gt; Frosted Glass's Reflection Blurred With the Glass brings back the old way, to compare.</li>
+<li><strong>Frosted glass</strong>: something bright in front of frosted glass, such as a lamp hanging before a frosted window, no longer speckles the glass round and below it, shimmering even with the camera still. The blur now takes little from pixels near the glass's edge, which also held a little of the lamp's light. View &gt; Debug &gt; Measurements &gt; Frosted Glass Blurs Its Edges In brings back the old way, and Frosted Glass Not Blurred shows what the blur is given.</li>
+<li><strong>RayDenoiser</strong>: on Linux, RayDenoiser's network can run on AMD cards with matrix units (Radeon RX 7000 and 9000) with Mesa's driver, the one most systems come with. Checked with the driver's own compiler, not on a card: if you have one, please tell us how it goes. Not with AMD's own Vulkan driver (Windows), whose matrices are reported to give wrong results: use DirectX 12 there.</li>
+<li><strong>Lighting</strong>: with Vulkan, the shaders and ray tracing pipelines now tell the graphics driver that cut-out leaves carry opacity micromaps, which Vulkan requires. It may make scenes with many leaves cheaper (not yet measured). Starting with <code>--vulkan-undeclared-micromaps</code> leaves it out, to compare.</li>
+<li><strong>RayDenoiser</strong>: the faint rings left in a lamp's smooth falloff are gone. The picture's light reaches its network rounded to 8 bits; a little randomness is now added before the rounding, so the steps average away over frames instead of standing as rings. <code>--raydenoiser-input-dither off</code> brings back the old way, to compare.</li>
+<li><strong>RayDenoiser</strong>: a scene lit by a lamp in the dark no longer turns pink or red at some views. With more than half the picture nearly black, its exposure took the picture for far darker than its lit part and brightened it out of the network's range; now the picture's average brightness sets a floor. Scenes lit throughout don't change. <code>--raydenoiser-exposure-floor 0</code> brings back the old way, to compare.</li>
+<li><strong>RayDenoiser</strong>: <code>--raydenoiser-watch &lt;layer&gt;</code> writes to the log what a layer of its network reads against the range it rounds in: for telling why a layer fails in a scene, with its exposure's numbers and how much of its 8-bit range the network's input uses.</li>
+<li><strong>Linux</strong>: a crash writes a report to the log file and the terminal: what happened and where, with function names (and line numbers, in a copy built on the machine).</li>
+<li><strong>Linux</strong>: deleted assets go to the desktop's Trash, where the file manager can restore them, instead of being gone for good. If one can't go there, nothing is deleted and the Console says why.</li>
+<li><strong>Linux</strong>: Open Project, New Project, Build Settings and Import Assets use the desktop's folder picker (needs zenity, or kdialog on KDE; most desktops have one).</li>
+<li><strong>Linux</strong>: a project's code builds where only Make is installed, not Ninja.</li>
+<li><strong>Windows and Linux</strong>: an error from the window system (for example a mouse pointer theme without one of the shapes the editor uses) is a warning in the Console; it used to close the editor or the game at once.</li>
+<li><strong>FSR</strong>: on Linux too, AMD FSR 3.1 enlarges RayDenoiser's picture, and at Native smooths its edges (anti-aliasing). AMD ships no library for Linux, so the engine's is built from AMD's source; it gave the same picture as AMD's Windows library in a test. Not yet tried on a graphics card under Linux.</li>
+<li><strong>Editor</strong>: the tooltip of <strong>Enlarging</strong>, which says whether FSR 3.1 can run, shows on it again (with FSR on, it was on <strong>FSR sharpening</strong>), and says that it works at Native too.</li>
+<li><strong>FSR</strong>: with Vulkan on Windows, AMD FSR 3.1 enlarges RayDenoiser's picture, and at Native smooths its edges (anti-aliasing), as it already did with DirectX 12 (<strong>Enlarging</strong> in the graphics settings; it is the default). A built game carries AMD's Vulkan library too, about 9 MB more.</li>
+</ul>
+<p><strong>2026-12-19</strong></p>
+<ul>
+<li><strong>Lighting</strong>: with Vulkan on NVIDIA cards, bounce light's rays are regrouped by what they hit before they are shaded, as they already were with DirectX 12: much cheaper bounce light.</li>
+<li><strong>Stats</strong>: with Vulkan, the video memory in use and how much there is show at the top of the Memory list, as they already did with DirectX 12.</li>
+<li><strong>Post effects</strong>: with Vulkan, one of bloom's steps no longer reads the picture it is writing, which some graphics drivers could have drawn wrong.</li>
+<li><strong>RayDenoiser</strong>: no more rings in a light's smooth falloff (seen in a scene lit by one lamp): the network's last layers read the picture's light at its own, finer step, at no cost in time. <code>--raydenoiser-joined-input</code> brings back the old way, to compare.</li>
+<li><strong>RayDenoiser</strong>: <code>--raydenoiser-half-layers</code> runs only the named layers of its network in half precision, and the log lists the layers: for finding which 8-bit layers cause banding or a colour shift in a scene.</li>
+<li><strong>DLSS</strong>: quitting the editor or a game after using the DLSS plugin no longer causes a fault inside NVIDIA's Streamline library, which left a crash file in <code>C:\ProgramData\NVIDIA\Streamline</code> each time. Changing the window size or resolution mode with DLSS on no longer keeps the graphics memory of every earlier size until you quit.</li>
+<li><strong>Scenes</strong>: with Vulkan, opening another scene no longer crashes when the two together have more than about a thousand meshes and textures (one large terrain is over half that by itself). DirectX 12 was never affected.</li>
+<li><strong>RayDenoiser</strong>: on Linux, RayDenoiser's network can run on graphics cards whose Vulkan driver offers cooperative matrices with 32-lane subgroups (NVIDIA's do). Not yet tried on a Linux machine.</li>
+<li><strong>Plugins</strong>: installing a denoiser plugin's files on Linux takes them out of a zip archive with bsdtar or unzip.</li>
+<li><strong>Lighting</strong>: with Vulkan, cut-out leaves and other alpha-tested surfaces use opacity micromaps where the graphics driver has them, as they already did with DirectX 12.</li>
+<li><strong>Lighting</strong>: bounce light through windows and other glass is cheaper. Light passing through glass no longer works out the glass's Height Map and Normal Map (what the camera sees through and on the glass keeps them), and glass that doesn't glow no longer works out its glow. Light through patterned or bumpy glass is a little smoother.</li>
+</ul>
 <p><strong>2026-12-18</strong></p>
 <ul>
+<li><strong>Lighting</strong>: bounce light holds less while it traces its rays, so more of the graphics card's threads can work at once: faster, most at high resolutions.</li>
 <li><strong>RayDenoiser</strong>: still foliage settles. Leaves and grass smaller than a pixel stayed grainy in a still view, worse with distance and at lower resolutions: the denoiser took the camera's sub-pixel jitter landing on a different leaf for something being uncovered, and started that pixel's history again every frame. A pixel that is still, with nothing around it moving, now keeps its history. Shadows in still views ghost less too. Something that appears or vanishes without moving may take a little longer to settle.</li>
 <li><strong>Editor</strong>: Freeze Wind holds plants' whole-plant sway as well as their bending; before, frozen grass and trees still swayed a little, which also kept the denoiser from settling on still foliage.</li>
 <li><strong>RayDenoiser</strong>: swaying plants no longer count as moving objects for its shadow rule, so foliage in a tree's shade stays calm in wind instead of grainy below Native; real moving objects still count. Dappled shadows under swaying trees can trail slightly.</li>

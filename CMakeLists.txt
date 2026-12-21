@@ -106,11 +106,12 @@ if (RAYENGINE_BUNDLE_DLSS_PLUGIN)
     set_target_properties(RayDlssPluginBuild RayDlssPluginBundle PROPERTIES FOLDER "RayEngine")
 endif()
 # AMD FidelityFX Super Resolution 3.1 (MIT; the FidelityFX SDK's v1.1.4): a second way to enlarge RayDenoiser's picture
-# below Native. Only what the build uses is downloaded when the build is set up, into the build folder
+# (at Native, to smooth its edges). Only what the build uses is downloaded when the build is set up, into the build folder
 # (the SDK's repository is about 550 MB with its samples): its API's headers, AMD's signed DLL (the SDK requires
-# applications to use it; copied beside the exe and loaded at run time) and the licence. Each file is checked against
-# its SHA-256; a failed download warns and the build goes on without FSR. D3D12 only, so Windows only.
-if (WIN32)
+# applications to use it, one for DirectX 12 and one for Vulkan; copied beside the exe and loaded at run time) and the licence. Each file is checked against
+# its SHA-256; a failed download warns and the build goes on without FSR. On Linux, where AMD ships no library, the
+# source one is built from instead (cmake/FsrLinux.cmake).
+if (WIN32 OR (UNIX AND NOT APPLE))
     option(RAYENGINE_WITH_FSR "AMD FSR 3.1 as RayDenoiser's other enlarging (downloaded at configure time)" ON)
 else()
     set(RAYENGINE_WITH_FSR OFF)
@@ -125,8 +126,14 @@ if (RAYENGINE_WITH_FSR)
         "ffx-api/include/ffx_api/ffx_api_loader.h|7be51b7bf1e640b84c0c7f22a9db50a6816debce3755b51224e56c89501659c3"
         "ffx-api/include/ffx_api/ffx_upscale.h|1155bcdcea9c10e6a95507bc9422ca062a853ac84250f0b09a637a66836b3ac1"
         "ffx-api/include/ffx_api/dx12/ffx_api_dx12.h|215804fba316acb81d2c463b6bbce36c53cc63465c15b8c9858554c8111fae24"
+        "ffx-api/include/ffx_api/vk/ffx_api_vk.h|a50a8d5ff5689a10a6ce378f2df5569fd880c89ec46e8356aaf35eb40512edd9"
+        "PrebuiltSignedDLL/amd_fidelityfx_vk.dll|a1624cc4238fef046f30c4d80ce3f47be63fc5f5373f49e3ee9edb9960f54c78"
         "PrebuiltSignedDLL/amd_fidelityfx_dx12.dll|12a5081257ec95b0b53ad51b4a87fb3c03f97fe0bbb59f9496968f8d50ef93a6"
         "LICENSE.txt|82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a")
+    if (NOT WIN32)
+        include(cmake/FsrLinux.cmake)
+        set(RAY_FSR_FILES ${RAY_FSR_LINUX_FILES})
+    endif()
     set(RAY_FSR_FOUND ON)
     foreach(entry IN LISTS RAY_FSR_FILES)
         string(REPLACE "|" ";" parts "${entry}")

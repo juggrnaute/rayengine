@@ -34,6 +34,24 @@ static int32_t RenderSize(uint32_t mode, uint32_t outputWidth, uint32_t outputHe
     return 1;
 }
 static int32_t Denoise(const RayDenoiserFrame* frame) { (void)frame; return 0; }
+
+/* Vulkan: two made-up extension names a list (the tests read them back; no driver is asked). */
+static uint32_t ListNames(const char** names, uint32_t capacity, const char* a, const char* b)
+{
+    if (names && capacity >= 1)
+        names[0] = a;
+    if (names && capacity >= 2)
+        names[1] = b;
+    return 2u;
+}
+static uint32_t InstanceExtensions(const char** names, uint32_t capacity)
+{
+    return ListNames(names, capacity, "VK_TEST_instance_one", "VK_TEST_instance_two");
+}
+static uint32_t DeviceExtensions(const char** names, uint32_t capacity)
+{
+    return ListNames(names, capacity, "VK_TEST_device_one", "VK_TEST_device_two");
+}
 static void Shutdown(void) { g_started = 0; }
 
 #ifdef TEST_PLUGIN_DOWNLOADS
@@ -50,10 +68,11 @@ static const RayDenoiserPlugin g_plugin = {
     TEST_PLUGIN_VERSION, "Test Denoiser", "Test Denoiser\xE2\x84\xA2\nThis software uses a denoiser made for the tests.",
     "Made with Test Denoiser", 1u, BeforeDevice, AfterDevice, Status, RenderSize, Denoise, Shutdown,
 #ifdef TEST_PLUGIN_DOWNLOADS
-    "Test Denoiser is its maker's software.\n\nInstalling it accepts its maker's terms.", "https://example.invalid/licence", g_downloads, 2u, "Test Maker"
+    "Test Denoiser is its maker's software.\n\nInstalling it accepts its maker's terms.", "https://example.invalid/licence", g_downloads, 2u, "Test Maker",
 #else
-    0, 0, 0, 0u, 0
+    0, 0, 0, 0u, 0,
 #endif
+    InstanceExtensions, DeviceExtensions
 };
 
 RAY_PLUGIN_EXPORT const RayDenoiserPlugin* RayDenoiserPluginGet(void)

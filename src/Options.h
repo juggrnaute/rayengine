@@ -5,6 +5,7 @@
 #include <nvrhi/nvrhi.h>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace ray
 {
@@ -70,7 +71,7 @@ namespace ray
         uint32_t diEnvironmentSamples = 1;   // --sky-samples: ReSTIR DI's sky candidates per pixel
         uint32_t diBrdfSamples = 1;          // --brdf-samples: ReSTIR DI's BRDF-ray candidates per pixel
         uint32_t lightPicking = 1;           // --light-picking power|tree: how direct light's candidates are picked (power: the default; docs/plans/nvidia-optional.md)
-        uint32_t lightCandidates = 0;        // --light-candidates: how many of them from the light list, with power or tree (0: 8)
+        uint32_t lightCandidates = 0;        // --light-candidates: how many of them from the light list, with power or tree (0: as the game's Light Picking, 8 by default)
         bool testNoMirrorPaths = false;      // --test-no-mirror-paths: ReSTIR PT's paths through smooth surfaces' mirrors left out (a test; biased)
         bool testStill = false;              // --test-still: nothing leans or deforms (Deform D6: what the motion costs)
         bool hasCamera = false;              // --camera x,y,z,tx,ty,tz: where the camera starts, and what it looks at
@@ -89,6 +90,7 @@ namespace ray
         bool debugLayer = false;        // graphics API validation
         bool gpuValidation = false;     // --gpu-validation: DirectX 12's GPU-based validation too (implies debugLayer), its messages in the log
         bool dlss = true;               // an installed denoiser plugin is loaded (render/DenoiserPlugin.h); --no-denoiser-plugin: not
+        bool declareVulkanMicromaps = true;   // --vulkan-undeclared-micromaps: off, as before 2026-12-20 (render/VulkanMicromaps)
         bool dlssLog = false;           // --denoiser-log: a denoiser plugin's own detailed log, for when it won't start
         RenderMode mode = RenderMode::RealTime;
         bool denoiser = true;           // a denoiser on the real-time modes (RayDenoiser, or DLSS Ray Reconstruction)
@@ -134,6 +136,11 @@ namespace ray
         // RayDenoiser's network (.rdnn) for the Denoiser list's RayDenoiser; empty: raydenoiser.rdnn beside the program.
         std::string rayDenoiser;
         bool rayDenoiserHalf = false;   // --raydenoiser-half: every layer in half precision, even those trained for 8 bits
+        std::vector<std::string> rayDenoiserHalfLayers;   // --raydenoiser-half-layers a,b: those layers only (by name)
+        float rayDenoiserExposureFloor = -1.f; // --raydenoiser-exposure-floor 0.25: the exposure's brightness no less than that share of the mean (under 0: the engine's own, 0.15; 0: none)
+        int rayDenoiserInputDither = -1;       // --raydenoiser-input-dither off|light|all: 0, 1 or 2 (RayDenoiserTemporal::SetInputDither); -1: the engine's own, the light
+        std::string rayDenoiserWatch;          // --raydenoiser-watch <layer>: the log says what it reads against its range
+        bool rayDenoiserJoinedInput = false;   // --raydenoiser-joined-input: the input rounded at the joining layer's step
         // RayDenoiser checked against PyTorch (docs/plans/raydenoiser-engine.md, steps 2 and 3): its weights file (.rdnn)
         // and a frame (.rdin) or a clip (.rdclip) with PyTorch's results, from tools/denoiser/export_engine.py.
         std::string rayDenoiserCheckNetwork;

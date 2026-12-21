@@ -17,6 +17,18 @@
 set(RAY_INSTALL_COMPONENT RayEngine)
 
 install(TARGETS RayEngine RayPlayer RUNTIME DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+if (UNIX AND NOT APPLE AND CMAKE_STRIP)
+    # The line numbers stay behind (they double the download); the function names a crash report needs go along.
+    install(CODE "
+        foreach(program RayEngine RayPlayer)
+            execute_process(COMMAND \"${CMAKE_STRIP}\" --strip-debug \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/\${program}\")
+        endforeach()
+    " COMPONENT ${RAY_INSTALL_COMPONENT})
+endif()
+
+if (TARGET RayFsr)
+    install(TARGETS RayFsr LIBRARY DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})   # (FSR 3.1 on Linux, beside the program)
+endif()
 
 # Any DLLs that ended up beside the executable (looked up when installing, after the build).
 # (Beside the exe: bin/ with Ninja, bin/Release with Visual Studio. Generator expressions are
@@ -86,7 +98,12 @@ install(DIRECTORY "${CMAKE_SOURCE_DIR}/assets" DESTINATION . COMPONENT ${RAY_INS
 install(FILES "${CMAKE_SOURCE_DIR}/LICENSE" DESTINATION . RENAME LICENSE.txt COMPONENT ${RAY_INSTALL_COMPONENT})
 install(FILES "${CMAKE_SOURCE_DIR}/NOTICE" DESTINATION . RENAME NOTICE.txt COMPONENT ${RAY_INSTALL_COMPONENT})
 # What a tester reads first: what the editor needs and how to start it (README.md is for building from source).
-install(FILES "${CMAKE_SOURCE_DIR}/docs/legal/package-readme.txt" DESTINATION . RENAME README.txt
+if (WIN32)
+    set(RAY_PACKAGE_README package-readme.txt)
+else()
+    set(RAY_PACKAGE_README package-readme-linux.txt)
+endif()
+install(FILES "${CMAKE_SOURCE_DIR}/docs/legal/${RAY_PACKAGE_README}" DESTINATION . RENAME README.txt
     COMPONENT ${RAY_INSTALL_COMPONENT})
 
 # The reference page (Help > Documentation), kept current by tests/ReferencePageTests.cpp.
@@ -120,7 +137,7 @@ set(RAY_LICENSE_FILES
     # (RayDenoiser's network is trained starting from Open Image Denoise's weights: its notice travels with the engine,
     # whichever way the network file comes to be beside it. 2026-12-08.)
     "${CMAKE_SOURCE_DIR}/assets/raydenoiser/OpenImageDenoise-LICENSE.txt|OpenImageDenoise-LICENSE.txt")
-# AMD FidelityFX SDK (MIT): its signed DLL ships beside the exe; downloaded at configure time.
+# AMD FidelityFX SDK (MIT): its signed DLLs (on Linux, the library built from its source) beside the exe.
 if (RAY_FSR_FOUND)
     list(APPEND RAY_LICENSE_FILES "${RAY_FSR_DIR}/LICENSE.txt|FidelityFX-SDK-LICENSE.txt")
 endif()
@@ -158,6 +175,12 @@ set(CPACK_GENERATOR ZIP)
 set(CPACK_PACKAGE_NAME RayEngine)
 set(CPACK_PACKAGE_FILE_NAME "RayEngine-${RAY_PACKAGE_DATE}")
 set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+if (NOT WIN32)
+    # Everything in one folder inside the zip: Linux's unzip puts what's in it straight into the folder you're in.
+    # (Windows' Extract All makes the folder itself.)
+    set(CPACK_PACKAGE_FILE_NAME "RayEngine-Linux-${RAY_PACKAGE_DATE}")
+    set(CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY ON)
+endif()
 set(CPACK_COMPONENTS_ALL ${RAY_INSTALL_COMPONENT})
 set(CPACK_ARCHIVE_COMPONENT_INSTALL ON)
 set(CPACK_COMPONENTS_GROUPING ALL_COMPONENTS_IN_ONE)

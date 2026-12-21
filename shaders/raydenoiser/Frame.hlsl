@@ -15,6 +15,8 @@
 // memory channels; 1 spare). The network's input and output: half precision, InChannels and OutChannels a pixel.
 // Copyright (c) 2026 RayEngine contributors.
 
+#include "Platform.hlsli"   // (push constants on both graphics APIs)
+
 struct FrameConstants
 {
     uint Width;          // the picture
@@ -81,7 +83,7 @@ struct FrameConstants
                          // for the room: the push constants hold 128 bytes.)
 };
 
-ConstantBuffer<FrameConstants> g_Frame : register(b0);
+RAY_PUSH_CONSTANT ConstantBuffer<FrameConstants> g_Frame : register(b0);
 
 // FUSED (a define; 2026-12-08: the passes fused): Blocks and Pack read the renderer's images themselves, in
 // place of Renderer.hlsl's Gather writing eight float4s a pixel for them to read back; Pack stores only what later
@@ -107,6 +109,15 @@ RWByteAddressBuffer NewInputs : register(u7);    // this frame's inputs, written
 // Check 33554432 reads them from the inputs as before, to compare.
 ByteAddressBuffer PreviousDepths : register(t0);
 RWByteAddressBuffer NewDepths : register(u8);
+// Each pixel's depth at each of the camera jitter's points, a half each, at the picture's size: the same-ray test's
+// (SameRayBefore). The jitter repeats, so a still pixel's ray this frame is the ray it cast one round ago. An image
+// with a layer for each point, so a frame reads and writes one layer, 2 bytes a pixel. (First a buffer with a
+// pixel's 16 points side by side: every frame then pulled a different word of every pixel's 32 bytes, the whole 66 MB
+// through the cache at 1080p, and RayDenoiser's row went from 6.87 to 7.06 ms; 2026-12-20: "very expensive".)
+#ifdef __spirv__
+[[vk::image_format("r16f")]]
+#endif
+RWTexture2DArray<float> RayDepths : register(u9);
 #include "Gather.hlsli"
 // (Their own entry names, so the compiled files sit beside the unfused ones and don't replace them.)
 #define Blocks_main BlocksFused_main
@@ -150,7 +161,15 @@ static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about
 // A changed pixel settles in three or four frames.
 // Its length and band, from Tests' bits 28 to 31 while they're being tuned (2026-12-14: at 8 frames moving
 // shadows still blurred, the short mean itself trailing a shadow by its length; but at 4 "too much stillframe noise",
-// so 8 stays the default): bits 28 and 29 the frames (0: 8, the default; 1: 2; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 1; 1: 0.5; 2: 2; 3: none, the floor alone).
+// so 8 stayed the default, with a band of 1 wobble, until 2026-12-20): bits 28 and 29 the frames (0: 2, the default;
+// 1: 8; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 2, the default; 1: 0.5; 2: 1; 3: none, the floor alone).
+// (2 frames and 2 wobbles, 2026-12-20. A shadow that went with nothing moving that frame, an object switched
+// off or a cube pulled away from standing, left its imprint or its edge for a second or two: "shadows do fade. that
+// is working, it's just not working well enough". At 2 frames "it disappear[s] much faster. much, much better", and
+// "there's more grain in the still frame in bistro shade"; with the band at 2 wobbles as well, "shadows clear, bistro
+// is calm". A short mean of 2 frames follows a change at once and is noisy, so alone it takes noise for change; the
+// wider band asks for a bigger difference. A rule of answers from the shadow rays, built the same evening to do
+// this, made moving shadows worse twice and was dropped: `docs/plans/raydenoiser-engine.md`.)
 static const float kFastRestart = 1.0;   // (the frames a pixel's counts come down to where its light plainly changed)
 static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % change of light)
 // The moving-caster rule (the author and agent 2, 2026-12-15, "Shadow signals"; 2026-12-16: "the shadow ray for
@@ -167,28 +186,30 @@ static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % chan
 // shade would lose its long average for good); a moved light or a light switched on has no caster: the short average's.
 // No published source is known for it; shadow maps' caches are thrown away by moving casters in the same spirit.
 // Fused passes only. Check 16777216 turns it off.
-// Its settings, from Tests' bits 20 to 23 while they're tuned: bits 20 and 21 the frames the mark lasts (0: 4, the
-// default; 1: 1; 2: 2; 3: 8), bits 22 and 23 the frames the counts come down to (0: 0.5; 1: none, the estimate alone;
-// 2: 1; 3: 2).
+// Its settings, from MemoryStride's bits 26 to 29 while they're tuned: bits 26 and 27 the frames the mark lasts (0: 4,
+// the default; 1: 1; 2: 2; 3: 8), bits 28 and 29 the frames the counts come down to (0: 0.5; 1: none, the estimate
+// alone; 2: 1; 3: 2). (They were Tests' bits 20 to 23 until 2026-12-20, where bits 20 and 21 were also two checks, the
+// still count's view and the still pixels' depth tests: ticking either changed how long the mark lasts, and picking a
+// length ticked them. Tests is full, so the settings moved.)
 float CasterFrames()
 {
-    const uint pick = (g_Frame.Tests >> 20) & 3u;
+    const uint pick = (g_Frame.MemoryStride >> 26) & 3u;
     return pick == 0 ? 4.0 : pick == 1 ? 1.0 : pick == 2 ? 2.0 : 8.0;
 }
 float CasterRestart()
 {
-    const uint pick = (g_Frame.Tests >> 22) & 3u;
+    const uint pick = (g_Frame.MemoryStride >> 28) & 3u;
     return pick == 0 ? 0.5 : pick == 1 ? 0.0 : pick == 2 ? 1.0 : 2.0;
 }
 float FastFrames()
 {
     const uint pick = (g_Frame.Tests >> 28) & 3u;
-    return pick == 0 ? 8.0 : pick == 1 ? 2.0 : pick == 2 ? 4.0 : 16.0;
+    return pick == 0 ? 2.0 : pick == 1 ? 8.0 : pick == 2 ? 4.0 : 16.0;
 }
 float FastBand()
 {
     const uint pick = (g_Frame.Tests >> 30) & 3u;
-    return pick == 0 ? 1.0 : pick == 1 ? 0.5 : pick == 2 ? 2.0 : 0.0;
+    return pick == 0 ? 2.0 : pick == 1 ? 0.5 : pick == 2 ? 1.0 : 0.0;
 }
 
 static const float kAgeMax = 32.0;   // (oidn_unet.py's HISTORY_LENGTH_MAX: the age stops here)
@@ -257,7 +278,27 @@ float3 Sanitised(float3 light) { return float3(SanitisedOne(light.r), SanitisedO
 uint BlocksX() { return (g_Frame.Width + 15) / 16; }
 uint BlocksY() { return (g_Frame.Height + 15) / 16; }
 uint MemoryChannels() { return g_Frame.MemoryStride & 0xffu; }
-uint HistoryStride() { return g_Frame.MemoryStride >> 8; }
+uint HistoryStride() { return (g_Frame.MemoryStride >> 8) & 0xffu; }
+// The exposure's floor (MemoryStride's bits 16 to 23, in 256ths; 0: none): the brightness the scale is worked out from
+// is no less than this share of the blocks' mean. 2026-12-19: a lamp in the dark, more than half the frame
+// nearly black: the median near nothing, the scale enormous, the lit floor many times brighter than any trained frame,
+// every decoder layer past its 8-bit range (the frame pink or red; "Check: exposure frozen" cured it). A lit patch
+// always lifts the mean. Adjustable while it's measured (--raydenoiser-exposure-floor).
+float ExposureFloor() { return float((g_Frame.MemoryStride >> 16) & 0xffu) / 256.0; }
+// The input's dither (MemoryStride's bits 24 and 25; 0: none, 1: channels 0 to 2, the frame's light, 2: every channel;
+// --raydenoiser-input-dither, to try): before a value is rounded to its byte, a random part of a step is added, under
+// half a step either way, another each pixel, channel and frame. 2026-12-20: faint rings left in a lamp's smooth
+// falloff, fainter the more of the 8-bit steps the light spans: a ramp rounded the same way every frame is stairs in
+// one place; dithered, the stairs become fine noise about the true value, which the history's blend and the network
+// average away. A value on a step exactly (0, a flag's 1) stays there. Dither before rounding: Roberts, "Picture
+// coding using pseudo-random noise", 1962.
+uint InputDither() { return (g_Frame.MemoryStride >> 24) & 3u; }
+uint DitherHash(uint v)   // (PCG's output step: Jarzynski and Olano, "Hash Functions for GPU Rendering", JCGT 2020)
+{
+    v = v * 747796405u + 2891336453u;
+    const uint word = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (word >> 22u) ^ word;
+}
 uint PixelOf(uint2 p) { return min(p.y, g_Frame.Height - 1) * g_Frame.Width + min(p.x, g_Frame.Width - 1); }
 #ifdef FUSED
 // As Renderer.hlsl's OutputPixelOf: an output pixel that shows a rendered pixel.
@@ -352,7 +393,8 @@ void Exposure_main(uint thread : SV_GroupIndex)
     for (uint t = 0; t < 1024; ++t)
         total += gs_Sums[t];
     const float median = asfloat(gs_Prefix);
-    const float now = median > 0.0 ? median : total / float(count);
+    const float mean = total / float(count);
+    const float now = max(median > 0.0 ? median : mean, ExposureFloor() * mean);
     const float lastLevel = asfloat(Exposure.Load(0));
     const float lastScale = asfloat(Exposure.Load(4));
     float level = g_Frame.Starting != 0 ? now : 0.7 * lastLevel + 0.3 * now;
@@ -363,6 +405,8 @@ void Exposure_main(uint thread : SV_GroupIndex)
         scale = lastScale;
     }
     Exposure.Store3(0, asuint(float3(level, scale, g_Frame.Starting != 0 ? scale : lastScale)));
+    Exposure.Store2(12, asuint(float2(median, mean)));   // (for --raydenoiser-watch's line)
+    Exposure.Store(20, Exposure.Load(20) + 1);           // (the frames, counted: the input's dither's seed)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -497,6 +541,155 @@ static const float kInPlaceStill = 0.05;   // rendered pixels a frame under whic
 // still, so a pixel beside something moving keeps today's tests (0.1.2's trail fix). Rejecting history by what moved
 // rather than by depth is an old idea in temporal anti-aliasing; this arrangement of it is ours. What it gives up:
 // something that appears or goes without moving (spawned, removed) is left to the short average to catch.
+// Where something was last frame that has moved since (2026-12-20). StillBefore's record is a frame old: it says what
+// was moving last frame, so on the first frame an object moves (it starts, or it moves in jumps: dragged by the mouse,
+// which reports less often than frames are drawn, or after a long frame) the ground it uncovers found nothing had been
+// moving there and kept its history, the object's own picture with a long count behind it: a patch in the object's
+// shape left where it stood, and a line for every jump (2026-12-20: "weird ghosting of its edges", "especially
+// bad when I click and drag a cube"; with the depth tests back, "way better"). So Pack stamps, for every pixel that
+// moved this frame, the pixels it was at last frame (its own place plus its motion, the four round that) with this
+// frame's number, and a still pixel with a stamp on it or beside it isn't waived. In Held's first word, which nothing
+// else uses when Finish moves the history (HistoryInFinish); otherwise the rule is as before. Several pixels may stamp
+// one word in the same frame: they write the same number (the top bit apart, below), so the order doesn't matter.
+// What it misses: something that moved and can no longer be seen (gone behind something, or off the screen); last
+// frame's record still covers it where it was already moving. Rejecting history by what moved is an old idea in
+// temporal anti-aliasing; no published source is known for this arrangement. Check 4194304 turns it off.
+// The top bit: it moved kUncoverSpeed rendered pixels or more (the uncovered rule's, MoveHistory).
+static const float kUncoverSpeed = 1.0;
+uint VacatedStamp() { return (Exposure.Load(20) & 0x00FFFFFFu) | 0x01000000u; }
+bool Vacated(uint2 p, bool fastOnly)
+{
+    const uint word = Held.Load((p.y * g_Frame.PaddedWidth + p.x) * 32);
+    return (word & 0x01FFFFFFu) == VacatedStamp() && (!fastOnly || (word & 0x80000000u) != 0u);
+}
+// (With the stamp, the depth the thing was at there last frame: VacatedHere's.)
+void StampVacated(uint2 pixel, float2 motion, float depthWas)
+{
+    const int2 base = int2(floor(float2(pixel) + motion));
+    const uint stamp = VacatedStamp() | (dot(motion, motion) >= kUncoverSpeed * kUncoverSpeed ? 0x80000000u : 0u);
+    [unroll] for (int j = 0; j < 2; ++j)
+        [unroll] for (int i = 0; i < 2; ++i)
+        {
+            const int2 q = base + int2(i, j);
+            if (q.x >= 0 && q.y >= 0 && q.x < int(g_Frame.Width) && q.y < int(g_Frame.Height))
+                Held.Store2((uint(q.y) * g_Frame.PaddedWidth + uint(q.x)) * 32, uint2(stamp, asuint(depthWas)));
+        }
+}
+
+// What this pixel showed last frame has moved away (2026-12-20): a stamp from something that moved kUncoverSpeed pixels
+// or more, left at the depth this pixel showed last frame. The depth test can't tell an object from the ground where
+// they touch: along the line a cube sits on the paving the two are at one depth, so when the cube was dragged away
+// the strip at its foot passed the test and kept the cube's picture, on some pixels and not their neighbours: stripes
+// of speckle along its bottom edge, one for each jump (2026-12-20, Bistro; lifted off the ground, "they
+// disappear"). The depth is asked to match so that something still with a thing moving behind it (a railing, someone
+// walking past) isn't taken for the mover: the stamp there is at the mover's depth, the pixel showed the railing's.
+// Within kContactBand, tight: a still thing and a mover within that of each other at a pixel are still mixed up, and
+// the still one loses a few frames of history there. An object's number a pixel would be exact (what temporal
+// anti-aliasing commonly uses; 2026-12-20: "I think objectid is a good idea"): the renderer keeps none yet,
+// and with one this compares numbers in place of depths. No published source is known for the depth in its place.
+static const float kContactBand = 0.02;
+bool VacatedHere(uint2 pixel)
+{
+#ifdef FUSED
+    if (!Vacated(pixel, true))
+        return false;
+    const float was = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 4));
+    const float shown = PreviousDepth(pixel);
+    return isfinite(was) && abs(was - shown) <= kContactBand * max(shown, 1e-3);
+#else
+    return false;
+#endif
+}
+
+// The same-ray test (2026-12-20). StillBefore's waiver stood on "nothing was moving here", which is not "nothing
+// changed here": an object switched on hasn't moved, so its pixels kept the background's picture and it showed
+// through for two or three seconds, until the short average caught it (2026-12-20: "when I enable the object
+// set active, it takes 2-3 sec to have the background ghost fade"); one switched off, the same the other way; one that
+// starts to move, the stamps' case above. What the waiver is for is foliage smaller than a pixel, where the jitter
+// lands on one leaf and then another with nothing changing. That can be asked directly: the camera's jitter repeats
+// (JitterPhases points: 16 at Native, more below it), so with the camera and the pixel still, the ray cast this frame
+// is the ray cast one round ago, and nothing along it has changed only if it finds the same depth. Each pixel keeps its
+// depth at every point of the jitter (RayDepths, a half each), and counts the frames in a row its ray agreed with
+// itself a round before (in Held's third word). The waiver asks for kSameRayFrames of them: on the frame something
+// appears, goes or moves off, the ray disagrees and the count is 0. (A round's worth isn't needed: after a change the
+// depth test starts the history afresh, and from then the count only has to cover frames the test would fail on by
+// the jitter alone. One frame is too few: where an object stood for less than a round, the ray after it leaves can
+// agree with one from before it came.) After the camera stops, a pixel's depths are another view's until a round has
+// gone by: the waiver comes back a round and kSameRayFrames frames later (20 frames at Native), where the old one
+// took one. An object's number a pixel couldn't do this: under a leaf-sized jitter the
+// object changes every frame with nothing happening. No published source is known for it. Check 4194304: the waiver
+// by what was moving last frame alone, as 2026-12-18's.
+static const float kSameRayFrames = 4.0;
+static const float kSameRayBand = 0.002;   // (a depth and itself kept as a half are half a step apart at most, a two-thousandth)
+static uint s_SameRay = 0;                 // (this pixel's count, set by SameRayBefore before MoveHistory)
+static uint s_SameRayWord = 0;             // (its word in Held as read, and whether it is watched: SameRayAfter's)
+static bool s_SameRayWatched = false;
+uint JitterPhases() { return (g_Frame.View >> 8) & 255u; }
+// Only the pixels that need it are watched (2026-12-20). Done for every pixel, the test cost RayDenoiser's row 0.28 ms
+// at 1080p (7.05 against 6.77 with its check on, "very expensive"; the depths laid out a layer a point in place
+// of side by side changed nothing, so it wasn't the memory moved). The waiver is only ever asked for by a still pixel
+// that failed its depth test: foliage smaller than a pixel, and edges, where the jitter lands on one thing and then
+// another. So a pixel is watched for kSameRayWatch frames from the last time it failed while still, and only a watched
+// pixel reads and writes its depth; a wall or a floor reads one word of Held, which Finish has open anyway, and stops.
+// A pixel that starts being watched finds whatever its layer last held: nothing, or its depths from an earlier watch,
+// which agree at once if nothing has changed since and disagree if something has (the failure that started the watch
+// was then the change itself, and the depth test, not the waiver, is what is wanted). kSameRayWatch is longer than
+// two rounds of the jitter for any the View word can carry up to 123 points, so a watch that ends has rewritten every
+// point since the change that began it. A pixel that fails less often than once in kSameRayWatch frames isn't waived
+// when it does, and starts afresh that once. In the word: a mark, the frames left to watch, the count.
+static const uint kSameRayWatch = 255u;
+static const uint kSameRayMark = 0x52610000u;
+bool SameRayOn(uint2 pixel)
+{
+#ifdef FUSED
+    // (Not with its check on: nothing read or stored, so ticking it shows what the test costs.)
+    return JitterPhases() != 0u && (g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 4194304u) == 0 && pixel.x < g_Frame.Width &&
+           pixel.y < g_Frame.Height;
+#else
+    return false;
+#endif
+}
+// Before MoveHistory: this pixel's count, from its ray this frame against the same ray a round ago, if it is watched.
+void SameRayBefore(uint2 pixel, float depth, float3 motion)
+{
+    s_SameRay = 0;
+    s_SameRayWord = 0;
+    s_SameRayWatched = false;
+#ifdef FUSED
+    if (!SameRayOn(pixel))
+        return;
+    const uint kept = Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 8);
+    s_SameRayWord = kept;
+    if ((kept & 0xFFFF0000u) != kSameRayMark || ((kept >> 8) & 255u) == 0u)
+        return;
+    s_SameRayWatched = true;
+    const uint3 at = uint3(pixel, Exposure.Load(20) % JitterPhases());   // (the frames counted, as the jitter counts them)
+    const float was = RayDepths[at];
+    const float now = clamp(depth, 0.0, 60000.0);   // (the sky's depth is beyond a half's reach)
+    RayDepths[at] = now;
+    const bool still = all(isfinite(motion.xy)) && dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill;
+    s_SameRay = still && abs(was - now) <= kSameRayBand * max(now, 1e-3) ? min((kept & 255u) + 1u, 255u) : 0u;
+#endif
+}
+// After MoveHistory: the watch started again where the pixel failed its depth test while still, a frame shorter
+// where it didn't; the word stored only where it changed (a wall's never does).
+void SameRayAfter(uint2 pixel, float depth, float3 motion, bool depthFailed)
+{
+#ifdef FUSED
+    if (!SameRayOn(pixel))
+        return;
+    const bool still = all(isfinite(motion.xy)) && dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill;
+    const uint left = s_SameRayWatched ? (s_SameRayWord >> 8) & 255u : 0u;
+    const uint watch = depthFailed && still ? kSameRayWatch : (left > 0u ? left - 1u : 0u);
+    // (A watch that starts this frame keeps this frame's depth: the next round has it to agree with.)
+    if (!s_SameRayWatched && watch > 0u)
+        RayDepths[uint3(pixel, Exposure.Load(20) % JitterPhases())] = clamp(depth, 0.0, 60000.0);
+    const uint word = watch > 0u ? kSameRayMark | (watch << 8) | s_SameRay : 0u;
+    if (word != s_SameRayWord)
+        Held.Store((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 8, word);
+#endif
+}
+
 bool StillBefore(uint2 pixel, float3 motion)
 {
 #ifdef FUSED
@@ -510,7 +703,13 @@ bool StillBefore(uint2 pixel, float3 motion)
         {
             const int2 p = clamp(int2(pixel) + int2(dx, dy), int2(0, 0), int2(g_Frame.Width - 1, g_Frame.Height - 1));
             moved |= PreviousDepths.Load(PixelOf(uint2(p)) * 8);
+            // (And nothing that was here or beside it has moved since: the stamps, where Finish moves the history.)
+            if ((g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 4194304u) == 0 && Vacated(uint2(p), false))
+                moved |= 0x80000000u;
         }
+    // (And its own ray has agreed with itself, a round of the jitter apart, some frames running: the same-ray test.)
+    if ((g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 4194304u) == 0 && JitterPhases() != 0u && float(s_SameRay) < kSameRayFrames)
+        return false;
     return (moved & 0x80000000u) == 0;
 #else
     return false;
@@ -547,6 +746,7 @@ struct MovedHistory
     float2 ageMotion;     // option history_length: the age (where trusted, capped) and the motion's length over 4
     float stillFrames;
     float casterMark;
+    bool depthFailed;     // a depth test failed here, before any waiver
     float4 fastMoved;
 };
 
@@ -587,6 +787,7 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
         agrees = abs(wasDepth - expected) <= 0.05 * max(expected, 1e-3);
     }
     // (A still pixel where nothing was moving last frame keeps its history whatever the depths say: StillBefore.)
+    bool depthFailed = inside && !agrees;   // (the same-ray test watches the pixels this is true of: SameRayAfter)
     bool waived = false;
     if (inside && !agrees && StillBefore(pixel, motion))
     {
@@ -595,6 +796,16 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
         waived = true;
     }
     float trust = inside && agrees ? share : 0.0;
+#ifdef FUSED
+    // (What it showed last frame has moved away, though the depths agree: an object's foot on the ground. VacatedHere.)
+    if (trust > 0.0 && (g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 8388608u) == 0 && all(isfinite(motion.xy)) &&
+        dot(motion.xy, motion.xy) < kInPlaceStill * kInPlaceStill && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height &&
+        VacatedHere(pixel))
+    {
+        agrees = false;
+        trust = 0.0;
+    }
+#endif
 
     // (The history fetched with the plain motion, in place, for every network (2026-12-13: "history fetched in
     // place did it"). A network trained on the jittered samples used to fetch it at the jitter's shift (`tested`),
@@ -621,8 +832,12 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
         allAgree = abs(sum - 1.0) < 1e-4;
         if (sum > 1e-4)
             tap = w / max(sum, 1e-4);
-        else if (inPlace && (g_Frame.Tests & 262144u) == 0 && !waived && !StillBefore(pixel, motion))
-            trust = 0.0;
+        else if (inPlace && (g_Frame.Tests & 262144u) == 0 && !waived)
+        {
+            depthFailed = true;
+            if (!StillBefore(pixel, motion))
+                trust = 0.0;
+        }
         // (Fetched in place, the trust is still tested at `tested`, up to a pixel away (the jitter's shift). Where
         // none of the in-place taps agrees, a pixel just uncovered by something that moved, plain bilinear took
         // the occluder's history (and its age, so a keep near 0.97 at once) while the test, a pixel off, found
@@ -642,6 +857,24 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
         // is still; this frame's ray sets it again below.)
         const float marked = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 28));
         casterMark = stillFrames > 0.0 && isfinite(marked) ? saturate(marked - 1.0 / CasterFrames()) : 0.0;
+        // (The uncovered rule, 2026-12-20: a still pixel a moving object has just uncovered is marked as the
+        // moving-caster rule marks one, so for the frames the mark lasts it keeps next to nothing and its long average
+        // starts once the object is clear. A wall is brighter right beside an object standing close in front of it
+        // (measured on the author's lamp-lit cube: by a fifth in the last two or three pixels, by a tenth and less from
+        // five out, the cube still or moving, in the renderer's own input), and the strip an object uncovers each
+        // frame is that strip. Starting afresh there, the pixel's first sample is the bright one, right for that
+        // frame and wrong a frame later, and a running mean gives it a half, a third, a quarter: a bright line where
+        // the object's edge was, each frame, fading over 10 to 15 frames (15 % off after 3, 5 % after 6 to 9). The
+        // network's estimate was within a few per cent of the input up to the edge: not its doing. Only behind
+        // something that moved kUncoverSpeed pixels or more (the stamp's top bit): a blade of grass swaying less than
+        // that uncovers what it will cover again. Marked this frame, it lasts as the caster's does (CasterFrames),
+        // through Finish's own lines. No published source is known; SVGF (Schied et al. 2017) blurs newly uncovered
+        // pixels more, by their history's length, where this forgets their first frames. Check 8388608 turns it off.)
+#ifdef FUSED
+        if ((g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 8388608u) == 0 && inside && trust <= 0.0 && isfinite(moving) &&
+            moving < 0.1 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && Vacated(pixel, true))
+            casterMark = 1.0;
+#endif
     }
     if (fastHistory && trust > 0.0)
     {
@@ -710,6 +943,7 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
     }
     r.stillFrames = stillFrames;
     r.casterMark = casterMark;
+    r.depthFailed = depthFailed;
     r.fastMoved = fastMoved;
     return r;
 }
@@ -748,6 +982,9 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             const bool movedNow = !all(isfinite(current[3].xy)) || dot(current[3].xy, current[3].xy) >= kInPlaceStill * kInPlaceStill;
             NewDepths.Store2(PixelOf(pixel) * 8, uint2((asuint(current[0].a) & 0x7FFFFFFFu) | (movedNow ? 0x80000000u : 0u),
                                                        asuint(max(t_Motion[inside].w, 0.0))));
+            // (Where it was last frame, stamped: Vacated, for Finish's StillBefore and the uncovered rule.)
+            if (movedNow && HistoryInFinish() && all(isfinite(current[3].xy)) && (g_Frame.Tests & 12582912u) != 12582912u)
+                StampVacated(pixel, current[3].xy, current[0].a + current[3].z);
         }
     }
 #else
@@ -972,13 +1209,22 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         // As signed bytes: each channel rounded to half precision, then to the first layer's step, exactly as its
         // Quantize8 (Conv3x3_8.hlsl) would on loading the halves; laid out as Read8Bytes reads (a byte a channel).
         const uint at = (pixel.y * g_Frame.PaddedWidth + pixel.x) * g_Frame.InChannels;
+        const uint dither = InputDither();
+        // (The frame's count, kept by Exposure_main beside its numbers.)
+        uint seed = dither != 0 ? DitherHash(pixel.x + DitherHash(pixel.y + DitherHash(Exposure.Load(20)))) : 0;
         [unroll] for (uint q = 0; q < 12; ++q)
             if (q * 4 < g_Frame.InChannels)
             {
                 uint packed = 0;
                 [unroll] for (uint j = 0; j < 4; ++j)
                 {
-                    const int v = int(clamp(round(f16tof32(f32tof16(channels[q * 4 + j])) * g_Frame.InputStepInv), -127.0, 127.0));
+                    float offset = 0.0;
+                    if (dither == 2 || (dither == 1 && q * 4 + j < 3))
+                    {
+                        seed = DitherHash(seed);
+                        offset = (float(seed >> 8) + 0.5) / 16777216.0 * 0.998 - 0.499;   // (within half a step, never at it)
+                    }
+                    const int v = int(clamp(round(f16tof32(f32tof16(channels[q * 4 + j])) * g_Frame.InputStepInv + offset), -127.0, 127.0));
                     packed |= (uint(v) & 0xffu) << (8 * j);
                 }
                 NetworkInput.Store(at + q * 4, packed);
@@ -1043,7 +1289,9 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
 #endif
         if (g_Frame.Starting == 0 && (g_Frame.Tests & 1u) == 0)
         {
+            SameRayBefore(pixel, noisyDepth.a, motion);   // (before MoveHistory: StillBefore reads its count)
             const MovedHistory mh = MoveHistory(pixel, noisyDepth, motion, scaleNow, scaleBefore, fastHistory);
+            SameRayAfter(pixel, noisyDepth.a, motion, mh.depthFailed);
             held = float4(mh.past, mh.trust);
             ageMotion = mh.ageMotion;
             stillFrames = mh.stillFrames;
@@ -1265,7 +1513,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             const float3 rest = max(Sanitised(ThisFrameInput(pixel, 7).rgb), 0.0);
             light = light * reflect + rest;
         }
-        if (g_Frame.View == 2)
+        if ((g_Frame.View & 255u) == 2)
         {
             // (A network trained on the jittered samples (option nearest_target), below Native: its estimate before the
             // blend, which sits at this frame's samples; the blend's history would average the jitter back toward the
@@ -1275,7 +1523,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             if (g_Frame.LightBlend != 0)
                 light = light * max(ThisFrameInput(pixel, 6).rgb, 0.0) + max(Sanitised(ThisFrameInput(pixel, 7).rgb), 0.0);
         }
-        if (g_Frame.View == 1)
+        if ((g_Frame.View & 255u) == 1)
         {
             // (A network that blends (option blend, or the Hold check): the share of last frame's picture the blend kept. Else
             // the trust it was given, as packed for it: channel 15 of its input, half precision. Not the packed trust for a

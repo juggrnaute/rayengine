@@ -6,6 +6,7 @@
 #include "project/AssetMeta.h"
 #include "project/FileWatcher.h"
 #include "project/Guid.h"
+#include "project/Trash.h"
 
 #include <algorithm>
 #include <cctype>
@@ -80,16 +81,7 @@ namespace ray
         }
         return true;
 #else
-        for (const fs::path& victim : victims)
-        {
-            fs::remove_all(victim, ec);
-            if (ec)
-            {
-                error = "couldn't delete " + ToUtf8(victim) + ": " + ec.message();
-                return false;
-            }
-        }
-        return true;
+        return MoveToTrash(victims, error);
 #endif
     }
 
@@ -124,16 +116,7 @@ namespace ray
             error = "Windows couldn't move some files to the Recycle Bin (is one open in another program?)";
         return ok;
 #else
-        for (const fs::path& victim : victims)
-        {
-            fs::remove_all(victim, ec);
-            if (ec)
-            {
-                error = "couldn't delete " + ToUtf8(victim) + ": " + ec.message();
-                return false;
-            }
-        }
-        return true;
+        return MoveToTrash(victims, error);
 #endif
     }
 

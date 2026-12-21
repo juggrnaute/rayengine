@@ -24,8 +24,19 @@
 // Fixed: tiles of 16 x 16 x 16 at wave 32 (RayDenoiserSupport checks the driver lists them). WAVES (1, 2 or 4 output
 // tiles a group) is a permutation.
 
-#include <dx/linalg.h>
-using namespace dx::linalg;
+// (On both graphics APIs through Platform.hlsli: DirectX 12's matrix operations, Vulkan's cooperative matrices.)
+#define RAY_TILE_A float16_t
+#define RAY_TILE_B float16_t
+#define RAY_TILE_SUM float
+#define RAY_TILE_A_DX ComponentType::F16
+#define RAY_TILE_B_DX ComponentType::F16
+#define RAY_TILE_SUM_DX ComponentType::F32
+#define RAY_TILE_M 16
+#define RAY_TILE_N 16
+#define RAY_TILE_K 16
+#define RAY_TILE_GS_PER_ELEMENT 1   // (the patch: one half an element)
+#define RAY_TILE_OPERANDS 0
+#include "Platform.hlsli"
 
 #define TILE 16
 #define WAVE 32
@@ -58,17 +69,13 @@ struct LayerConstants
     float InScaleInv;    // 1 / InScale and 1 / OutStep: the rounding multiplies (a division a value cost time)
     float OutStepInv;
 };
-ConstantBuffer<LayerConstants> g_Layer : register(b0);
+RAY_PUSH_CONSTANT ConstantBuffer<LayerConstants> g_Layer : register(b0);
 
 ByteAddressBuffer Source0 : register(t0);
 ByteAddressBuffer Source1 : register(t1);
-ByteAddressBuffer Weights : register(t2);
+TILE_WEIGHTS Weights : register(t2);
 ByteAddressBuffer Biases : register(t3);
 RWByteAddressBuffer Output : register(u0);
-
-typedef Matrix<ComponentType::F16, TILE, TILE, MatrixUse::A, MatrixScope::Wave> TileA;
-typedef Matrix<ComponentType::F16, TILE, TILE, MatrixUse::B, MatrixScope::Wave> TileB;
-typedef Matrix<ComponentType::F32, TILE, TILE, MatrixUse::Accumulator, MatrixScope::Wave> TileSum;
 
 groupshared float16_t Patch[PATCH_H * PATCH_W * TILE];   // pixels (row by row) x 16 channels
 groupshared float Spill[WAVES * TILE * TILE];            // a wave's finished tile, on its way out
@@ -126,24 +133,23 @@ void Finish(TileSum sum, uint wave, uint lane, uint x, uint y, uint firstOut)
 
 #define FOR_TILES(X) X(0, 0) X(0, 1) X(0, 2) X(0, 3) X(1, 0) X(1, 1) X(1, 2) X(1, 3)
 #define DECLARE(r, t) TileSum sum##r##t = TileSum::Splat(0);
-#define MULTIPLY(r, t) sum##r##t.MultiplyAccumulate(TileA::Load(Patch, ((r + dy) * PATCH_W + t * TILE + dx) * TILE, \
-                                                                TILE, MatrixLayout::RowMajor), weights);
+#define MULTIPLY(r, t) TILE_ADD(sum##r##t, TILE_LOAD_A(Patch, ((r + dy) * PATCH_W + t * TILE + dx) * TILE, TILE), weights);
 // (The barriers outside the tests, so every wave of the group reaches them.)
 #define FINISH(r, t)                                                                                               \
     GroupMemoryBarrierWithGroupSync();                                                                             \
     if (active)                                                                                                    \
-        sum##r##t.Store(Spill, wave * TILE * TILE, TILE, MatrixLayout::RowMajor);                                 \
+        TILE_STORE(sum##r##t, Spill, wave * TILE * TILE, TILE);                                                    \
     GroupMemoryBarrierWithGroupSync();                                                                             \
     if (active && y0 + r < g_Layer.Height && x0 + t * TILE < g_Layer.Width)                                       \
-        Finish(sum##r##t, wave, thread % WAVE, x0 + t * TILE, y0 + r, firstOut);
+        Finish(sum##r##t, wave, RAY_WAVE_LANE(thread, WAVE), x0 + t * TILE, y0 + r, firstOut);
 
-[WaveSize(WAVE)]
+RAY_WAVE_SIZE(WAVE)
 [numthreads(WAVE * WAVES, 1, 1)]
 void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
 {
     const uint x0 = group.x * STRIP;
     const uint y0 = group.y * ROWS;
-    const uint wave = thread / WAVE;
+    const uint wave = RAY_WAVE_INDEX(thread, WAVE);
     const uint firstOut = (group.z * WAVES + wave) * TILE;
     const bool active = firstOut < g_Layer.OutChannels;   // (the same for a whole wave)
     const uint channels1 = g_Layer.InChannels - g_Layer.InChannels0;
@@ -181,9 +187,9 @@ void main(uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
             [unroll] for (uint tap = 0; tap < 9; ++tap)
             {
                 const uint dy = tap / 3, dx = tap % 3;   // (in the patch, whose border is the -1)
-                const TileB weights = TileB::Load(Weights,
+                const TileB weights = TILE_LOAD_B(Weights,
                     ((tap * g_Layer.InChannels + channel) * g_Layer.OutChannels + firstOut) * 2,
-                    g_Layer.OutChannels * 2, MatrixLayout::RowMajor);
+                    g_Layer.OutChannels * 2);
                 FOR_TILES(MULTIPLY)
             }
         }

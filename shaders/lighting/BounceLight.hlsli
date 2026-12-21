@@ -195,8 +195,12 @@ void BounceLightPlain(uint2 pixel)
     bool found = false;
     for (uint i = 0; i < paths; ++i)
     {
-        OwnPathContext ctx = OwnPathStart(surface, g_Const.own.pathMaxDepth);
+        // (The primary surface is read from the G-buffer again after the path, not kept: held across every trace it
+        // was about 33 of the pass's 125 live registers, which kept the GPU's occupancy near a quarter (Nsight, Bistro
+        // at Native, 2026-12-18). A second read of a few textures is cheaper than the threads it cost.)
+        OwnPathContext ctx = OwnPathStart(PathGetGBufferSurface(pixel, false), g_Const.own.pathMaxDepth);
         PathTraceBounce<OwnPathContext, PathRandomContext, PathBounce>(ctx, rand, ud);
+        const PathSurface primary = PathGetGBufferSurface(pixel, false);
         const float3 reflected = SanitizeRadiance(ctx.light);
         if (all(reflected <= 0))
             continue;
@@ -206,7 +210,7 @@ void BounceLightPlain(uint2 pixel)
             // (What the first bounce's ray met itself is the sky's share of a sharp reflection:
             // specular light, as PTShade.hlsl treats a path that ends there.)
             const float3 firstHit = SanitizeRadiance(ctx.firstHitLight);
-            SplitReflectedLight(surface, ctx.firstDirection, max(reflected - firstHit, 0.0), d, s);
+            SplitReflectedLight(primary, ctx.firstDirection, max(reflected - firstHit, 0.0), d, s);
             s += firstHit;
         }
         diffuse += d;
@@ -217,7 +221,7 @@ void BounceLightPlain(uint2 pixel)
     }
     if (!found)
         return;
-    AddBounceLight(pixel, surface, diffuse / float(paths), specular / float(paths), hitDistance);
+    AddBounceLight(pixel, PathGetGBufferSurface(pixel, false), diffuse / float(paths), specular / float(paths), hitDistance);
 }
 
 #endif // RAY_LIGHTING_BOUNCE_LIGHT_HLSLI

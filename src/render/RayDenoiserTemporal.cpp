@@ -4,6 +4,8 @@
 #include "render/RayDenoiserTemporal.h"
 
 #include "render/RayDenoiserNetwork.h"
+#include "render/DlssMath.h"
+#include "render/RayDenoiserFile.h"
 
 #include <donut/engine/ShaderFactory.h>
 #include <nvrhi/utils.h>
@@ -51,6 +53,7 @@ namespace ray
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(i));
             for (uint32_t i = 0; i < 9; ++i)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
+            fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_UAV(9));   // (the same-ray test's depths)
             for (uint32_t i = 5; i < 17; ++i)   // (t16: each pixel's chosen light, for the moving-caster rule's mark)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_SRV(i));
             m_fusedLayout = device->createBindingLayout(fused);
@@ -112,6 +115,8 @@ namespace ray
         m_keepAge[1] = network.File().keepAge[1];
         m_current = 0;
         m_fusedSets[0] = m_fusedSets[1] = nullptr;   // (their buffers are made again below)
+        m_rayDepths = nullptr;
+        m_jitterPhases = 0;
         m_fusedImages = {};
         m_fused = false;
         m_networkInput = network.Input();
@@ -140,7 +145,7 @@ namespace ray
         m_rawMeans[0] = makeBuffer(padded * 16, "RayDenoiser raw mean or short average A");
         m_rawMeans[1] = makeBuffer(padded * 16, "RayDenoiser raw mean or short average B");
         m_blockMeans = makeBuffer(uint64_t((width + 15) / 16) * ((height + 15) / 16) * 4, "RayDenoiser blocks");
-        m_exposure = makeBuffer(16, "RayDenoiser exposure");
+        m_exposure = makeBuffer(32, "RayDenoiser exposure");   // (3 floats; the median and the mean for the watch)
         m_picture = makeBuffer(pixels * 8, "RayDenoiser picture");   // (4 halves a pixel: Frame.hlsl's Finish)
         m_held = makeBuffer(padded * 32, "RayDenoiser held history");   // (the history through the curve and its trust; the age and the motion's length)
 
@@ -176,6 +181,28 @@ namespace ray
         if (!f.noisy || !f.gbufferDiffuse || !f.gbufferNormal || !f.viewZ || !f.motion || !f.gbufferSpecular ||
             !f.diffuseLighting || !f.specularLighting || !f.diffuseFactor || !f.specularFactor)
             return false;
+        // (The same-ray test's depths: a half a pixel for each point of the camera's jitter, which the output's size
+        // sets: 16 at Native, more below it, the same bytes either way. About 32 bytes an output pixel: 66 MB at 1080p.
+        // An image with a layer a point: a frame touches one layer.)
+        const uint32_t phases = DlssJitterPhases(m_width, outputWidth);
+        if (!m_rayDepths || phases != m_jitterPhases)
+        {
+            nvrhi::TextureDesc desc;
+            desc.width = std::max(m_width, 1u);
+            desc.height = std::max(m_height, 1u);
+            desc.arraySize = RayDenoiserRayLayers(phases);
+            desc.dimension = nvrhi::TextureDimension::Texture2DArray;
+            desc.format = nvrhi::Format::R16_FLOAT;
+            desc.isUAV = true;
+            desc.debugName = "RayDenoiser ray depths";
+            desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
+            desc.keepInitialState = true;
+            m_rayDepths = m_device->createTexture(desc);
+            m_jitterPhases = phases;
+            m_fusedSets[0] = m_fusedSets[1] = nullptr;
+        }
+        if (!m_rayDepths)
+            return false;
         if (!m_fusedSets[0] || !(m_fusedImages == f))
         {
             for (uint32_t i = 0; i < 2; ++i)
@@ -197,6 +224,7 @@ namespace ray
                     nvrhi::BindingSetItem::RawBuffer_UAV(6, m_rawMeans[i]),
                     nvrhi::BindingSetItem::RawBuffer_UAV(7, m_inputs[i]),
                     nvrhi::BindingSetItem::RawBuffer_UAV(8, m_depths[i]),
+                    nvrhi::BindingSetItem::Texture_UAV(9, m_rayDepths),
                     nvrhi::BindingSetItem::Texture_SRV(5, f.noisy),
                     nvrhi::BindingSetItem::Texture_SRV(6, f.gbufferDiffuse),
                     nvrhi::BindingSetItem::Texture_SRV(7, f.gbufferNormal),
@@ -255,18 +283,19 @@ namespace ray
         c.paddedHeight = m_paddedHeight;
         c.inChannels = m_inChannels;
         c.outChannels = m_outChannels;
-        c.memoryStride = m_memory | (m_historyStride << 8);
+        c.memoryStride = m_memory | (m_historyStride << 8) | (m_exposureFloor << 16) | (m_inputDither << 24) |
+                         RayDenoiserCasterBits(m_tests);   // (Frame.hlsl's ExposureFloor, InputDither, CasterFrames)
         // (The network's input as signed bytes where every layer reading it runs in 8 bits; check 67108864: halves.)
         c.inputStepInv = (m_tests & 67108864u) != 0 ? 0.f : m_inputStepInv;
         c.starting = starting ? 1 : 0;
         c.jitterShiftX = starting ? 0.f : jitterShiftX;
         c.jitterShiftY = starting ? 0.f : jitterShiftY;
         const uint32_t blocksX = (m_width + 15) / 16, blocksY = (m_height + 15) / 16;   // (as Frame.hlsl's BlocksX, BlocksY)
-        c.view = m_view;
+        c.view = RayDenoiserViewWord(m_view, m_fused ? m_jitterPhases : 0u);   // (Frame.hlsl's JitterPhases)
         // (The keep follows the file: a network trained with the count rule (option count_keep, net9rq) blends by the
         // hand-built keep, any other by its own, learned keep (net8rq, the bundled one from 2026-12-14: the author, moving
         // shadows "a much better job"). Check 32768 swaps them, to compare.)
-        c.tests = (m_tests ^ m_ownKeep) | m_trustShare | m_blind;
+        c.tests = (RayDenoiserTestsWord(m_tests) ^ m_ownKeep) | m_trustShare | m_blind;
         // (One pass moves the history and blends it (2026-12-17): Finish reprojects for itself, so Pack hands it nothing
         // through Held and the short means (about 48 bytes a pixel written and read back, less). Where Finish can: the
         // fused passes, a blind network with the short history, no crossover (it reads its neighbours' Held), raw mean or

@@ -413,7 +413,17 @@ leaves, shinier, whatever its shader said (decision 0015). A shader can't see or
   "Frosted glass" line shows it. The sun behind frosted glass isn't blurred with the rest: it's
   drawn as the round glow the glass spreads it into (a Gaussian as wide as the glass's spread, all
   of its light kept) and added after the blur, since blurred it showed the blur's square reach.
-  Other very bright things behind it (a lamp's sphere, an emissive cube) are blurred as before. Past six glass surfaces, glass turns into a surface light glows through.
+  Other very bright things behind it (a lamp's sphere, an emissive cube) are blurred as before. The blur reads
+  the glass's pixels by how far inside the glass they are: one touching the glass's edge counts a thousandth of one
+  five rendered pixels or more from it. A pixel near the edge also holds a little of whatever stands beside or in
+  front of the glass there, and a bright lamp in front of a frosted window otherwise spreads into the glass round and
+  below it as speckle. The edge's own pixels are still blurred, mostly from those further in.
+  What frosted glass reflects directly (a lamp, the sky) is blurred on its own and added after: as wide as the glass
+  spreads a reflection (four times what one surface spreads what's seen through it) of something that far from it,
+  whatever stands behind the pane. (Each pixel blurs at its own width, so where the things mirrored change distance
+  the softness changes with them. With DLSS Ray Reconstruction, fog in front of the glass doesn't dim that
+  reflection. The light on what the glass mirrors, as against lamps and sky seen in it, is still blurred with what's
+  seen through.) It is a second blur: the "Frosted glass" line shows both. Past six glass surfaces, glass turns into a surface light glows through.
 - *(later, with characters)* Cloth, Hair, Eye and Subsurface (skin, wax, marble).
 
 **Features, not shaders** (2026-10-14; spec 03): Emission (every model; every library
@@ -1681,6 +1691,9 @@ Built-in shaders in `shaders/library/`, read-only: the Explorer lists them under
   Glass is this shader as it comes (2026-10-14: the library names a shader after its
   model where one shader covers the model, as Translucent; glass, water and gems are materials).
   **Emission** (a colour times a strength times a map) makes it glow: neon, a bulb.
+  Its Height Map and Normal Map shape what the camera sees; light passing through it or bouncing off it
+  (`input.cameraRay` false) takes its smooth surface, as Water's does, since the detail barely changes how
+  much light gets through and every ray of bounce light crossing a window works it out.
 - **Translucent** (shading model Translucent, `cutout`): thin things light shines through:
   leaves, grass, paper, cloth, curtains, lampshades, sails. Base colour from a colour times a map
   (its alpha cuts the shape with Surface: Cutout); **Transmission Color** times **Translucency**

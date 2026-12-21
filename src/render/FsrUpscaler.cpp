@@ -5,16 +5,23 @@
 
 #include <donut/core/log.h>
 
-#if defined(_WIN32) && defined(RAYENGINE_WITH_FSR)
+#if defined(RAYENGINE_WITH_FSR)
 #define RAY_FSR 1
+#if DONUT_WITH_VULKAN
+#include "render/FsrUpscalerVulkan.h"
+#endif
+#include <ffx_api/ffx_api.h>
+#include <ffx_api/ffx_upscale.h>
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <ffx_api/ffx_api.h>
 #include <ffx_api/ffx_api_loader.h>
-#include <ffx_api/ffx_upscale.h>
 #include <ffx_api/dx12/ffx_api_dx12.h>
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 
 #include <algorithm>
 #include <cfloat>
@@ -26,6 +33,18 @@ namespace ray
 #if RAY_FSR
     namespace
     {
+#ifndef _WIN32
+        // (As AMD's ffx_api_loader.h has them, which is Windows'.)
+        struct ffxFunctions
+        {
+            PfnFfxCreateContext CreateContext;
+            PfnFfxDestroyContext DestroyContext;
+            PfnFfxConfigure Configure;
+            PfnFfxQuery Query;
+            PfnFfxDispatch Dispatch;
+        };
+#endif
+
         ffxFunctions& Fn(void* p) { return *static_cast<ffxFunctions*>(p); }
 
         // FSR's own messages (its checks of what it's given, in debug builds) into the console.
@@ -41,14 +60,65 @@ namespace ray
         // A size room is made for, rounded up, so dragging the view's edge doesn't make the context again every frame.
         uint32_t Room(uint32_t size) { return (size + 255u) / 256u * 256u; }
 
-        std::filesystem::path BesideExe(const wchar_t* name)
+        // The library beside the program, opened, and its functions; null if it isn't there or can't be opened.
+        void* OpenLibrary(const std::string& name, ffxFunctions& functions)
         {
+#ifdef _WIN32
             wchar_t path[MAX_PATH] = {};
             const DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-            if (length == 0 || length >= MAX_PATH)
-                return name;
-            return std::filesystem::path(path).parent_path() / name;
+            std::filesystem::path file = name;
+            if (length != 0 && length < MAX_PATH)
+                file = std::filesystem::path(path).parent_path() / name;
+            const HMODULE module = LoadLibraryW(file.c_str());
+            if (module)
+                ffxLoadFunctions(&functions, module);
+            return module;
+#else
+            std::error_code ec;
+            const std::filesystem::path program = std::filesystem::read_symlink("/proc/self/exe", ec);
+            const std::filesystem::path file = program.parent_path() / name;
+            void* const module = std::filesystem::exists(file, ec) ? dlopen(file.c_str(), RTLD_NOW | RTLD_LOCAL) : nullptr;
+            if (!module)
+            {
+                if (std::filesystem::exists(file, ec))
+                    donut::log::warning("FSR 3.1: %s", dlerror());
+                return nullptr;
+            }
+            functions.CreateContext = reinterpret_cast<PfnFfxCreateContext>(dlsym(module, "ffxCreateContext"));
+            functions.DestroyContext = reinterpret_cast<PfnFfxDestroyContext>(dlsym(module, "ffxDestroyContext"));
+            functions.Configure = reinterpret_cast<PfnFfxConfigure>(dlsym(module, "ffxConfigure"));
+            functions.Query = reinterpret_cast<PfnFfxQuery>(dlsym(module, "ffxQuery"));
+            functions.Dispatch = reinterpret_cast<PfnFfxDispatch>(dlsym(module, "ffxDispatch"));
+            return module;
+#endif
         }
+
+        void CloseLibrary(void* module)
+        {
+#ifdef _WIN32
+            FreeLibrary(static_cast<HMODULE>(module));
+#else
+            dlclose(module);
+#endif
+        }
+    }
+
+    // An image as FSR takes it: the graphics API's own, and the state nvrhi has it in (FSR gives it back in that one).
+    static FfxApiResource Image(nvrhi::IDevice* device, nvrhi::ITexture* texture, uint32_t state)
+    {
+#if DONUT_WITH_VULKAN
+        if (device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+            return FsrVulkanImage(texture, state);
+#endif
+        (void)device;
+#ifdef _WIN32
+        return ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(texture->getNativeObject(nvrhi::ObjectTypes::D3D12_Resource).pointer),
+                                     state);
+#else
+        (void)texture;
+        (void)state;
+        return {};
+#endif
     }
 
     FsrUpscaler::~FsrUpscaler()
@@ -56,30 +126,42 @@ namespace ray
         DestroyContext();
         delete static_cast<ffxFunctions*>(m_functions);
         if (m_module)
-            FreeLibrary(static_cast<HMODULE>(m_module));
+            CloseLibrary(m_module);
     }
 
     std::string FsrUpscaler::Load(nvrhi::IDevice* device)
     {
         m_device = device;
         auto fail = [&](std::string why) { m_status = why; return why; };
-        if (!device || device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D12)
-            return fail("it runs on D3D12 only");
-        const std::filesystem::path dll = BesideExe(L"amd_fidelityfx_dx12.dll");
-        HMODULE module = LoadLibraryW(dll.c_str());
-        if (!module)
-            return fail("amd_fidelityfx_dx12.dll isn't beside the program");
+        const bool vulkan = device && device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN;
+#if !DONUT_WITH_VULKAN
+        if (vulkan)
+            return fail("this build has no Vulkan");
+#endif
+        if (!device || (!vulkan && device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D12))
+            return fail("it runs on DirectX 12 and Vulkan only");
+#ifdef _WIN32
+        // (AMD ships one library for each graphics API, with the same functions.)
+        const std::string name = vulkan ? "amd_fidelityfx_vk.dll" : "amd_fidelityfx_dx12.dll";
+#else
+        const std::string name = "libray_fsr31.so";   // (built from AMD's source: cmake/FsrLinux.cmake)
+#endif
         auto* functions = new ffxFunctions{};
-        ffxLoadFunctions(functions, module);
+        void* const module = OpenLibrary(name, *functions);
+        if (!module)
+        {
+            delete functions;
+            return fail(name + " isn't beside the program, or couldn't be opened");
+        }
         if (!functions->CreateContext || !functions->DestroyContext || !functions->Dispatch || !functions->Configure)
         {
             delete functions;
-            FreeLibrary(module);
-            return fail("amd_fidelityfx_dx12.dll is missing its functions");
+            CloseLibrary(module);
+            return fail(name + " is missing its functions");
         }
         m_module = module;
         m_functions = functions;
-        m_status = "AMD FidelityFX Super Resolution 3.1 (amd_fidelityfx_dx12.dll)";
+        m_status = "AMD FidelityFX Super Resolution 3.1 (" + name + ")";
         return {};
     }
 
@@ -107,12 +189,22 @@ namespace ray
             out.height > m_roomOutputHeight)
         {
             DestroyContext();
+            ffxCreateContextDescUpscale create{};
+            create.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
+#ifdef _WIN32
             ffxCreateBackendDX12Desc backend{};
             backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_DX12;
             backend.device = m_device->getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
-            ffxCreateContextDescUpscale create{};
-            create.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
             create.header.pNext = &backend.header;
+#endif
+#if DONUT_WITH_VULKAN
+            std::shared_ptr<ffxApiHeader> backendVulkan;
+            if (m_device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+            {
+                backendVulkan = FsrVulkanBackend(m_device);
+                create.header.pNext = backendVulkan.get();
+            }
+#endif
             // (Linear light above 1, the inverted depth with no far plane FsrInputs_main writes, and its own exposure
             // estimate: the renderer's exposure is applied after, in the tone mapping. The sizes vary under the room
             // made: dynamic resolution, as FSR calls it.)
@@ -145,17 +237,13 @@ namespace ray
         m_outputWidth = out.width;
         m_outputHeight = out.height;
 
-        // nvrhi's states for FSR's reads and write, then the D3D12 command list itself; FSR returns each image to the
+        // nvrhi's states for FSR's reads and write, then the graphics API's own command list; FSR returns each image to the
         // state it was given in.
         commandList->setTextureState(frame.colour, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
         commandList->setTextureState(frame.depth, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
         commandList->setTextureState(frame.motion, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
         commandList->setTextureState(frame.output, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
         commandList->commitBarriers();
-        auto resource = [](nvrhi::ITexture* t, uint32_t state) {
-            return ffxApiGetResourceDX12(static_cast<ID3D12Resource*>(t->getNativeObject(nvrhi::ObjectTypes::D3D12_Resource).pointer),
-                                         state);
-        };
         const auto now = std::chrono::steady_clock::now();
         const float ms = m_last == std::chrono::steady_clock::time_point{} ? 16.7f
             : std::clamp(std::chrono::duration<float, std::milli>(now - m_last).count(), 1.f, 100.f);
@@ -163,11 +251,12 @@ namespace ray
 
         ffxDispatchDescUpscale d{};
         d.header.type = FFX_API_DISPATCH_DESC_TYPE_UPSCALE;
-        d.commandList = commandList->getNativeObject(nvrhi::ObjectTypes::D3D12_GraphicsCommandList).pointer;
-        d.color = resource(frame.colour, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        d.depth = resource(frame.depth, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        d.motionVectors = resource(frame.motion, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
-        d.output = resource(frame.output, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
+        d.commandList = commandList->getNativeObject(m_device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN
+            ? nvrhi::ObjectTypes::VK_CommandBuffer : nvrhi::ObjectTypes::D3D12_GraphicsCommandList).pointer;
+        d.color = Image(m_device, frame.colour, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        d.depth = Image(m_device, frame.depth, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        d.motionVectors = Image(m_device, frame.motion, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ);
+        d.output = Image(m_device, frame.output, FFX_API_RESOURCE_STATE_UNORDERED_ACCESS);
         d.jitterOffset = { frame.jitterX, frame.jitterY };
         d.motionVectorScale = { 1.f, 1.f };   // (the renderer's motion is in rendered pixels already)
         d.renderSize = { in.width, in.height };
@@ -198,11 +287,7 @@ namespace ray
     std::string FsrUpscaler::Load(nvrhi::IDevice* device)
     {
         m_device = device;
-#if defined(_WIN32)
-        m_status = "this build has no FSR 3.1 (its files didn't download when the build was set up)";
-#else
-        m_status = "this build has no FSR 3.1 (Windows builds only)";
-#endif
+        m_status = "this build has no FSR 3.1 (its files didn't download when the build was set up, or it was switched off)";
         return m_status;
     }
 

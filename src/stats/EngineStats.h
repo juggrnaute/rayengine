@@ -17,6 +17,10 @@ namespace ray
     struct EngineStats
     {
         std::string renderer;           // e.g. "ReSTIR DI + PT, denoised"
+        // What draws it (2026-12-20): the graphics API ("DirectX 12", "Vulkan", later "Metal") and the
+        // graphics card, its maker first ("NVIDIA GeForce RTX 4070 SUPER"; GraphicsCardName).
+        std::string graphicsApi;
+        std::string gpu;
         uint32_t width = 0;             // the image shown (the Scene view)
         uint32_t height = 0;
         uint32_t renderWidth = 0;       // what was rendered (smaller when DLSS-RR enlarges it: Edit > Graphics Settings > Resolution)
@@ -103,4 +107,9 @@ namespace ray
 
     // The stats as JSON: everything above plus each timing's recent and whole-run average.
     std::string FormatStatsJson(const EngineStats& stats, const Profiler& profiler);
+
+    // The graphics card's name as the driver gives it, with its maker in front where the driver leaves it out
+    // ("GeForce RTX 4070" -> "NVIDIA GeForce RTX 4070") and the trademark marks taken off ("Intel(R) Arc(TM) A770" ->
+    // "Intel Arc A770"). The maker is read from the name: NVIDIA, AMD, Intel or Apple; another name is left as given.
+    std::string GraphicsCardName(std::string driverName);
 }

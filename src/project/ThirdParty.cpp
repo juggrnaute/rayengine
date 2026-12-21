@@ -12,7 +12,7 @@ namespace ray
             // (Streamline's core libraries come beside the editor's DLSS plugin on Windows, used only once the user
             // installs NVIDIA's DLSS library: docs/plans/denoiser-plugins.md.)
             { "NVIDIA Streamline SDK", "a denoiser plugin's link to its maker's library (Windows; unused until one is installed)", "MIT" },
-            { "AMD FidelityFX SDK", "FSR 3.1 upscaling (Windows)", "MIT" },
+            { "AMD FidelityFX SDK", "FSR 3.1 upscaling", "MIT" },
             { "Intel Open Image Denoise", "the trained weights RayDenoiser's network starts from (changed by our training)",
               "Apache 2.0" },
             { "cpp-httplib", "the editor's agent connection", "MIT" },

@@ -373,6 +373,16 @@ struct LightingConstants
 // 2026-12-13, not steadied over the frames a still camera holds (GBufferCommon's FrostSteadied): the panes' edges
 // shimmered. View > Debug > Measurements > Frosted Glass's Width Each Frame.
 #define LIGHTING_TEST2_FROST_EACH_FRAME 1048576u
+// FROST_READS_EDGES: frosted glass's blur reads every frosted pixel, as before 2026-12-20, those at the glass's edge
+// too (FrostBlur.hlsl, BlurMask): something bright in front of the glass, its light in its silhouette's pixels, spread
+// into the glass as a shimmering halo. View > Debug > Measurements > Frosted Glass Blurs Its Edges In.
+#define LIGHTING_TEST2_FROST_READS_EDGES 16384u
+// FROST_REFLECTION_WITH_GLASS: what frosted glass seen first reflects is added to the picture before the blur and
+// blurred with what's seen through the glass, as before 2026-12-20 (as wide as that is far behind the glass: a lamp's
+// reflection cut out where something stood just behind the pane), not blurred on its own (ReflectionLayer.hlsl's
+// Combine, FrostBlur.hlsl's ReflectAcross). View > Debug > Measurements > Frosted Glass's Reflection Blurred With the
+// Glass. Set with Frosted Glass Not Blurred too, the blur not there to add it.
+#define LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS 32768u
 // SKY_STILL: the motion vectors of pixels with no surface (the sky, and water or glass over nothing) zero, as before
 // 2026-12-13: RayDenoiser and FSR held the deep sea's waves and glint still on screen while the camera moved, a smear
 // (GBufferCommon, NoSurfaceMotion). DLSS-RR's guide isn't changed by it. View > Debug > Measurements > Sky and Deep

@@ -362,6 +362,7 @@ namespace ray
         // while playing), else this machine's (m_prefs).
         void SetResolutionPref(uint32_t mode);
         void SetBouncesPref(uint32_t bounces);
+        void SetLightSamplesPref(uint32_t samples);
         void SetFogQualityPref(uint32_t quality);
         void SetTextureQualityPref(uint32_t quality);
         void SetMutedPref(bool muted);
@@ -637,6 +638,7 @@ namespace ray
         std::shared_ptr<donut::app::RegisteredFont> m_font;
         std::shared_ptr<donut::app::RegisteredFont> m_boldFont;   // component headers, names
         float m_scale = 1.f;
+        float m_graphicsSettingsWidth = 0.f;   // (Graphics Settings' width as last drawn: its height always fits its rows)
         std::string m_layoutFile;
         bool m_resetLayout = false;
         bool m_layoutChecked = false;       // the saved layout (or the default) is in place
@@ -665,6 +667,7 @@ namespace ray
             // The game's Fog Quality (0 Low to 3 Ultra) here: every Fog set to Global follows it
             // (2026-10-31). High by default.
             int fogQuality = 2;
+            int lightPicking = 8;   // the game's Light Picking (2 to 32)
             int textureQuality = 0;
             bool muted = false;   // the Scene panel's Mute (sound)
             bool graphicsSettings = false;  // Edit > Graphics Settings open (it may be docked: 2026-11-01)

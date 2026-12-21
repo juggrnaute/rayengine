@@ -178,7 +178,7 @@ namespace ray
         void ShowRayDenoiserTrust(bool on) { m_settings.rayDenoiserTrust = on; }
         // RayDenoiser's checks (Fable's review, 2026-12-04): 1 no history, 2 no memory, 4 the exposure frozen; and a
         // fixed share of the history kept after the network (0 none).
-        [[nodiscard]] uint32_t RayDenoiserTests() const { return m_settings.rayDenoiserTests; }
+        [[nodiscard]] uint64_t RayDenoiserTests() const { return m_settings.rayDenoiserTests; }
         [[nodiscard]] float RayDenoiserUpscaleHistory() const { return m_settings.rayDenoiserUpscaleHistory; }
         void SetRayDenoiserUpscaleHistory(float frames) { m_settings.rayDenoiserUpscaleHistory = frames; }
         // Below Native, RayDenoiser's enlarging: 0 its own, 1 AMD FidelityFX Super Resolution 3.1 (2026-12-06).
@@ -196,7 +196,7 @@ namespace ray
         [[nodiscard]] float RayDenoiserAgeCap() const { return m_settings.rayDenoiserAgeCap; }
         void SetRayDenoiserAgeCap(float frames) { m_settings.rayDenoiserAgeCap = frames; }
         [[nodiscard]] float RayDenoiserHold() const { return m_settings.rayDenoiserHold; }
-        void SetRayDenoiserTests(uint32_t tests, float hold) { m_settings.rayDenoiserTests = tests; m_settings.rayDenoiserHold = hold; }
+        void SetRayDenoiserTests(uint64_t tests, float hold) { m_settings.rayDenoiserTests = tests; m_settings.rayDenoiserHold = hold; }
         void SetMirrors(bool on);
         // The reference path tracer's ray tracing pipeline version (option B spike), where available.
         void SetRayTracingPipeline(bool on);
@@ -567,6 +567,9 @@ namespace ray
         // Graphics Settings.
         void SetFogQuality(uint32_t quality) { m_fogQuality = std::min(quality, 3u); }
         [[nodiscard]] uint32_t FogQuality() const { return m_fogQuality; }
+        // The game's Light Picking (2, 4, 8, 16 or 32).
+        void SetLightSamples(uint32_t samples) { m_lightSamples = ClampedLightSamples(samples); }
+        [[nodiscard]] uint32_t LightSamples() const { return m_lightSamples; }
         // Texture Quality (GameGraphics): 0 Full, 1 Half, 2 Quarter. Changing it reads every texture again.
         void SetTextureQuality(uint32_t quality);
         [[nodiscard]] uint32_t TextureQuality() const { return m_textureQuality; }
@@ -601,6 +604,7 @@ namespace ray
         bool m_playerChoseGraphics = false;
         RenderMode m_modeBeforeGame = RenderMode::RealTime;
         uint32_t m_textureQuality = 0;              // the game's Texture Quality (GameGraphics)
+        uint32_t m_lightSamples = 8;                // the game's Light Picking (GameGraphics): 2 to 32
         uint32_t m_fogQuality = 2;                  // the game's Fog Quality (GameGraphics): 0 Low to 3 Ultra, for a Global fog
         // A mesh asset's triangles as a Mesh collider uses them (physics PH3: the bodies, and the Scene
         // panel's wireframes), read once and kept; null if it can't be read.

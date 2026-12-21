@@ -678,9 +678,9 @@ RAY_SYSTEM(UsePauseMenu, ray::Phase::Input, (PauseMenu& pause))
 
 Every graphics setting there is, and the sound's volumes, on the pause menu's settings Screen in two
 columns. The graphics: two **Toggles** (Full Screen,
-VSync) and five **Sliders**, all Whole Numbers, each with a **Text** beside it saying
+VSync) and six **Sliders**, all Whole Numbers, each with a **Text** beside it saying
 its value: the resolution (Minimum 0, Maximum 3: from Performance on the left to Native, the
-sharpest, on the right), Resolution Scale (50 to 100: the percentage), Bounces (0 to 4: how many times light bounces; 0 is direct light only, much the cheapest), Fog Quality
+sharpest, on the right), Resolution Scale (50 to 100: the percentage), Bounces (0 to 4: how many times light bounces; 0 is direct light only, much the cheapest), Light Picking (0 to 4: 2, 4, 8, 16 or 32), Fog Quality
 (0 to 3: Low to Ultra) and Texture Quality (0 to 2: Quarter on the left to Full on the right). Each
 has a Text label too. A game that doesn't want to offer one leaves its row out and takes its lines
 from the code. `SettingsMenu` goes on the settings Screen itself: its system runs
@@ -705,6 +705,8 @@ struct SettingsMenu
     ray::Object scaleText;          // says the scale: "75%"
     ray::Object bouncesSlider;      // Minimum 0, Maximum 4, Whole Numbers: 0 is direct light only
     ray::Object bouncesText;        // says how many
+    ray::Object lightSlider;        // Minimum 0, Maximum 4, Whole Numbers: 2, 4, 8, 16, 32
+    ray::Object lightText;          // shows the light picking's number
     ray::Object fogSlider;          // Minimum 0, Maximum 3, Whole Numbers: Low to Ultra
     ray::Object fogText;            // names the fog's quality
     ray::Object textureSlider;      // Minimum 0, Maximum 2, Whole Numbers: Quarter to Full
@@ -712,7 +714,7 @@ struct SettingsMenu
     unsigned long long ranOnFrame = 0;   // (not listed: when the system last ran)
 };
 RAY_COMPONENT(SettingsMenu, fullScreenToggle, vsyncToggle, resolutionSlider, resolutionText, scaleSlider, scaleText,
-    bouncesSlider, bouncesText, fogSlider, fogText, textureSlider, textureText);
+    bouncesSlider, bouncesText, lightSlider, lightText, fogSlider, fogText, textureSlider, textureText);
 
 RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
 {
@@ -724,17 +726,26 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
     ray::Label* scaleValue = menu.scaleText.Get<ray::Label>();
     ray::Slider* bounces = menu.bouncesSlider.Get<ray::Slider>();
     ray::Label* bouncesValue = menu.bouncesText.Get<ray::Label>();
+    ray::Slider* light = menu.lightSlider.Get<ray::Slider>();
+    ray::Label* lightValue = menu.lightText.Get<ray::Label>();
     ray::Slider* fog = menu.fogSlider.Get<ray::Slider>();
     ray::Label* fogName = menu.fogText.Get<ray::Label>();
     ray::Slider* texture = menu.textureSlider.Get<ray::Slider>();
     ray::Label* textureName = menu.textureText.Get<ray::Label>();
     if (!fullScreen || !vsync || !resolution || !resolutionName || !scale || !scaleValue || !bounces || !bouncesValue
-        || !fog || !fogName || !texture || !textureName)
+        || !light || !lightValue || !fog || !fogName || !texture || !textureName)
         return;   // a field not dragged in yet
     // Just opened (it runs only while its Screen is on: it didn't run last frame): show what's set now.
     const bool opened = ray::Time::Frame() != menu.ranOnFrame + 1;
     menu.ranOnFrame = ray::Time::Frame();
     ray::GraphicsSettings settings = ray::Graphics::Get();
+    // Light Picking's slider stops at 2, 4, 8, 16 and 32: 0 to 4.
+    auto lightStep = [](int samples) {
+        int step = 0;
+        while (step < 4 && (2 << (step + 1)) <= samples)
+            ++step;
+        return step;
+    };
     if (opened)
     {
         fullScreen->on = settings.display == ray::DisplayMode::Fullscreen;
@@ -742,11 +753,13 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         resolution->value = float(3 - uint32_t(settings.resolution));   // (the slider's right end: Native, the sharpest)
         scale->value = float(settings.resolutionScale);
         bounces->value = float(settings.bounces);
+        light->value = float(lightStep(settings.lightPicking));
         fog->value = float(uint32_t(settings.fogQuality));
         texture->value = float(2 - uint32_t(settings.textureQuality));   // (the slider's right end: Full)
     }
     const bool changed = fullScreen->Changed() || vsync->Changed() || resolution->Changed()
-        || scale->Changed() || bounces->Changed() || fog->Changed() || texture->Changed();
+        || scale->Changed() || bounces->Changed() || light->Changed() || fog->Changed()
+        || texture->Changed();
     if (changed)
     {
         settings.display = fullScreen->on ? ray::DisplayMode::Fullscreen : ray::DisplayMode::Windowed;
@@ -754,6 +767,7 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         settings.resolution = ray::RenderResolution(3 - uint32_t(resolution->value));
         settings.resolutionScale = int(scale->value);
         settings.bounces = int(bounces->value);
+        settings.lightPicking = 2 << int(light->value);
         settings.fogQuality = ray::FogQuality(uint32_t(fog->value));
         settings.textureQuality = ray::TextureQuality(2 - uint32_t(texture->value));
         ray::Graphics::Set(settings);   // (Texture Quality reads the textures again: a short pause)
@@ -772,6 +786,8 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         scaleValue->text = (std::to_string(int(scale->value)) + "%").c_str();
     if (opened || bounces->Changed())
         bouncesValue->text = std::to_string(int(bounces->value)).c_str();
+    if (opened || light->Changed())
+        lightValue->text = std::to_string(2 << int(light->value)).c_str();
     if (opened || fog->Changed())
     {
         static const char* const names[] = { "Low", "Medium", "High", "Ultra" };
@@ -3265,7 +3281,9 @@ stretched to fill it; the biggest performance setting, softer below 100, the gam
 `resolution` works within it), `bounces` (0 to 4, 3 by default: how many times light bounces
 between surfaces on its way to what you see. One of the most expensive settings: each bounce costs
 about as much again, around a millisecond each on a mid-range card; 0 is direct light only, much the
-cheapest, and shadowed places go dark), `fogQuality` (`ray::FogQuality::Low` to `Ultra`: the quality of every
+cheapest, and shadowed places go dark), `lightPicking` (2, 4, 8, 16 or 32, 8 by default; another number is taken down to one of them: how many of the scene's lamps
+and glowing surfaces each pixel weighs up before it picks one to be lit by. Lower is faster and noisier, and small lights among many can look
+dimmer; in a scene with few lights it may not make any difference; the sun, the sky and bounce light don't change with it), `fogQuality` (`ray::FogQuality::Low` to `Ultra`: the quality of every
 Fog whose Quality is Global, its default; a Fog given a Quality of its own keeps it),
 `textureQuality` (`ray::TextureQuality::Full`, `Half`, `Quarter`: every texture's width and height
 halved or quartered in video memory, a quarter or a sixteenth of the textures' memory; no change to

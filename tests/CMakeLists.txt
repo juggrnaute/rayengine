@@ -17,6 +17,8 @@ add_executable(RayEngineTests
     UiTextFieldTests.cpp
     UiOnTextureTests.cpp
     CrashReportTests.cpp
+    LinuxDesktopTests.cpp
+    VulkanMicromapTests.cpp
     ThemeTests.cpp
     CodeTemplateTests.cpp
     EngineAssetTests.cpp
@@ -61,6 +63,7 @@ add_executable(RayEngineTests
     ColliderSilhouetteTests.cpp
     SoundTests.cpp
     EngineLaunchTests.cpp
+    BindlessTableTests.cpp
     ColourTemperatureTests.cpp
     TextureChannelsTests.cpp
     ImportGuessTests.cpp
@@ -119,6 +122,7 @@ add_executable(RayEngineTests
     GizmoTests.cpp
     ColorMathTests.cpp
     DlssTests.cpp
+    DlssViewportTests.cpp
     OpacityMicromapTests.cpp
     CoverTests.cpp
     NoclipCameraTests.cpp
@@ -156,6 +160,8 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/PluginInstall.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/Sha256.cpp"
     "${CMAKE_SOURCE_DIR}/src/LogFile.cpp"
+    "${CMAKE_SOURCE_DIR}/src/CrashHandler.cpp"
+    "${CMAKE_SOURCE_DIR}/src/editor/FolderPickerProgram.cpp"
     "${CMAKE_SOURCE_DIR}/src/WaterContent.cpp"
     "${CMAKE_SOURCE_DIR}/src/TerrainContent.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ExrImage.cpp"
@@ -266,6 +272,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/project/AssetSource.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/LicenseReport.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/AssetFiles.cpp"
+    "${CMAKE_SOURCE_DIR}/src/project/Trash.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/Project.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/GameAudio.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/PlayerSettings.cpp"
@@ -311,6 +318,7 @@ target_include_directories(RayEngineTests PRIVATE
     "${CMAKE_SOURCE_DIR}/external/cpp-httplib"   # (the MCP server's HTTP: agents A2)
     "${CMAKE_SOURCE_DIR}/external/md4c/src"   # (the reference page's Markdown: tools/docs)
     "${CMAKE_SOURCE_DIR}/tools/docs"
+    "${CMAKE_SOURCE_DIR}/plugins/dlss"   # (ViewportSlots.h: plain C++, nothing of NVIDIA's)
     "${CMAKE_SOURCE_DIR}/external/donut/thirdparty/stb")
 # nvrhi is needed for its headers: Options.h names the graphics API.
 find_package(Threads REQUIRED)
@@ -369,3 +377,12 @@ target_compile_definitions(RayEngineTests PRIVATE RAY_SHADERMAKE_PATH="$<TARGET_
 add_dependencies(RayEngineTests ShaderMake)
 
 add_test(NAME RayEngineTests COMMAND RayEngineTests)
+if (TARGET RayFsr)
+    add_dependencies(RayEngineTests RayFsr)
+    target_compile_definitions(RayEngineTests PRIVATE RAY_FSR_LIBRARY_PATH="$<TARGET_FILE:RayFsr>")
+endif()
+if (DONUT_WITH_VULKAN AND TARGET Vulkan-Headers)
+    target_sources(RayEngineTests PRIVATE "${CMAKE_SOURCE_DIR}/src/render/VulkanMicromapDeclarations.cpp")
+    target_link_libraries(RayEngineTests PRIVATE Vulkan-Headers)   # (the headers only)
+    target_compile_definitions(RayEngineTests PRIVATE RAY_TEST_VULKAN=1)
+endif()

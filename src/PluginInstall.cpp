@@ -55,7 +55,21 @@ namespace ray
         tools.unzip = [](const fs::path& archive, const std::vector<std::string>& entries, const fs::path& folder, std::string& error) {
             std::vector<std::string> arguments = { "-xf", ToUtf8(archive), "-C", ToUtf8(folder) };
             arguments.insert(arguments.end(), entries.begin(), entries.end());
-            return RunTool("tar", arguments, error);   // (Windows' tar reads zip archives)
+#ifdef _WIN32
+            return RunTool("tar", arguments, error);   // (Windows' tar is bsdtar: it reads zip archives)
+#else
+            // (Linux's usual tar, GNU's, can't read a zip archive: bsdtar where it's installed, else unzip.)
+            std::string first;
+            if (RunTool("bsdtar", arguments, first))
+                return true;
+            std::vector<std::string> unzip = { "-o", "-q", ToUtf8(archive) };
+            unzip.insert(unzip.end(), entries.begin(), entries.end());
+            unzip.insert(unzip.end(), { "-d", ToUtf8(folder) });
+            if (RunTool("unzip", unzip, error))
+                return true;
+            error = first + "; " + error + " (Linux needs bsdtar or unzip to take files out of a zip archive)";
+            return false;
+#endif
         };
         return tools;
     }

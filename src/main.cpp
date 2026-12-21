@@ -20,8 +20,10 @@
 #include "ClosingSteps.h"
 #include "DeformBench.h"
 #include "render/RayDenoiserCheck.h"
+#include "render/DeviceFeatures.h"
 #include "ConsoleWindow.h"
 #include "CrashHandler.h"
+#include "WindowErrors.h"
 #include "LogFile.h"
 #include "project/RecentProjects.h"
 #include "EngineLaunch.h"
@@ -177,6 +179,7 @@ int main(int argc, char** argv)
     params.enableNvrhiValidationLayer = options.debugLayer;
     params.enableGPUValidation = options.gpuValidation;
     params.headlessDevice = options.headless && !options.headlessWindow;
+    ray::RequestDeviceFeatures(params);   // (Vulkan: its network's cooperative matrices, where the driver has them)
     // The editor opens maximized, like Unity (it remembers nothing about the window yet).
     params.startMaximized = !options.headless;
     // (--headless-window: a window only so DLSS-RR will start; the frames are still rendered off screen.)
@@ -185,11 +188,17 @@ int main(int argc, char** argv)
     // before the device is made, as some vendors' SDKs ask. --no-dlss: none is loaded.
     if (options.dlss)
         ray::StartDenoiserPlugin(app::GetDirectoryWithExecutable() / "plugins", options.api, !options.headless || options.headlessWindow, options.dlssLog, options.dlssPreset);
+#if DONUT_WITH_VULKAN
+    // (Vulkan: the extensions the plugin asks for, turned on where the driver has them.)
+    ray::AddDenoiserPluginVulkanExtensions(params.optionalVulkanInstanceExtensions, params.optionalVulkanDeviceExtensions);
+#endif
 
     const char* title = "RayEngine";
     const bool created = options.headless && !options.headlessWindow
         ? deviceManager->CreateHeadlessDevice(params)
         : deviceManager->CreateWindowDeviceAndSwapChain(params, title);
+    if (created && !params.headlessDevice)
+        ray::LogWindowErrors();
     if (!created)
     {
         log::fatal("Couldn't create the graphics device (%s).", nvrhi::utils::GraphicsAPIToString(options.api));

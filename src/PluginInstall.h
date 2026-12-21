@@ -27,7 +27,8 @@ namespace ray
         std::function<bool(const std::filesystem::path& archive, const std::vector<std::string>& entries, const std::filesystem::path& folder,
             std::string& error)> unzip;
     };
-    // Windows' own curl.exe and tar.exe (both part of Windows 10 and later); the same programs elsewhere.
+    // Windows' own curl.exe and tar.exe (both part of Windows 10 and later). Elsewhere curl, and bsdtar or unzip for a zip
+    // archive (the usual Linux tar can't read one).
     [[nodiscard]] PluginInstallTools SystemInstallTools();
 
     // The downloads fetched, checked and put into `folder`, one after another. False, and `error` in plain words:

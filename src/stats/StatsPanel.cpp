@@ -226,7 +226,7 @@ namespace ray
         if (stats.gpuMemoryKnown)
             ImGui::Text("Video %s of %s", FormatBytes(stats.gpuUsedBytes).c_str(), FormatBytes(stats.gpuBudgetBytes).c_str());
         else
-            ImGui::TextDisabled("Video n/a (DirectX 12 only for now)");
+            ImGui::TextDisabled("Video n/a (the graphics driver doesn't say)");
         ImGui::SameLine();
         ImGui::Text("   Process %s", FormatBytes(stats.processBytes).c_str());
         if (stats.gpuMemoryKnown && stats.gpuBudgetBytes > 0 && stats.gpuUsedBytes > stats.gpuBudgetBytes * 9 / 10)
@@ -330,6 +330,11 @@ namespace ray
             snprintf(text, sizeof(text), "%ux%u", stats.width, stats.height);
         field(text, "");
         ImGui::TextDisabled("%s", stats.renderer.c_str());
+        if (!stats.gpu.empty())
+        {
+            ImGui::TextDisabled("%s, %s", stats.graphicsApi.c_str(), stats.gpu.c_str());
+            ImGui::SetItemTooltip("The graphics API the engine draws with (Vulkan with --api vulkan) and the graphics card it draws on.");
+        }
         // The frame's whole GPU and CPU work (2026-11-03), and the memory in use beside them
         // (2026-11-04: "top-level total RAM (system) and VRAM").
         const Profiler::Timing& gpu = profiler.GpuFrame();

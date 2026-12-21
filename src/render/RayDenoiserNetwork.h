@@ -26,6 +26,22 @@ namespace ray
         std::string Load(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaders, const RayDenoiserFile& file,
                          unsigned eightBitK = 0, unsigned eightBitRows = kDefaultEightBitRows);
         static constexpr unsigned kDefaultEightBitRows = 8;   // (the laptop, 2026-12-04: 8 rows 3.56 ms, 4 rows 3.67, 2 rows 4.05)
+        // Layers to run in half precision though trained for 8 bits (by name: enc_conv0 ... dec_conv0), from the next
+        // Load on (--raydenoiser-half-layers). Unknown names are said in the log.
+        void SetHalfLayers(std::vector<std::string> names) { m_halfLayers = std::move(names); }
+        // A layer joining the network's input back in (dec_conv1a) reads that part at the input's own step, the
+        // difference folded into its weights at Load (FoldInputStep, RayDenoiserFile.h; on by default; false: the
+        // input rounded again at the layer's coarser step, as before 2026-12-19: --raydenoiser-joined-input).
+        void SetSplitInput(bool split) { m_splitInput = split; }
+        // A development readout (--raydenoiser-watch <layer>, or all; before Load): about once a second the log says
+        // what that layer reads from each layer it reads against the range it rounds to 8 bits in (Watch.hlsl,
+        // DescribeRayDenoiserWatch; a pooled source's values before pooling). Those sources are kept in half precision meanwhile, so the values are those before
+        // rounding; the layer rounds them on loading, the picture the same. Empty: off, and nothing of it runs.
+        void SetWatch(std::string layer) { m_watch = std::move(layer); }
+        // The watch also says the exposure's numbers (Frame.hlsl's Exposure buffer: the blocks' median and mean, the
+        // brightness used and the scale), given the buffer (RayDenoiserTemporal::Exposure) before Run. And the network's
+        // input, at its first reader: as stored (bytes: how much of the 8-bit range each of its first channels uses).
+        void SetWatchExposure(nvrhi::IBuffer* exposure) { m_watchExposure = exposure; }
         // How many layers run in 8 bits.
         [[nodiscard]] uint32_t EightBitLayers() const;
         // How many layers' outputs are stored in 8 bits (all their readers run in 8 bits).
@@ -60,6 +76,28 @@ namespace ray
         [[nodiscard]] const RayDenoiserFile& File() const { return m_file; }
 
     private:
+        std::vector<std::string> m_halfLayers;
+        bool m_splitInput = true;
+        std::vector<bool> m_split;                       // a layer's: its weights folded (above)
+        std::vector<uint64_t> m_foldWeights, m_foldScales;   // where in the data (after the file's own)
+        std::vector<nvrhi::BindingSetHandle> m_setsFold;     // a folded layer's bindings with those
+        std::string m_watch;
+        struct Watch   // a watched layer's part and the layer it reads, with its counts
+        {
+            int layer, part, source;
+            nvrhi::BufferHandle counts, back;
+            nvrhi::BindingSetHandle set;
+        };
+        std::vector<Watch> m_watches;
+        nvrhi::IBuffer* m_watchExposure = nullptr;
+        nvrhi::BufferHandle m_watchExposureBack;
+        bool m_watchExposureRead = false;
+        [[nodiscard]] uint32_t WatchChannels(int source) const;
+        nvrhi::BindingLayoutHandle m_watchLayout;
+        nvrhi::ComputePipelineHandle m_watchPipeline;
+        uint32_t m_watchFrame = 0;
+        bool m_watchPending = false;
+        void RunWatch(nvrhi::ICommandList* commandList);
         nvrhi::IDevice* m_device = nullptr;
         RayDenoiserFile m_file;
         nvrhi::ShaderHandle m_shaders[3];           // 1, 2 and 4 output tiles a group

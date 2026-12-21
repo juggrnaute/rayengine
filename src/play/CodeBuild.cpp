@@ -144,6 +144,18 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
                    : std::filesystem::path();
     }
 
+    // The build tool that built the engine; CMake's own choice (Make) where that was Ninja and this machine,
+    // another than the engine was built on, has none.
+    static std::string GeneratorHere()
+    {
+        std::string generator = RAY_CMAKE_GENERATOR;
+#if !defined(_WIN32)
+        if (generator == "Ninja" && std::system("command -v ninja >/dev/null 2>&1") != 0)
+            generator.clear();
+#endif
+        return generator;
+    }
+
     CodeBuild::Settings CodeBuild::ForProject(const std::filesystem::path& projectFolder)
     {
         Settings s;
@@ -160,7 +172,7 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
         if (built.is_absolute() && std::filesystem::exists(built, ec))
         {
             s.cmake = RAY_CMAKE_COMMAND;
-            s.generator = RAY_CMAKE_GENERATOR;
+            s.generator = GeneratorHere();
             s.platform = RAY_CMAKE_GENERATOR_PLATFORM;
             return s;
         }
@@ -183,7 +195,7 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
         }
 #else
         s.cmake = "cmake";
-        s.generator = RAY_CMAKE_GENERATOR;
+        s.generator = GeneratorHere();
 #endif
         return s;
     }

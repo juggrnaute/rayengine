@@ -198,6 +198,9 @@ TEST_CASE("FileWatcher: changes are reported once the file has settled")
 TEST_CASE("Explorer delete: the asset goes with its sidecar; a folder with everything in it")
 {
     TempFolder folder;
+#ifndef _WIN32
+    setenv("XDG_DATA_HOME", (folder / "Data").c_str(), 1);   // (the tests' own Trash, not the user's)
+#endif
     const fs::path assets = folder / "Assets";
     WriteFile(assets / "Props/SM_Box.gltf", "{}");
     WriteFile(assets / "Props/SM_Box.gltf.meta", "{}");

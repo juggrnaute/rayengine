@@ -2,6 +2,8 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/RayDenoiserFile.h"
+#include <cstdio>
+#include <limits>
 
 #include <bit>
 #include <json/json.h>
@@ -387,4 +389,116 @@ namespace ray
         d.mean = count ? sum / double(count) : 0;
         return d;
     }
+
+    namespace
+    {
+        float HalfBits(uint16_t h)
+        {
+            const uint32_t sign = (h >> 15) & 1u, exponent = (h >> 10) & 31u, mantissa = h & 1023u;
+            float v;
+            if (exponent == 0)
+                v = std::ldexp(float(mantissa), -24);
+            else if (exponent == 31)
+                v = mantissa ? std::numeric_limits<float>::quiet_NaN() : std::numeric_limits<float>::infinity();
+            else
+                v = std::ldexp(float(mantissa | 1024u), int(exponent) - 25);
+            return sign ? -v : v;
+        }
+    }
+
+    bool FoldInputStep(const RayDenoiserFile& file, size_t layerIndex, float inputStep, std::vector<int8_t>& weights8,
+                       std::vector<float>& scales)
+    {
+        if (layerIndex >= file.layers.size())
+            return false;
+        const RayDenoiserLayer& layer = file.layers[layerIndex];
+        if (!layer.EightBit() || layer.parts.size() != 2 || !(inputStep > 0.f))
+            return false;
+        const size_t inputs = size_t(layer.parts[0].padded) + layer.parts[1].padded, outputs = layer.outPadded;
+        if (layer.weightsBytes != 9 * inputs * outputs * 2 || layer.in8 < inputs ||
+            layer.weights8Bytes != 9 * size_t(layer.in8) * outputs || layer.scalesBytes != outputs * sizeof(float) ||
+            layer.weightsOffset + layer.weightsBytes > file.data.size())
+            return false;
+        const float ratio = inputStep / (layer.actTop / 127.f);
+        std::vector<float> w(9 * inputs * outputs);
+        std::vector<float> largest(outputs, 0.f);
+        for (size_t tap = 0; tap < 9; ++tap)
+            for (size_t in = 0; in < inputs; ++in)
+                for (size_t out = 0; out < outputs; ++out)
+                {
+                    const size_t at = (tap * inputs + in) * outputs + out;
+                    uint16_t h;
+                    std::memcpy(&h, file.data.data() + layer.weightsOffset + at * 2, 2);
+                    w[at] = HalfBits(h) * (in >= layer.parts[0].padded ? ratio : 1.f);
+                    largest[out] = std::max(largest[out], std::abs(w[at]));
+                }
+        scales.assign(outputs, 0.f);
+        for (size_t out = 0; out < outputs; ++out)
+            scales[out] = std::max(largest[out], 1e-12f) / 127.f;
+        weights8.assign(9 * size_t(layer.in8) * outputs, 0);
+        for (size_t tap = 0; tap < 9; ++tap)
+            for (size_t in = 0; in < inputs; ++in)
+                for (size_t out = 0; out < outputs; ++out)
+                    weights8[(tap * layer.in8 + in) * outputs + out] = int8_t(std::clamp(
+                        std::nearbyint(w[(tap * inputs + in) * outputs + out] / scales[out]), -127.f, 127.f));
+        return true;
+    }
+
+
+    std::string DescribeRayDenoiserWatch(const std::string& layer, float top, const uint32_t* counts, uint32_t channels,
+                                         uint64_t values, uint32_t listFirst)
+    {
+        float largest = 0.f;
+        uint64_t above = 0, under = 0, some = 0;
+        std::vector<std::pair<uint32_t, uint32_t>> cut;   // (how many above, the channel)
+        for (uint32_t c = 0; c < channels; ++c)
+        {
+            float v;
+            std::memcpy(&v, &counts[c * 4], 4);
+            largest = std::max(largest, v);
+            above += counts[c * 4 + 1];
+            under += counts[c * 4 + 2];
+            some += counts[c * 4 + 3];
+            if (counts[c * 4 + 1])
+                cut.push_back({ counts[c * 4 + 1], c });
+        }
+        const double all = double(std::max<uint64_t>(values, 1)) * std::max(channels, 1u);
+        char text[512];
+        std::snprintf(text, sizeof(text),
+                      "RayDenoiser watch: %s reads up to %.2f, its range %.2f; %.2f%% of values above the range (cut off), "
+                      "%.1f%% under half a step (rounded to nothing), %.1f%% exactly zero",
+                      layer.c_str(), largest, top, 100.0 * double(above) / all, 100.0 * double(under) / all,
+                      100.0 * (all - double(some)) / all);
+        std::string line = text;
+        if (!cut.empty())
+        {
+            std::sort(cut.begin(), cut.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+            line += "; cut off most: ";
+            for (size_t i = 0; i < std::min<size_t>(cut.size(), 4); ++i)
+            {
+                float v;
+                std::memcpy(&v, &counts[cut[i].second * 4], 4);
+                std::snprintf(text, sizeof(text), "%schannel %u (%.1f%% of it, up to %.2f)", i ? ", " : "", cut[i].second,
+                              100.0 * double(cut[i].first) / double(std::max<uint64_t>(values, 1)), v);
+                line += text;
+            }
+        }
+        if (listFirst)
+        {
+            // (The input, already in bytes: "above" counted the bytes at the top, where a constant 1 sits too.)
+            for (const char* was : { "above the range (cut off)", "cut off most" })
+                if (const size_t at = line.find(was); at != std::string::npos)
+                    line.replace(at, std::strlen(was), was[0] == 'a' ? "at the top of the range (cut off, or 1)" : "at the top most");
+            line += "; its first channels up to";
+            for (uint32_t c = 0; c < std::min(listFirst, channels); ++c)
+            {
+                float v;
+                std::memcpy(&v, &counts[c * 4], 4);
+                std::snprintf(text, sizeof(text), " %.2f", v);
+                line += text;
+            }
+        }
+        return line;
+    }
+
 }

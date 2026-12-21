@@ -49,10 +49,31 @@ namespace ray
         return list;
     }
 
+    std::string GraphicsCardName(std::string name)
+    {
+        for (const char* mark : { "(R)", "(TM)", "(r)", "(tm)" })
+            for (size_t at; (at = name.find(mark)) != std::string::npos;)
+                name.erase(at, std::string(mark).size());
+        while (!name.empty() && name.back() == ' ')
+            name.pop_back();
+        auto starts = [&](const char* s) { return name.rfind(s, 0) == 0; };
+        auto has = [&](const char* s) { return name.find(s) != std::string::npos; };
+        const char* maker = has("GeForce") || has("Quadro") || has("TITAN") || starts("RTX ") || starts("Tesla") ? "NVIDIA"
+            : has("Radeon") || has("FirePro") ? "AMD"
+            : has("Arc") || has("Iris") || has("UHD Graphics") ? "Intel"
+            : starts("M1") || starts("M2") || starts("M3") || starts("M4") || starts("M5") ? "Apple"
+            : nullptr;
+        if (maker && !starts(maker) && !(std::string(maker) == "AMD" && starts("ATI")))
+            name = std::string(maker) + " " + name;
+        return name;
+    }
+
     std::string FormatStatsJson(const EngineStats& stats, const Profiler& profiler)
     {
         Json::Value root;
         root["renderer"] = stats.renderer;
+        root["graphicsApi"] = stats.graphicsApi;
+        root["graphicsCard"] = stats.gpu;
         root["resolution"] = std::to_string(stats.width) + "x" + std::to_string(stats.height);
         root["renderResolution"] = std::to_string(stats.renderWidth) + "x" + std::to_string(stats.renderHeight);
         root["resolutionMode"] = stats.resolutionMode;

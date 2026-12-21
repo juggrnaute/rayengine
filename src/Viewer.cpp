@@ -12,6 +12,7 @@
 #include <rayengine/Input.h>
 #include "render/PostShaderPass.h"
 #include "render/CausticsView.h"
+#include "render/BindlessTable.h"
 #include "play/PlayerQuality.h"
 #include "render/Zeroed.h"
 #include "render/SceneDecals.h"
@@ -58,6 +59,8 @@
 #include "project/AssetRefresh.h"
 #include "assets/TextureCompress.h"
 #include "render/DeviceCheck.h"
+#include "render/DeviceFeatures.h"
+#include "render/VulkanMicromaps.h"
 #include "render/RayDenoiserSupport.h"
 #include "assets/CubeLut.h"
 #include "render/SceneFog.h"
@@ -262,6 +265,15 @@ namespace ray
         // driver have them.
         if (!device->queryFeatureSupport(nvrhi::Feature::RayTracingOpacityMicromap))
             log::info("Opacity micromaps: not supported by this GPU or driver (cutouts are traced without them, a little slower).");
+        else if (device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+        {
+            // (Before the first shader is made: render/VulkanMicromaps.)
+            const bool declared = m_options.declareVulkanMicromaps && DeclareVulkanMicromaps(device);
+            log::info("Opacity micromaps: on%s.", declared ? ", declared to Vulkan" : m_options.declareVulkanMicromaps ? "" : "; not declared to Vulkan (--vulkan-undeclared-micromaps)");
+        }
+        if (device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN)
+            log::info("Ray reordering: %s.", VulkanRayReordering(device) ? "on for bounce light"
+                : "not supported by this GPU or driver (bounce light costs more)");
         // RayDenoiser (raydenoiser-engine): its network runs on Shader Model 6.10's matrix operations, which only some
         // drivers have yet; everything else runs without them.
         log::info("RayDenoiser: %s.", QueryRayDenoiserSupport(device).Describe().c_str());
@@ -289,7 +301,7 @@ namespace ray
         nvrhi::BindlessLayoutDesc bindlessDesc;
         bindlessDesc.visibility = nvrhi::ShaderType::All;
         bindlessDesc.firstSlot = 0;
-        bindlessDesc.maxCapacity = 1024;
+        bindlessDesc.maxCapacity = kBindlessCapacity;
         bindlessDesc.registerSpaces = {
             nvrhi::BindingLayoutItem::RawBuffer_SRV(1),
             nvrhi::BindingLayoutItem::Texture_SRV(2),
@@ -537,7 +549,7 @@ namespace ray
                 const std::filesystem::path weights = m_options.rayDenoiser.empty()
                     ? app::GetDirectoryWithExecutable() / "raydenoiser.rdnn" : std::filesystem::path(m_options.rayDenoiser);
                 m_rayDenoiser = std::make_unique<RayDenoiserStage>();
-                const std::string why = m_rayDenoiser->Load(GetDevice(), *m_shaderFactory, weights.string(), m_options.rayDenoiserHalf);
+                const std::string why = m_rayDenoiser->Load(GetDevice(), *m_shaderFactory, weights.string(), m_options.rayDenoiserHalf, m_options.rayDenoiserHalfLayers, m_options.rayDenoiserJoinedInput, m_options.rayDenoiserWatch, m_options.rayDenoiserExposureFloor, m_options.rayDenoiserInputDither);
                 if (why.empty())
                     log::info("RayDenoiser: ready (%s).", m_rayDenoiser->Status().c_str());
                 else
@@ -1647,6 +1659,11 @@ namespace ray
             [this](const std::string& path, TextureUse use) { return TextureFile(path, use); },
             [this](const ShaderHeader& header, const MaterialValues& values) { return PackedTextures(header, values); });
         m_stats.sceneLoadParts.uploadMs = uploading.Milliseconds();
+        // (Said here, where it can still be read: what the frames after it would do is crash.)
+        if (const uint32_t used = m_descriptorTable->GetUsage().allocated;
+            BindlessTableOverflows(GetDevice()->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN, used))
+            log::error("Scene: its meshes and textures need %u places in the graphics card's table, more than the %u there are; "
+                       "what doesn't fit draws wrong or stops the graphics card.", used, kBindlessCapacity);
         if (micromaps)
         {
             m_micromapCache->EndUpload();
@@ -5149,7 +5166,7 @@ namespace ray
             [this] {
                 const GameGraphics g = CurrentGraphics();
                 return detail::GraphicsData{ uint32_t(g.display), g.vsync ? 1u : 0u, g.resolution, g.bounces, g.fogQuality,
-                    g.resolutionScale, g.textureQuality };
+                    g.resolutionScale, g.textureQuality, g.lightPicking };
             },
             [this](const detail::GraphicsData& data) {
                 GameGraphics g;
@@ -5160,6 +5177,7 @@ namespace ray
                 g.fogQuality = data.fogQuality;
                 g.resolutionScale = data.resolutionScale;
                 g.textureQuality = data.textureQuality;
+                g.lightPicking = data.lightPicking;
                 if (!m_graphicsFromGame)
                     m_modeBeforeGame = m_mode;   // (the editor's, put back on Stop)
                 m_graphicsFromGame = true;
@@ -5171,7 +5189,7 @@ namespace ray
             [this] {
                 const GameGraphics g = GraphicsDefaults().Clamped();
                 return detail::GraphicsData{ uint32_t(g.display), g.vsync ? 1u : 0u, g.resolution, g.bounces, g.fogQuality,
-                    g.resolutionScale, g.textureQuality };
+                    g.resolutionScale, g.textureQuality, g.lightPicking };
             },
             [this] { return m_playerChoseGraphics; });
         // Photo mode (ray::Graphics::TakePhoto).
@@ -6089,6 +6107,13 @@ namespace ray
                 renderer += " (" + std::to_string(m_settings.underwaterBounces) + " under water)";
         }
         m_stats.renderer = renderer;
+        if (m_stats.gpu.empty())   // (the same all session)
+        {
+            const nvrhi::GraphicsAPI api = GetDevice()->getGraphicsAPI();
+            m_stats.graphicsApi = api == nvrhi::GraphicsAPI::D3D12 ? "DirectX 12" : api == nvrhi::GraphicsAPI::VULKAN ? "Vulkan"
+                                : api == nvrhi::GraphicsAPI::D3D11 ? "DirectX 11" : "Metal";
+            m_stats.gpu = GraphicsCardName(GetDeviceManager()->GetRendererString());
+        }
         m_stats.bounces = m_settings.maxBounces;
         m_stats.instances = m_sceneLoaded && m_document ? m_document->InstanceCount() : 0;
         m_stats.entities = m_world.EntityCount();
@@ -6164,6 +6189,8 @@ namespace ray
             m_lastCamera = camera;
             m_lastRenderVersion = m_world.RenderVersion();
         }
+
+        m_settings.lightSamples = m_lightSamples;   // (the game's Light Picking)
 
         // The scene's height fog (the first Height Fog that is on): read every frame, it's a few
         // entities at most. A second one is reported once.
@@ -8351,6 +8378,7 @@ namespace ray
         g.resolution = uint32_t(m_resolution);
         g.resolutionScale = m_resolutionScale;
         g.bounces = m_settings.maxBounces;
+        g.lightPicking = m_lightSamples;
         g.fogQuality = m_fogQuality;
         g.textureQuality = m_textureQuality;
         return g.Clamped();
@@ -8363,7 +8391,8 @@ namespace ray
         SetQualityResolution(QualityResolution(g.resolution));
         SetResolutionScale(g.resolutionScale);
         SetMaxBounces(g.bounces);
-        m_fogQuality = g.fogQuality;   // (the fog is read every frame)
+        m_lightSamples = g.lightPicking;   // (both read every frame)
+        m_fogQuality = g.fogQuality;
         SetTextureQuality(g.textureQuality);
     }
 

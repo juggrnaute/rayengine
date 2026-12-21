@@ -65,7 +65,7 @@ RWTexture2D<float2> u_DlssSpecularMotionVectors  : register(u37);  // where what
 // composite's linear colour, and the blur's halfway image (FrostBlur.hlsl).
 RWTexture2D<float>  u_Frost                      : register(u24);
 RWTexture2D<float4> u_CompositeLinear            : register(u25);
-RWTexture2D<float4> u_FrostTemp                  : register(u26);  // the fog: rgb the light it adds, a how much it hides (1 - transmittance)
+RWTexture2D<float4> u_FrostTemp                  : register(u26);  // frosted glass's blur between its passes (FrostBlur.hlsl): rgb the first pass's, a the mask //  // the fog: rgb the light it adds, a how much it hides (1 - transmittance)
 SamplerState        s_FogLinear                  : register(s1);
 // Picking lights by power (lights and sky L3): the light list's running power totals (LightPower.hlsl,
 // LightPick.h).

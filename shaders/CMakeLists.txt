@@ -4,6 +4,7 @@ include("${CMAKE_SOURCE_DIR}/external/donut/compileshaders.cmake")
 
 set(RAY_SHADER_SOURCES
     Shaders.cfg
+    ShadersVulkan.cfg
     ShaderParameters.h
     SceneAccess.hlsli
     SceneTypes.h
@@ -42,6 +43,7 @@ set(RAY_SHADER_SOURCES
     lighting/PathTracer.hlsli
     lighting/PTInitialSampling.hlsl
     lighting/PTPathsDxr.hlsl
+    lighting/PTPathsReorder.hlsl
     lighting/GBufferDxr.hlsl
     lighting/GBufferCommon.hlsli
     lighting/UnitVector.hlsli
@@ -175,6 +177,21 @@ donut_compile_shaders(
     SHADERMAKE_OPTIONS "--compilerOptions=-enable-16bit-types"
     ${_dxil}
     ${_spirv})
+
+# The ones only Vulkan has (ShadersVulkan.cfg), into the same folder.
+if (DONUT_WITH_VULKAN)
+    donut_compile_shaders(
+        TARGET RayEngineShadersVulkan
+        CONFIG "${CMAKE_CURRENT_SOURCE_DIR}/ShadersVulkan.cfg"
+        SOURCES ShadersVulkan.cfg lighting/PTPathsReorder.hlsl
+        FOLDER "RayEngine"
+        INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}"
+        IGNORE_INCLUDES "donut/core/math/math.h" "cstdint" "cmath" "cstring" "ProjectSurfaceShaders.generated.hlsli"
+        SHADER_MODEL ${RAY_SHADER_MODEL}
+        SHADERMAKE_OPTIONS "--compilerOptions=-enable-16bit-types"
+        ${_spirv})
+    add_dependencies(RayEngineShaders RayEngineShadersVulkan)
+endif()
 
 # The engine's shader library, beside the compiled shaders: the engine reads its headers at run
 # time (the shader list, the material Inspector), and S3 compiles from it.

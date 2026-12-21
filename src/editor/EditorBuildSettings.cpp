@@ -422,6 +422,15 @@ namespace ray
                 changed = true;
             }
             ImGui::SetItemTooltip("%s", BouncesHelp(uint32_t(bounces)).c_str());
+            int lights = int(LightSamplesStep(g.lightPicking));
+            label("Light Picking");
+            const std::string lightsShown = std::to_string(LightSamplesAt(uint32_t(lights)));
+            if (ImGui::SliderInt("##lightPicking", &lights, 0, int(kLightSamplesSteps) - 1, lightsShown.c_str()))   // (five stops, as Bounces')
+            {
+                g.lightPicking = LightSamplesAt(uint32_t(lights));
+                changed = true;
+            }
+            ImGui::SetItemTooltip("%s", LightSamplesHelp(g.lightPicking).c_str());
             int fog = int(g.fogQuality);
             label("Fog Quality");
             if (ImGui::Combo("##fogQuality", &fog, "Low\0Medium\0High\0Ultra\0"))

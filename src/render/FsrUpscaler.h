@@ -1,9 +1,10 @@
 // RayEngine - AMD FidelityFX Super Resolution 3.1's upscaler (MIT; the FidelityFX SDK v1.1.4), a second way to
-// enlarge RayDenoiser's picture below Native (2026-12-06: how much of Performance's blur and ghosting does a
-// top-quality upscaler fix, with no training?). Its headers and AMD's own signed DLL downloaded at configure time
-// (CMakeLists.txt); the DLL (amd_fidelityfx_dx12.dll, copied beside the exe: the SDK requires applications to use it)
-// loaded when RayDenoiser loads. D3D12 only; on other builds it says why
-// not. It records into the frame's command list: nvrhi's states are set before and its bindings forgotten after.
+// enlarge RayDenoiser's picture, or at Native to anti-alias it (2026-12-06: how much of Performance's blur and ghosting does a
+// top-quality upscaler fix, with no training?). Windows: AMD's own signed DLLs, amd_fidelityfx_dx12.dll and
+// amd_fidelityfx_vk.dll (the SDK requires applications to use them), the one for the graphics API in use. Linux, where AMD
+// ships none: libray_fsr31.so, built from AMD's source (cmake/FsrLinux.cmake). Downloaded at configure time (CMakeLists.txt),
+// beside the program, opened when RayDenoiser loads; if it can't run it says why not, and RayDenoiser enlarges its picture
+// itself. It records into the frame's command list: nvrhi's states are set before and its bindings forgotten after.
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
 

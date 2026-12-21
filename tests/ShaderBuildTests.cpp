@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 #include <algorithm>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <regex>
@@ -521,4 +522,36 @@ TEST_CASE("Shader build: a pass left out this time keeps its key (the reference 
 
     std::error_code ec;
     std::filesystem::remove_all(work, ec);
+}
+
+TEST_CASE("Vulkan's reordered bounce light: its instructions are in its own file, and only there")
+{
+    // (A shader that declares them can't be loaded by a driver without the extension.)
+    const std::filesystem::path folder = std::filesystem::path(RAY_PRECOMPILED_SHADERS) / "spirv/lighting";
+    auto words = [&](const char* name) {
+        std::ifstream in(folder / name, std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<uint32_t> out(bytes.size() / 4);
+        std::memcpy(out.data(), bytes.data(), out.size() * 4);
+        return out;
+    };
+    const std::vector<uint32_t> reordered = words("PTPathsReorder.bin"), plain = words("PTPathsDxr.bin");
+    if (reordered.empty() || plain.empty())
+        return;   // (the engine's shaders aren't built here)
+    auto count = [](const std::vector<uint32_t>& code, uint32_t opcode, uint32_t capability = 0) {
+        size_t found = 0;
+        // (SPIR-V: five words of header, then instructions, each starting with its length and number.)
+        for (size_t i = 5; i < code.size() && (code[i] >> 16) != 0; i += code[i] >> 16)
+            if ((code[i] & 0xffffu) == opcode && (capability == 0 || (i + 1 < code.size() && code[i + 1] == capability)))
+                ++found;
+        return found;
+    };
+    REQUIRE(reordered[0] == 0x07230203u);
+    constexpr uint32_t kCapability = 17, kReorderNV = 5383;
+    CHECK(count(reordered, kCapability, kReorderNV) == 1);
+    CHECK(count(reordered, 5260) == 1);   // OpHitObjectTraceRayNV: the path's one ray
+    CHECK(count(reordered, 5279) == 1);   // OpReorderThreadWithHitObjectNV
+    CHECK(count(reordered, 5264) == 1);   // OpHitObjectExecuteShaderNV
+    CHECK(count(plain, kCapability, kReorderNV) == 0);
+    CHECK(count(plain, 5279) == 0);
 }

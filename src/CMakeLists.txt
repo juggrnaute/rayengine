@@ -57,6 +57,8 @@ set(RAY_SOURCES
     ConsoleWindow.cpp
     LogFile.h
     LogFile.cpp
+    WindowErrors.h
+    WindowErrors.cpp
     render/MeshLibrary.h
     render/MeshLibrary.cpp
     render/GpuScene.h
@@ -81,6 +83,7 @@ set(RAY_SOURCES
     render/SceneWind.h
     render/SceneWind.cpp
     render/ScenePost.h
+    render/BindlessTable.h
     render/ColourTemperature.cpp
     render/ColourTemperature.h
     render/ScenePost.cpp
@@ -132,6 +135,8 @@ set(RAY_SOURCES
     render/DlssMath.cpp
     render/FsrUpscaler.h
     render/FsrUpscaler.cpp
+    render/FsrUpscalerVulkan.h
+    render/FsrUpscalerVulkan.cpp
     scene/Flecs.h
     scene/Components.h
     scene/MeshTable.h
@@ -240,6 +245,8 @@ set(RAY_SOURCES
     project/ThirdParty.h
     project/AssetFiles.h
     project/AssetFiles.cpp
+    project/Trash.h
+    project/Trash.cpp
     project/Project.h
     project/Project.cpp
     project/FileWatcher.h
@@ -255,6 +262,11 @@ set(RAY_SOURCES
     render/DeviceCheck.h
     render/DeviceCheck.cpp
     render/RayDenoiserSupport.cpp
+    render/DeviceFeatures.cpp
+    render/VulkanMicromaps.h
+    render/VulkanMicromaps.cpp
+    render/VulkanLanes.h
+    render/VulkanLanes.cpp
     render/RayDenoiserFile.cpp
     render/RayDenoiserNetwork.cpp
     render/RayDenoiserTemporal.cpp
@@ -268,6 +280,7 @@ set(RAY_SOURCES
     stats/Profiler.h
     stats/Profiler.cpp
     stats/GpuMemory.h
+    stats/VideoMemoryHeaps.h
     stats/GpuMemory.cpp
     stats/GpuMemoryTally.h
     stats/GpuMemoryTally.cpp
@@ -408,6 +421,8 @@ set(RAY_SOURCES
     editor/ColorMath.h
     editor/FolderDialog.h
     editor/FolderDialog.cpp
+    editor/FolderPickerProgram.h
+    editor/FolderPickerProgram.cpp
     editor/ColorMath.cpp
     editor/EditorWidgets.h
     editor/EditorWidgets.cpp
@@ -529,6 +544,9 @@ if (NOT TARGET vorbis_enc)
     set_target_properties(vorbis_enc PROPERTIES FOLDER "Third Party")
 endif()
 target_link_libraries(RayEngineCore PUBLIC vorbis_enc)
+if (DONUT_WITH_VULKAN)
+    target_sources(RayEngineCore PRIVATE render/VulkanMicromapDeclarations.cpp)
+endif()
 # Packs compressed with zstd (project/PackFile): the copy Donut fetches and builds (with its KTX support).
 target_link_libraries(RayEngineCore PUBLIC libzstd_static)   # loading a project's code library (play/GameCode)
 find_package(Threads REQUIRED)
@@ -549,8 +567,14 @@ target_compile_definitions(RayEngineCore PUBLIC RAY_SHADERMAKE_PATH="$<TARGET_FI
 if (RAY_FSR_FOUND)
     target_compile_definitions(RayEngineCore PUBLIC RAYENGINE_WITH_FSR=1)
     target_include_directories(RayEngineCore PRIVATE "${RAY_FSR_DIR}/ffx-api/include")
-    # (Beside the exe, every configuration's: bin/. Game builds and the shareable build take every DLL there.)
-    configure_file("${RAY_FSR_DIR}/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll" "${CMAKE_BINARY_DIR}/bin/amd_fidelityfx_dx12.dll" COPYONLY)
+    if (WIN32)
+        # (Beside the exe, every configuration's: bin/. Game builds and the shareable build take every DLL there.)
+        configure_file("${RAY_FSR_DIR}/PrebuiltSignedDLL/amd_fidelityfx_dx12.dll" "${CMAKE_BINARY_DIR}/bin/amd_fidelityfx_dx12.dll" COPYONLY)
+        configure_file("${RAY_FSR_DIR}/PrebuiltSignedDLL/amd_fidelityfx_vk.dll" "${CMAKE_BINARY_DIR}/bin/amd_fidelityfx_vk.dll" COPYONLY)
+    else()
+        ray_add_fsr_library()
+        add_dependencies(RayEngineCore RayFsr)   # (opened as the engine runs: nothing links it)
+    endif()
 endif()
 # RayDenoiser's network (net8rq, with its learned keep, since 2026-12-14; net9rq before) beside the program, where the editor and the player
 # look for it and game builds take it from: copied from assets/raydenoiser each time the build is set up. A different
@@ -575,6 +599,9 @@ if (MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(RayEngineCore PUBLIC /MP)
 endif()
 if (UNIX AND NOT APPLE)
+    # Function names and line numbers in every build, as on Windows, so a crash report can name them
+    # (CrashHandler.cpp). They don't change the optimised code; a package leaves the line numbers out.
+    target_compile_options(RayEngineCore PUBLIC -g1)
     # NVRHI's Vulkan backend and core library reference each other.
     target_link_libraries(RayEngineCore PUBLIC "$<LINK_GROUP:RESCAN,nvrhi_vk,nvrhi>")
 endif()

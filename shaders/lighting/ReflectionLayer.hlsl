@@ -285,9 +285,34 @@ void Combine(uint2 pixel : SV_DispatchThreadID)
     if (!glass && (!PathIsSurfaceValid(surface) || !BrdfMirrorDirection(ToBrdfSurface(surface), dir, reflectance)))
         return;
 
+    // Frosted glass seen first: what it shows directly (a lamp, the sky) is blurred on its own after the denoiser, as
+    // wide as the glass spreads a reflection of something that far from it (FrostBlur.hlsl, ReflectAcross), not added
+    // here. Added here it was blurred with what's seen through the glass, as wide as that is far behind it: a lamp's
+    // reflection a soft disc over a far room, cut out where a post stood just behind the pane (2026-12-20).
+    // Its width in rendered pixels, in u_FrostSun's w (positive: handed over). Under a pixel wide, it stays here:
+    // sharp, it wants the denoiser's anti-aliasing. LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS: always here, as before.
+    bool handed = false;
+    if (glass && g_Const.debugView == 0 && (g_Const.testFlags2 & LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS) == 0)
+    {
+        const float4 frostSun = u_FrostSun[pixel];
+        if (frostSun.a < 0.0 && !ReadGlassMirror(pixel).inMirror)
+        {
+            const float pixelAngle = 2.0 * g_Const.camera.tanHalfFovY / g_Const.viewportSize.y;
+            const float away = u_LayerThrough[pixel].a;   // (to what it mirrors; 0: the sky)
+            const float width = min(away > 0.0 ? -frostSun.a * away / max((glassApparent + away) * pixelAngle, 1e-6)
+                                               : -frostSun.a / pixelAngle, 64.0);   // (GBufferCommon's c_MaxFrost)
+            if (width >= 1.0)
+            {
+                u_FrostSun[pixel] = float4(frostSun.rgb, width);
+                handed = true;
+            }
+        }
+    }
+
     // What it shows directly (reflected already): with the light seen directly, crisp as it is.
     const float4 lighting = u_Lighting[pixel];
-    u_Lighting[pixel] = float4(min(lighting.rgb + seen.rgb, 65504.0), lighting.a);
+    const float3 shown = handed ? 0.0 : seen.rgb;
+    u_Lighting[pixel] = float4(min(lighting.rgb + shown, 65504.0), lighting.a);
 
     // Its lighting: specular light, for the denoisers, at the reflection's distance.
     const float4 through = u_LayerThrough[pixel];
@@ -298,7 +323,7 @@ void Combine(uint2 pixel : SV_DispatchThreadID)
     {
         // (Glass or water over nothing, as deep water: no surface to carry it to the denoisers, so with
         // the light seen directly. DLSS-RR denoises it there too.)
-        u_Lighting[pixel] = float4(min(lighting.rgb + seen.rgb + light, 65504.0), lighting.a);
+        u_Lighting[pixel] = float4(min(lighting.rgb + shown + light, 65504.0), lighting.a);
         return;
     }
     float3 diffFactor, specFactor;

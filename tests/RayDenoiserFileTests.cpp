@@ -4,10 +4,13 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -238,4 +241,158 @@ TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) 
     CHECK(!file.countKeep);
     CHECK(file.blend);
     CHECK(file.lightBlend);
+}
+
+TEST_CASE("RayDenoiser files: FoldInputStep makes a joining layer's 8-bit weights again with the input's step folded in")
+{
+    const std::filesystem::path path = std::filesystem::path(RAY_SOURCE_DIR) / "assets" / "raydenoiser" / "raydenoiser.rdnn";
+    std::ifstream in(path, std::ios::binary);
+    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    RayDenoiserFile file;
+    REQUIRE(ParseRayDenoiserFile(bytes, file).empty());
+    size_t joining = file.layers.size();
+    for (size_t l = 0; l < file.layers.size(); ++l)
+        if (file.layers[l].name == "dec_conv1a")
+            joining = l;
+    REQUIRE(joining < file.layers.size());
+    const RayDenoiserLayer& layer = file.layers[joining];
+    REQUIRE(layer.parts.size() == 2);
+    const size_t outputs = layer.outPadded, first = layer.parts[0].padded;
+    std::vector<int8_t> folded;
+    std::vector<float> scales;
+
+    // With the input at the layer's own step there is nothing to fold: the file's own 8-bit weights, to a step (the
+    // file's were rounded from single precision, these from the half-precision copy).
+    const float own = layer.actTop / 127.f;
+    REQUIRE(FoldInputStep(file, joining, own, folded, scales));
+    REQUIRE(folded.size() == layer.weights8Bytes);
+    int worst = 0;
+    for (size_t i = 0; i < folded.size(); ++i)
+        worst = std::max(worst, std::abs(int(folded[i]) - int(int8_t(file.data[layer.weights8Offset + i]))));
+    CHECK(worst <= 1);
+
+    // At the input's finer step (enc_conv0's): what a sum comes to is unchanged. A first-part weight times the layer's
+    // step, and an input-part weight times the input's, are the old ones' to within the new rounding.
+    const float inputStep = file.layers[0].actTop / 127.f;
+    REQUIRE(inputStep < own);
+    std::vector<int8_t> plain;
+    std::vector<float> plainScales;
+    REQUIRE(FoldInputStep(file, joining, own, plain, plainScales));
+    REQUIRE(FoldInputStep(file, joining, inputStep, folded, scales));
+    double worstShare = 0;
+    for (size_t tap = 0; tap < 9; ++tap)
+        for (size_t c = 0; c < layer.in8; ++c)
+            for (size_t o = 0; o < outputs; ++o)
+            {
+                const size_t at = (tap * layer.in8 + c) * outputs + o;
+                // (What a byte of this input adds to the output, the layer scaling its sums by its own step.)
+                // (What a unit of this input's value adds to the output: a byte is value / its step, and the layer
+                // scales its sums by its own step.)
+                const double wasPerValue = double(plain[at]) * plainScales[o];
+                const double nowPerValue = double(folded[at]) * scales[o] * own / (c >= first ? inputStep : own);
+                const double step = std::max(double(scales[o]) * own / (c >= first ? inputStep : own),
+                                             double(plainScales[o]));
+                worstShare = std::max(worstShare, std::abs(nowPerValue - wasPerValue) / step);
+            }
+    CHECK(worstShare <= 1.01);
+
+    // Not a joining layer: refused.
+    CHECK_FALSE(FoldInputStep(file, 1, inputStep, folded, scales));
+    CHECK_FALSE(FoldInputStep(file, joining, 0.f, folded, scales));
+}
+
+TEST_CASE("RayDenoiser files: the watch's line says what a layer reads against its range")
+{
+    // Two channels of 1000 values each: the first up to 5 with 100 above the range, the second small.
+    uint32_t counts[8] = {};
+    const float a = 5.f, b = 0.5f;
+    std::memcpy(&counts[0], &a, 4);
+    counts[1] = 100; counts[2] = 50; counts[3] = 900;
+    std::memcpy(&counts[4], &b, 4);
+    counts[5] = 0; counts[6] = 350; counts[7] = 700;
+    const std::string line = DescribeRayDenoiserWatch("dec_conv1b", 3.43f, counts, 2, 1000);
+    CHECK(line.find("dec_conv1b reads up to 5.00, its range 3.43") != std::string::npos);
+    CHECK(line.find("5.00% of values above the range") != std::string::npos);
+    CHECK(line.find("20.0% under half a step") != std::string::npos);
+    CHECK(line.find("20.0% exactly zero") != std::string::npos);
+    CHECK(line.find("channel 0 (10.0% of it, up to 5.00)") != std::string::npos);
+    CHECK(line.find("channel 1") == std::string::npos);
+    CHECK(DescribeRayDenoiserWatch("enc_conv0", 1.f, counts, 2, 1000, 12).find("its first channels up to 5.00 0.50") != std::string::npos);
+}
+
+TEST_CASE("RayDenoiser's checks: the caster's settings ride above the checks' 32 bits")
+{
+    // Bits 32 to 35 go to MemoryStride's bits 26 to 29; no check's bit reaches them, and they don't reach Tests.
+    CHECK(RayDenoiserCasterBits(0) == 0u);
+    CHECK(RayDenoiserCasterBits(uint64_t(1) << 32) == (1u << 26));          // (the mark lasts 1 frame)
+    CHECK(RayDenoiserCasterBits(uint64_t(3) << 34) == (3u << 28));          // (keeps 2 frames)
+    CHECK(RayDenoiserCasterBits(0xFFFFFFFFull) == 0u);                      // (every check on: the settings untouched)
+    CHECK(RayDenoiserCasterBits(1048576u | 2097152u) == 0u);                // (the two that shared bits 20 and 21)
+    CHECK(RayDenoiserTestsWord((uint64_t(15) << 32) | 2097152u) == 2097152u);
+    // (The memory's channels, the history's stride, the exposure's floor and the dither keep bits 0 to 25.)
+    CHECK((RayDenoiserCasterBits(~uint64_t(0)) & 0x03FFFFFFu) == 0u);
+}
+
+TEST_CASE("RayDenoiser's checks: no check in the editor shares a bit with another, or with a setting Frame.hlsl reads")
+{
+    // (2026-12-20: "trust view shows the still count" and "still pixels use the depth tests" were Tests' bits 20 and
+    // 21, which were also how long the moving-caster rule's mark lasts: a day's checks were muddled by it.)
+    const std::filesystem::path source = RAY_SOURCE_DIR;
+    auto read = [](const std::filesystem::path& file) {
+        std::ifstream in(file, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    const std::string editor = read(source / "src/editor/EditorGraphicsSettings.cpp");
+    const std::string shader = read(source / "shaders/raydenoiser/Frame.hlsl");
+    REQUIRE_FALSE(editor.empty());
+    REQUIRE_FALSE(shader.empty());
+    uint32_t checks = 0;
+    size_t found = 0;
+    const std::regex flag(R"re(flag\("[^"]*",\s*([0-9]+)u,)re");
+    for (std::sregex_iterator it(editor.begin(), editor.end(), flag), end; it != end; ++it)
+    {
+        const uint64_t bit = std::stoull((*it)[1].str());
+        INFO(bit);
+        CHECK(bit <= 0xFFFFFFFFull);
+        CHECK((bit & (bit - 1)) == 0);                 // (one bit)
+        CHECK((checks & uint32_t(bit)) == 0u);         // (no other check's)
+        checks |= uint32_t(bit);
+        ++found;
+    }
+    CHECK(found >= 20);
+    // (Set by RayDenoiserTemporal, not a check in the list: 8, the history moved in Finish.)
+    CHECK((checks & 8u) == 0u);
+    // Every two-bit setting Frame.hlsl takes from Tests: clear of the checks.
+    const std::regex setting(R"re(g_Frame\.Tests >> ([0-9]+)\) & 3u)re");
+    size_t settings = 0;
+    for (std::sregex_iterator it(shader.begin(), shader.end(), setting), end; it != end; ++it)
+    {
+        const uint32_t at = uint32_t(std::stoul((*it)[1].str()));
+        INFO(at);
+        CHECK((checks & (3u << at)) == 0u);
+        ++settings;
+    }
+    CHECK(settings == 2);   // (the short average's length and band, bits 28 to 31)
+    // The two rules of 2026-12-20 have their checks.
+    CHECK((checks & 4194304u) != 0u);
+    CHECK((checks & 8388608u) != 0u);
+}
+
+TEST_CASE("RayDenoiser's same-ray test: the jitter's points ride in the view's word, a layer of halves each")
+{
+    // The view in the first byte, the points in the second; Frame.hlsl masks each.
+    CHECK(RayDenoiserViewWord(0, 16) == (16u << 8));
+    CHECK(RayDenoiserViewWord(2, 32) == ((32u << 8) | 2u));
+    CHECK((RayDenoiserViewWord(1, 72) & 255u) == 1u);
+    // More points than a byte holds: none handed over, the test off, one layer kept for the binding.
+    CHECK(RayDenoiserViewWord(1, 300) == 1u);
+    CHECK(RayDenoiserRayLayers(300) == 1u);
+    CHECK(RayDenoiserRayLayers(16) == 16u);
+    // A half a point: 16 points 32 bytes a pixel, 18 points 36, 23 points 46.
+    CHECK(RayDenoiserRayDepthBytes(1, 16) == 32u);
+    CHECK(RayDenoiserRayDepthBytes(1, 18) == 36u);
+    CHECK(RayDenoiserRayDepthBytes(1, 23) == 46u);
+    // (Native at 1080p: 66 MB. Performance, a quarter of the pixels and 32 points: the same.)
+    CHECK(RayDenoiserRayDepthBytes(1920u * 1080u, 16) == 66355200u);
+    CHECK(RayDenoiserRayDepthBytes(960u * 540u, 32) == 33177600u);
 }

@@ -171,6 +171,7 @@ static const uint c_PsrMaxGlass = 6;            // glass surfaces followed: thro
 // line where it changes over). The first glass the camera meets is always looked through (below).
 static const float c_GlassPickBand = 0.3;
 static const float c_TooDeepToSee = 0.01;       // inside water or glass, a floor letting less than this through is too deep to see
+static const float c_FrostReflectSpread = 4.0;  // a frosted pane's reflection against one of its surfaces' spread of what's seen through
 static const float c_MaxFrost = 64.0;           // the widest frosted glass blur, in pixels (each way)
 
 bool IsMirrorLike(SurfaceHit hit)
@@ -428,6 +429,7 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
     float frostSpreadAt = 0;
     float3 glassReflection = 0;     // the part of `seen` that glass and water in front reflect (u_GlassReflection)
     float3 frostSun = 0;            // the sun through frosted glass, as its glow (u_FrostSun: added after the blur)
+    float frostReflect = 0;         // how far frosted glass seen first spreads what it reflects, an angle (u_FrostSun's w)
     RandomState coverRng = RandomStart(pixel, g_Const.frameIndex, 53);   // (foam's partial cover, W2)
     while (traced.found && g_Const.enablePsr != 0 && !lean)
     {
@@ -559,6 +561,7 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
                 {
                     // The window gives it up: its own reflection's glow and sky, as glass behind glass.
                     windowHeld = false;
+                    frostReflect = 0.0;
                     RayDesc mirrored;
                     mirrored.Origin = OffsetRayOrigin(windowAt, windowNormal);
                     mirrored.Direction = windowDir;
@@ -581,6 +584,11 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
                         mirrorWater = float4(hit.position, PackMirrorWaterDirection(rayDir));
                     // (A window: the water behind it may take this over, above.)
                     windowHeld = firstMirror && !hit.simulated;
+                    // (Frosted: its reflection blurred apart from what's seen through it, FrostBlur.hlsl's
+                    // ReflectAcross. A mirror turns a ray by twice what its surface is tilted, a pane seen
+                    // through by about half per surface: four times one surface's spread.)
+                    if (firstMirror && !hit.simulated && mirrorCount == 0 && straight)
+                        frostReflect = c_FrostReflectSpread * c_FrostSpread * hit.material.roughness * hit.material.roughness;
                     windowAt = hit.position;
                     windowNormal = hit.geometryNormal;
                     windowDir = reflected;
@@ -809,7 +817,9 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
     // (w: 2 where the surface found is inside water or solid glass, seen through its surface: the path
     // tracer's paths from it take the Water's Underwater Bounces, PTInitialSampling.hlsl; 1 elsewhere.)
     u_GlassReflection[pixel] = float4(min(glassReflection, 65504.0), insideGlass && traced.found ? 2 : 1);
-    u_FrostSun[pixel] = float4(min(frostSun, 65504.0), 1);
+    // (w: the reflection's spread, negative: not a width yet. The reflection layer's Combine makes it one, in pixels and
+    // positive, where it hands the reflection to the blur.)
+    u_FrostSun[pixel] = float4(min(frostSun, 65504.0), -frostReflect);
     u_GlassMirror[pixel] = glassMirror;
     if (glassMirror.w < 0.0)
         u_MirrorWater[pixel] = mirrorWater;

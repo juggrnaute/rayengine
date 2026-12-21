@@ -230,7 +230,7 @@ TEST_CASE("Options: light picking (by power by default, the light tree on reques
     Options options;
     REQUIRE(Parse({}, options));
     CHECK(options.lightPicking == 1);     // from the power table
-    CHECK(options.lightCandidates == 0);  // (8)
+    CHECK(options.lightCandidates == 0);  // (as the game's Light Picking)
     CHECK(options.capturePath.empty());
     CHECK(options.captureSkip == 32);
     CHECK(options.captureAccumulate == 1000);
@@ -355,4 +355,67 @@ TEST_CASE("Options: the editor's development menus are hidden unless --developer
     Options shown;
     REQUIRE(Parse({ "--project", "Game", "--developer-menus" }, shown));
     CHECK(shown.developerMenus);
+}
+
+TEST_CASE("Options: --raydenoiser-half-layers takes a list of layer names")
+{
+    Options options;
+    REQUIRE(Parse({ "--raydenoiser-half-layers", "enc_conv0,dec_conv1b,,bottleneck" }, options));
+    CHECK(options.rayDenoiserHalfLayers == std::vector<std::string>{ "enc_conv0", "dec_conv1b", "bottleneck" });
+    CHECK_FALSE(options.rayDenoiserHalf);
+    Options none;
+    REQUIRE(Parse({}, none));
+    CHECK(none.rayDenoiserHalfLayers.empty());
+}
+
+TEST_CASE("Options: --vulkan-undeclared-micromaps")
+{
+    Options options;
+    CHECK(options.declareVulkanMicromaps);
+    REQUIRE(Parse({ "--vulkan-undeclared-micromaps" }, options));
+    CHECK_FALSE(options.declareVulkanMicromaps);
+}
+
+TEST_CASE("Options: --raydenoiser-joined-input")
+{
+    Options options;
+    REQUIRE(Parse({}, options));
+    CHECK_FALSE(options.rayDenoiserJoinedInput);
+    REQUIRE(Parse({ "--raydenoiser-joined-input" }, options));
+    CHECK(options.rayDenoiserJoinedInput);
+}
+
+TEST_CASE("Options: --raydenoiser-watch names a layer")
+{
+    Options options;
+    REQUIRE(Parse({ "--raydenoiser-watch", "dec_conv1b" }, options));
+    CHECK(options.rayDenoiserWatch == "dec_conv1b");
+    CHECK_FALSE(Parse({ "--raydenoiser-watch" }, options));
+}
+
+TEST_CASE("Options: --raydenoiser-exposure-floor takes a share under 1")
+{
+    Options options;
+    REQUIRE(Parse({}, options));
+    CHECK(options.rayDenoiserExposureFloor < 0.f);   // (the engine's own)
+    REQUIRE(Parse({ "--raydenoiser-exposure-floor", "0" }, options));
+    CHECK(options.rayDenoiserExposureFloor == 0.f);
+    REQUIRE(Parse({ "--raydenoiser-exposure-floor", "0.25" }, options));
+    CHECK(options.rayDenoiserExposureFloor == doctest::Approx(0.25f));
+    CHECK_FALSE(Parse({ "--raydenoiser-exposure-floor", "1.5" }, options));
+    CHECK_FALSE(Parse({ "--raydenoiser-exposure-floor", "abc" }, options));
+}
+
+TEST_CASE("Options: --raydenoiser-input-dither takes off, light or all")
+{
+    Options options;
+    REQUIRE(Parse({}, options));
+    CHECK(options.rayDenoiserInputDither == -1);   // (the engine's own)
+    REQUIRE(Parse({ "--raydenoiser-input-dither", "off" }, options));
+    CHECK(options.rayDenoiserInputDither == 0);
+    REQUIRE(Parse({ "--raydenoiser-input-dither", "light" }, options));
+    CHECK(options.rayDenoiserInputDither == 1);
+    REQUIRE(Parse({ "--raydenoiser-input-dither", "all" }, options));
+    CHECK(options.rayDenoiserInputDither == 2);
+    CHECK_FALSE(Parse({ "--raydenoiser-input-dither", "some" }, options));
 }

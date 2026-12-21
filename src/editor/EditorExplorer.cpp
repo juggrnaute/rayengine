@@ -1320,7 +1320,7 @@ namespace ray
 #ifdef _WIN32
         ImGui::TextUnformatted("They go to the Recycle Bin with their .meta files, so they can be restored from there.");
 #else
-        ImGui::TextUnformatted("They are deleted with their .meta files. This can't be undone.");
+        ImGui::TextUnformatted("They go to the Trash with their .meta files, so they can be restored from there.");
 #endif
         if (anyPrefab || anyFolder)
             ImGui::TextUnformatted("Instances of a deleted prefab stay in scenes as placeholders until it's back.");

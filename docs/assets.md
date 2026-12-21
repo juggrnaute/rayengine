@@ -97,10 +97,11 @@ MyGame/
   when not set: the project's name and the engine's icon.
 - `graphics`: the game's graphics settings the first time a player starts it (File > Build Settings >
   Graphics, since 2026-10-27): `display` (`Fullscreen`, `Windowed`), `vsync`, `resolution`
-  (`Native`, `Quality`, `Balanced`, `Performance`), `bounces` (0 to 4: how many times light bounces; 0 is direct light only), `fogQuality`
+  (`Native`, `Quality`, `Balanced`, `Performance`), `bounces` (0 to 4: how many times light bounces; 0 is direct light only), `lightPicking`
+  (2, 4, 8, 16 or 32, 8 by default: how many lights each pixel weighs up), `fogQuality`
   (`Low` to `Ultra`: every Fog whose Quality is `Global` follows it), `textureQuality` (`Full`, `Half`,
   `Quarter`: the textures' size in video memory). Left out while they're the
-  engine's defaults (full screen, vsync, Balanced, 3 bounces, High fog). A
+  engine's defaults (full screen, vsync, Balanced, 3 bounces, light picking 8, High fog). A
   `smokeDetail` written before 2026-11-02 is ignored: the smoke is always at its finest now.
 - `navigation`: `true` when the project uses navigation (View > Navigation > Use Navigation: the
   editor's view and the game's meshes at Play); left out while off, as in a new project.

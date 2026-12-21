@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
+#include "stats/VideoMemoryHeaps.h"
 #include "stats/EngineStats.h"
 #include "stats/GpuMemoryTally.h"
 
@@ -114,4 +115,19 @@ TEST_CASE("Memory: what isn't counted is the driver's total less the list, and t
     REQUIRE(memory["groups"].size() == 1);
     CHECK(memory["groups"][0]["name"].asString() == "Textures");
     CHECK(memory["groups"][0]["items"][1]["screenSized"].asBool());
+}
+
+TEST_CASE("Video memory on Vulkan: the heaps on the card added up, the computer's left out")
+{
+    uint64_t used = 1, budget = 1;
+    // A card listed in two parts, and the computer's memory.
+    CHECK(SumVideoMemory({ { true, 3000, 11000 }, { false, 500, 32000 }, { true, 20, 200 } }, used, budget));
+    CHECK(used == 3020);
+    CHECK(budget == 11200);
+    // Nothing on the card, or a driver that gives no figures: not known, not "0 of 0".
+    CHECK_FALSE(SumVideoMemory({ { false, 500, 32000 } }, used, budget));
+    CHECK_FALSE(SumVideoMemory({ { true, 0, 0 } }, used, budget));
+    CHECK_FALSE(SumVideoMemory({}, used, budget));
+    CHECK(used == 0);
+    CHECK(budget == 0);
 }

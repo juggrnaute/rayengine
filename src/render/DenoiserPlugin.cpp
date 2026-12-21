@@ -267,6 +267,24 @@ namespace ray
             CloseLibrary(m_library);
     }
 
+    void DenoiserPlugin::VulkanExtensions(std::vector<std::string>& instance, std::vector<std::string>& device) const
+    {
+        if (!m_plugin || !m_started || m_api != nvrhi::GraphicsAPI::VULKAN)
+            return;
+        auto take = [](uint32_t (*list)(const char**, uint32_t), std::vector<std::string>& into) {
+            if (!list)
+                return;
+            const uint32_t count = list(nullptr, 0);
+            std::vector<const char*> names(count, nullptr);
+            const uint32_t written = count ? list(names.data(), count) : 0;
+            for (uint32_t i = 0; i < written && i < count; ++i)
+                if (names[i] && *names[i] && std::find(into.begin(), into.end(), names[i]) == into.end())
+                    into.emplace_back(names[i]);
+        };
+        take(m_plugin->VulkanInstanceExtensions, instance);
+        take(m_plugin->VulkanDeviceExtensions, device);
+    }
+
     bool DenoiserPlugin::BeforeDevice(nvrhi::GraphicsAPI api, bool windowed, bool verbose, uint32_t preset)
     {
         m_api = api;
@@ -423,6 +441,12 @@ namespace ray
 #else
         (void)exitCode;
 #endif
+    }
+
+    void AddDenoiserPluginVulkanExtensions(std::vector<std::string>& optionalInstance, std::vector<std::string>& optionalDevice)
+    {
+        if (DenoiserPlugin* plugin = LoadedDenoiserPlugin())
+            plugin->VulkanExtensions(optionalInstance, optionalDevice);
     }
 
     DenoiserPlugin* OfferedDenoiserPlugin()

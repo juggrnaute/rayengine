@@ -527,7 +527,9 @@ namespace ray
             nvrhi::BindingSetItem::StructuredBuffer_SRV(2, m_exposure),
             nvrhi::BindingSetItem::Texture_SRV(3, m_gradingTable),
             nvrhi::BindingSetItem::Texture_SRV(4, m_dirt ? m_dirt : m_black.Get()),
-            nvrhi::BindingSetItem::Texture_SRV(5, m_down.size() >= 2 ? m_down[1].Get() : m_black.Get()),
+            // (Not while that level is what's being written: read and written by one step breaks Vulkan's rules.
+            // Only the last step reads it.)
+            nvrhi::BindingSetItem::Texture_SRV(5, m_down.size() >= 2 && target != m_down[1] ? m_down[1].Get() : m_black.Get()),
             nvrhi::BindingSetItem::Texture_SRV(6, m_depth ? m_depth : m_noDepth.Get()),
             nvrhi::BindingSetItem::Texture_SRV(7, m_sunVisibility && target != m_sunVisibility ? m_sunVisibility.Get() : m_black.Get()),
         };

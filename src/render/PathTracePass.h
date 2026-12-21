@@ -59,8 +59,9 @@ namespace ray
         // the author's laptop), where the GPU and driver can make it. Off: the compute version (View > Debug >
         // Measurements > Camera's Pass Through a Compute Shader).
         bool gbufferPipeline = true;
-        // Shader Execution Reordering in the pipelines' surface rays (LIGHTING_TEST_REORDER), DirectX 12
-        // only: the default since 2026-10-30 (the author's laptop: the frame 22.0 to 20.5 ms). Off: View >
+        // Shader Execution Reordering in the pipelines' surface rays (LIGHTING_TEST_REORDER): the
+        // default since 2026-10-30 (DirectX 12; on Vulkan bounce light's, where the driver can: VulkanRayReordering).
+        // the author's RTX 4070 SUPER, terrain benchmark, DirectX 12, 2026-12-19: bounce light 3.13 ms, about 11 without. Off: View >
         // Debug > Measurements > Don't Reorder Rays.
         bool reorderRays = true;
         bool cameraNoReorder = true;    // the camera's rays not reordered (LIGHTING_TEST2_CAMERA_NO_REORDER), the default since 2026-12-16; off: Camera's Rays Reordered
@@ -95,14 +96,19 @@ namespace ray
         bool testNoContactLook = false;       // LIGHTING_TEST2_NO_CONTACT_LOOK: a measurement, no look for ground touching water going in
         bool testNothingPastGlass = false;    // LIGHTING_TEST2_NOTHING_PAST_GLASS: a measurement, the view not followed through water and glass
         bool testSkyStill = false;            // LIGHTING_TEST2_SKY_STILL: no-surface pixels' motion zero, as before 2026-12-13
+        bool testFrostNotBlurred = false;     // frosted glass's blur not run: what it would blur, to look at (LightingPass.cpp's frost)
+        bool testFrostReflectionWithGlass = false;   // LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS: frosted glass's reflection blurred with what's seen through it, as before 2026-12-20
+        bool testFrostReadsEdges = false;     // LIGHTING_TEST2_FROST_READS_EDGES: frosted glass's blur reads the glass's edge pixels too, as before 2026-12-20
         bool testFrostEachFrame = false;      // LIGHTING_TEST2_FROST_EACH_FRAME: frosted glass's width from each frame alone, as before 2026-12-13
         // The training-data capture's targets (src/capture/Capture.cpp): the camera's jitter within a
         // pixel even with no DLSS-RR, so frames added up are anti-aliased.
         bool captureJitter = false;
         // Light Picking (docs/plans/nvidia-optional.md step 2; LightTree.h's LIGHT_PICKING_*): how each pixel's
-        // candidate lights are picked. 1, from the power table: the default; 2, from the light tree. And how many
-        // candidates from the light list are drawn per pixel (0: 8).
+        // candidate lights are picked. 1, from the power table: the default; 2, from the light tree. How many
+        // candidates from the light list are drawn per pixel: the game's Light Picking (GameGraphics.h), unless
+        // lightCandidates (a measurement's, --light-candidates) says another number (0: it doesn't).
         uint32_t lightPicking = 1;
+        uint32_t lightSamples = 8;
         uint32_t lightCandidates = 0;
         bool testDiNoBrdfRay = false;          // no BRDF ray at all (sharp reflections of the sky and of glowing surfaces noisier)
         bool testDiBrdfEverywhere = false;     // LIGHTING_TEST2_DI_BRDF_EVERYWHERE: the BRDF ray from rough surfaces too, as before 2026-11-13
@@ -173,7 +179,7 @@ namespace ray
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
-        uint32_t rayDenoiserTests = 0;  // RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
+        uint64_t rayDenoiserTests = 0;  // (bits 32 on: the moving-caster rule's settings, RayDenoiserTemporal::SetTests) RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
         float rayDenoiserHold = 0.f;    // RayDenoiser's check: a fixed share of the history kept after the network
         float rayDenoiserUpscaleHistory = 16.f;   // RayDenoiser's enlarging below Native: its history counts as at most this many frames
         bool rayDenoiserEnlargePicture = true;   // a network trained on the jittered samples hands the enlarging its blended picture (off: its estimate, which flickers; 2026-12-06)

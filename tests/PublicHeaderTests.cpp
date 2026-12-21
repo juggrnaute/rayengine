@@ -313,3 +313,22 @@ TEST_CASE("Public headers: the guide's examples are compiled")
     }
     CHECK(blocks >= 3);
 }
+
+// A game's code is built by another compiler's standard library (Visual Studio's), whose headers include
+// each other differently: a public header that uses something from <algorithm> includes it itself
+// (2026-12-20: Graphics.h's std::clamp built here through another header and failed in Visual Studio).
+TEST_CASE("Public headers: each includes <algorithm> itself where it uses it")
+{
+    const char* const uses[] = { "std::clamp(", "std::min(", "std::max(", "std::sort(", "std::find(", "std::swap(" };
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(std::filesystem::path(RAY_SOURCE_DIR) / "include" / "rayengine"))
+    {
+        if (entry.path().extension() != ".h")
+            continue;
+        const std::string text = ReadFile(entry.path());
+        for (const char* use : uses)
+        {
+            INFO(entry.path().filename().string() << " uses " << use);
+            CHECK((text.find(use) == std::string::npos || text.find("#include <algorithm>") != std::string::npos));
+        }
+    }
+}

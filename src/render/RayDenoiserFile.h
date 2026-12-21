@@ -102,6 +102,26 @@ namespace ray
     // Reads and checks a .rdnn file's bytes (no GPU: tested). Empty if it's usable, else why not, in plain words.
     std::string ParseRayDenoiserFile(const std::vector<uint8_t>& bytes, RayDenoiserFile& file);
 
+    // An 8-bit layer of two parts whose second is the network's input: its 8-bit weights and scales made again from
+    // its half-precision ones so that the input part can be read at the input's own step (inputStep: its first
+    // reader's range / 127) while the layer still scales its sums by its own (actTop / 127): the input part's weights
+    // times inputStep / the layer's step, then each output channel rounded to 8 bits at its largest (as
+    // export_engine.py's pack; oidn_unet.py's option split_input trains the same). The same layout as the file's.
+    // Why: rounded again at the layer's coarser step, the input's light banded in a smooth falloff (the author,
+    // 2026-12-19); summing the parts apart cured it at 0.23 ms, this at none. A scale moved between a layer's input
+    // and its weights is cross-layer equalization's idea (Nagel et al., "Data-Free Quantization Through Weight
+    // Equalization and Bias Correction", ICCV 2019). False if the layer isn't such a one.
+    bool FoldInputStep(const RayDenoiserFile& file, size_t layer, float inputStep, std::vector<int8_t>& weights8,
+                       std::vector<float>& scales);
+
+    // --raydenoiser-watch's line for the log, from Watch.hlsl's counts (4 a channel: the largest value's bits, how
+    // many above the range, how many under half a step, how many not zero; values: how many a channel): what the
+    // layer reads against the range it rounds in, the share cut off at the top and the share rounded to nothing, and
+    // the channels cut off most.
+    // listFirst: also each of the first channels' largest value (the network's input: its light comes first).
+    std::string DescribeRayDenoiserWatch(const std::string& layer, float top, const uint32_t* counts, uint32_t channels,
+                                         uint64_t values, uint32_t listFirst = 0);
+
     // A frame as tools/denoiser/export_engine.py --frame writes it: "RDIN", version 1, width, height (multiples of
     // 16), the input's channels and the output's, then the input and PyTorch's output, single precision, pixel after
     // pixel with their channels side by side.
@@ -161,4 +181,28 @@ namespace ray
     RayDenoiserPictureDifference CompareRayDenoiserPictures(const float* reference, const float* engine,
                                                             uint32_t engineChannels, size_t pixels);
 
+    // RayDenoiser's Development checks as the editor keeps them, 64 bits: the low 32 are Frame.hlsl's Tests; bits 32
+    // to 35 the moving-caster rule's two settings (the frames its mark lasts, the frames it keeps), which go to the
+    // shader in MemoryStride's bits 26 to 29 (Frame.hlsl's CasterFrames, CasterRestart). Tests is full, and until
+    // 2026-12-20 the settings shared its bits 20 and 21 with two checks (the still count's view, the still pixels'
+    // depth tests): ticking a check changed a setting, and picking a setting ticked a check.
+    // The same-ray test's depths (Frame.hlsl's SameRayUpdate): a half a pixel for each point of the camera's jitter,
+    // an image with a layer a point. `phases` above 255 can't be handed over (the View word's second byte): the test
+    // is off, and one layer is kept for the binding.
+    [[nodiscard]] constexpr uint32_t RayDenoiserRayPhases(uint32_t jitterPhases) { return jitterPhases <= 255u ? jitterPhases : 0u; }
+    [[nodiscard]] constexpr uint32_t RayDenoiserRayLayers(uint32_t jitterPhases)
+    {
+        return RayDenoiserRayPhases(jitterPhases) != 0u ? RayDenoiserRayPhases(jitterPhases) : 1u;
+    }
+    [[nodiscard]] constexpr uint64_t RayDenoiserRayDepthBytes(uint64_t pixels, uint32_t jitterPhases)
+    {
+        return pixels * RayDenoiserRayLayers(jitterPhases) * 2u;
+    }
+    // Frame.hlsl's View: the view in its first byte, the jitter's points in its second (JitterPhases).
+    [[nodiscard]] constexpr uint32_t RayDenoiserViewWord(uint32_t view, uint32_t jitterPhases)
+    {
+        return (view & 255u) | (RayDenoiserRayPhases(jitterPhases) << 8);
+    }
+    [[nodiscard]] constexpr uint32_t RayDenoiserTestsWord(uint64_t checks) { return uint32_t(checks); }
+    [[nodiscard]] constexpr uint32_t RayDenoiserCasterBits(uint64_t checks) { return uint32_t((checks >> 32) & 15u) << 26; }
 }

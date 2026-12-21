@@ -2264,7 +2264,7 @@ namespace ray
         if (!out)
             return;
         // (No program to ask: the defaults, as ray::GraphicsSettings has them.)
-        *out = self.m_getGraphics ? self.m_getGraphics() : detail::GraphicsData{ 0, 1, 2, 3, 2, 100, 0 };
+        *out = self.m_getGraphics ? self.m_getGraphics() : detail::GraphicsData{ 0, 1, 2, 3, 2, 100, 0, 8 };
     }
 
     void GameRuntime::ApiSetGraphics(void* engine, const detail::GraphicsData* settings)
@@ -2297,7 +2297,7 @@ namespace ray
     {
         const GameRuntime& self = *static_cast<GameRuntime*>(engine);
         if (out)
-            *out = self.m_graphicsDefaults ? self.m_graphicsDefaults() : detail::GraphicsData{ 0, 1, 2, 3, 2, 100, 0 };
+            *out = self.m_graphicsDefaults ? self.m_graphicsDefaults() : detail::GraphicsData{ 0, 1, 2, 3, 2, 100, 0, 8 };
     }
 
     int GameRuntime::ApiPlayerChoseGraphics(void* engine)

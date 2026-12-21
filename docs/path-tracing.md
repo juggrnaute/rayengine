@@ -356,12 +356,14 @@ same: the same shadows, the same bounce, the same mood. So there's far less tens
 performance and the look an artist chose: the scene is lit once, for how it should look, and the
 quality settings decide how sharply that look is drawn.
 
-Six settings change the picture, the same in the editor (Edit > Graphics Settings) and in a game's
+Seven settings change the picture, the same in the editor (Edit > Graphics Settings) and in a game's
 settings menu (Display and VSync are there too, but don't). **Resolution Scale** and **Resolution**
 make the picture softer and save the most time; **Fog Quality** makes the fog coarser; **Texture
 Quality** makes textures blurrier to save video memory rather than time. All four leave the lighting
 as it is. **Bounces** is the exception: turning it down darkens places lit only by bounced light (at
-0 there is none), so it's best decided once for a game rather than used as a speed setting.
+0 there is none), so it's best decided once for a game rather than used as a speed setting. **Light
+Sampling** sits between: it trades noise for speed, but on its lowest steps small lights among many can look
+dimmer, so check those scenes before offering them.
 
 ## How real-time rendering got here
 

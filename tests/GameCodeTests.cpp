@@ -1622,16 +1622,19 @@ TEST_CASE("Game code: ray::Graphics and ray::Game::Quit reach the program throug
     CHECK(data.bounces == 3);
     CHECK(data.vsync == 1);
     CHECK(data.fogQuality == 2);
+    CHECK(data.lightPicking == 8);   // (the default)
     // With one: what it says, and what the game sets.
-    detail::GraphicsData stored{ 1, 0, 3, 2, 1, 100, 1 };
+    detail::GraphicsData stored{ 1, 0, 3, 2, 1, 100, 1, 32 };
     runtime.SetGraphicsHooks([&] { return stored; }, [&](const detail::GraphicsData& set) { stored = set; });
     api->getGraphics(api->engine, &data);
     CHECK(data.resolution == 3);
     CHECK(data.textureQuality == 1);
-    const detail::GraphicsData changed{ 0, 1, 1, 4, 3, 100, 2 };
+    CHECK(data.lightPicking == 32);
+    const detail::GraphicsData changed{ 0, 1, 1, 4, 3, 100, 2, 16 };
     api->setGraphics(api->engine, &changed);
     CHECK(stored.resolution == 1);
     CHECK(stored.fogQuality == 3);
+    CHECK(stored.lightPicking == 16);    // (Light Picking, API version 48)
     CHECK(stored.textureQuality == 2);   // (Texture Quality, API version 30)
     CHECK(stored.bounces == 4);
     // The game's defaults, and whether the player chose: none without a program to ask.
@@ -1640,7 +1643,7 @@ TEST_CASE("Game code: ray::Graphics and ray::Game::Quit reach the program throug
     CHECK(api->playerChoseGraphics(api->engine) == 0);
     bool chose = false;
     runtime.SetGraphicsHooks([&] { return stored; }, [&](const detail::GraphicsData& set) { stored = set; chose = true; },
-        [] { return detail::GraphicsData{ 0, 1, 3, 2, 3, 100, 0 }; }, [&] { return chose; });
+        [] { return detail::GraphicsData{ 0, 1, 3, 2, 3, 100, 0, 4 }; }, [&] { return chose; });
     api->graphicsDefaults(api->engine, &data);
     CHECK(data.resolution == 3);
     CHECK(data.bounces == 2);

@@ -3,6 +3,7 @@
 
 #include "editor/GraphicsHelp.h"
 
+#include "project/GameGraphics.h"
 #include "render/DlssMath.h"
 #include "render/SceneFog.h"
 #include "stats/EngineStats.h"
@@ -37,6 +38,20 @@ namespace ray
         }
         text += " Every Fog whose Quality is Global follows this; a Fog given a Quality of its own keeps it.";
         return text;
+    }
+
+    std::string LightSamplesHelp(uint32_t samples)
+    {
+        samples = ClampedLightSamples(samples);
+        const char* what = samples < 8 ? " Faster and noisier than the default, 8; small lights among many can look dimmer."
+                           : samples > 8 ? " Cleaner where there are many lights than the default, 8, for more frame time (32: about a "
+                                           "millisecond more on a fast card at 1920 x 1080; more on a slower one)."
+                                         : " The default.";
+        return "How many of the scene's lights each pixel weighs up before it picks the one it's lit by: " + std::to_string(samples)
+            + "." + what
+            + " It only changes the frame time and how accurate the light is in scenes with many lights; in a scene with few lights it "
+              "may not make any difference. The sun, the sky and bounce light don't follow it (bounce light has a setting of its own, "
+              "Bounces).";
     }
 
     const char* TextureQualityName(uint32_t quality)

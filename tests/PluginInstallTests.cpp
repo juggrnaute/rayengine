@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <fstream>
 #include <thread>
 
@@ -203,3 +204,29 @@ TEST_CASE("Plugin install: in the background, with a status to show")
     CHECK(fs::exists(folder / "model.bin"));
     fs::remove_all(folder);
 }
+
+#ifndef _WIN32
+TEST_CASE("Plugin install: the system's tools take a named file out of a real zip archive (Linux: bsdtar or unzip)")
+{
+    // (Made with the system's zip; skipped where there's none, or where neither bsdtar nor unzip is installed.)
+    const fs::path folder = fs::temp_directory_path() / "ray-plugin-unzip";
+    fs::remove_all(folder);
+    fs::create_directories(folder / "in" / "lib");
+    fs::create_directories(folder / "out");
+    Write(folder / "in" / "lib" / "maker.so", "the maker's library");
+    Write(folder / "in" / "lib" / "other.txt", "not asked for");
+    const std::string zip = "cd \"" + (folder / "in").string() + "\" && zip -q -r ../maker.zip lib >/dev/null 2>&1";
+    if (std::system(zip.c_str()) != 0 ||
+        (std::system("command -v bsdtar >/dev/null 2>&1") != 0 && std::system("command -v unzip >/dev/null 2>&1") != 0))
+    {
+        MESSAGE("no zip, or neither bsdtar nor unzip: skipped");
+        return;
+    }
+    std::string error;
+    CHECK(SystemInstallTools().unzip(folder / "maker.zip", { "lib/maker.so" }, folder / "out", error));
+    CHECK(error.empty());
+    CHECK(fs::exists(folder / "out" / "lib" / "maker.so"));
+    CHECK_FALSE(fs::exists(folder / "out" / "lib" / "other.txt"));
+    fs::remove_all(folder);
+}
+#endif

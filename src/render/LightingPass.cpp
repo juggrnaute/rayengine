@@ -3,6 +3,7 @@
 
 #include "render/LightingPass.h"
 #include "render/RayDenoiserStage.h"
+#include "render/DeviceFeatures.h"
 #include "stats/GpuMemoryTally.h"
 
 #include <chrono>
@@ -237,11 +238,22 @@ namespace ray
             return prepared;
         if (!prepared.libraries.Load(factory, "rayengine/lighting/PTPathsDxr", surfaceShaders, apart))
             return prepared;
+        // Vulkan: the ray generation shader that regroups rays by what they hit, where the driver can (DirectX 12's does
+        // it itself). Not there (a project's shaders compiled by an engine before it): the plain one.
+        nvrhi::ShaderHandle rayGen;
+        if (VulkanRayReordering(m_device))
+        {
+            prepared.libraries.reordered = factory.CreateShaderLibrary("rayengine/lighting/PTPathsReorder.hlsl", nullptr);
+            if (prepared.libraries.reordered)
+                rayGen = prepared.libraries.reordered->getShader("RayGenInitial", nvrhi::ShaderType::RayGeneration);
+        }
         const PipelineLibraries& libraries = prepared.libraries;
+        if (!rayGen)
+            rayGen = libraries.Shader("RayGenInitial", nvrhi::ShaderType::RayGeneration);
         nvrhi::rt::PipelineDesc desc;
         desc.globalBindingLayouts = { m_layout, m_bindlessLayout };
         desc.shaders = {
-            { "RayGenInitial", libraries.Shader("RayGenInitial", nvrhi::ShaderType::RayGeneration), nullptr },
+            { "RayGenInitial", rayGen, nullptr },
             { "Miss", libraries.Shader("Miss", nvrhi::ShaderType::Miss), nullptr },
         };
         for (uint32_t i = 0; i < surfaceShaders; ++i)
@@ -482,9 +494,12 @@ namespace ray
         m_gbufferPipeline = nullptr;
         m_ptInitialPipeline = nullptr;
         m_compositePipeline = create("rayengine/lighting/Composite.hlsl", m_layout);
+        m_frostMaskPipeline = create("rayengine/lighting/FrostBlur.hlsl", m_layout, "BlurMask");
         m_frostHorizontalPipeline = create("rayengine/lighting/FrostBlur.hlsl", m_layout, "BlurHorizontal");
         m_frostVerticalPipeline = create("rayengine/lighting/FrostBlur.hlsl", m_layout, "BlurVertical");
-        if (!m_frostHorizontalPipeline || !m_frostVerticalPipeline)
+        m_frostReflectAcrossPipeline = create("rayengine/lighting/FrostBlur.hlsl", m_layout, "ReflectAcross");
+        m_frostReflectDownPipeline = create("rayengine/lighting/FrostBlur.hlsl", m_layout, "ReflectDown");
+        if (!m_frostMaskPipeline || !m_frostHorizontalPipeline || !m_frostVerticalPipeline)
             log::warning("The frosted glass blur's shaders didn't load: frosted glass will look clear in real time.");
         // The reflection layer (sharp reflections step 2): bounce light leaves its light to it, so it is
         // as needed as the passes above.
@@ -1267,6 +1282,11 @@ namespace ray
             | (settings.testWaterSmooth4 ? LIGHTING_TEST2_WATER_SMOOTH_4 : 0u)
             | (settings.testWaterHardEdge ? LIGHTING_TEST2_WATER_HARD_EDGE : 0u)
             | (settings.testFrostEachFrame ? LIGHTING_TEST2_FROST_EACH_FRAME : 0u)
+            | (settings.testFrostReadsEdges ? LIGHTING_TEST2_FROST_READS_EDGES : 0u)
+            // (Also where the blur won't run to add it: the measurement, or its shaders missing.)
+            | (settings.testFrostReflectionWithGlass || settings.testFrostNotBlurred || !m_frostReflectAcrossPipeline
+                   || !m_frostReflectDownPipeline || !m_frostMaskPipeline || !m_frostHorizontalPipeline || !m_frostVerticalPipeline
+               ? LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS : 0u)
             | (settings.testSkyStill ? LIGHTING_TEST2_SKY_STILL : 0u)
             | (settings.testMirrorFogFixed ? LIGHTING_TEST2_MIRROR_FOG_FIXED : 0u)
             | (settings.testNoFarFog ? LIGHTING_TEST2_NO_FAR_FOG : 0u)
@@ -1289,14 +1309,14 @@ namespace ray
         // PathLoadLightInfo), one candidate of it per pixel beside the list's.
         constants.sun = settings.sun;
         const bool sun = shader::SunEnabled(settings.sun);
-        // What light picking and bounce light read (OwnLightSettings): 8 candidates from the list, 1 of the sun, the
+        // What light picking and bounce light read (OwnLightSettings): Light Picking's candidates from the list, 1 of the sun, the
         // sky's and the rays along the reflection as set, a shadow ray checking the choice, rays from 1 mm; 1 new
         // path a pixel.
         constants.own.firstLocalLight = 0;
         constants.own.localLightCount = m_lightCount;
         constants.own.sunPresent = sun ? 1u : 0u;
         constants.own.skyPresent = skyLight ? 1u : 0u;
-        constants.own.localCandidates = m_lightCount == 0 ? 0u : 8u;
+        constants.own.localCandidates = m_lightCount == 0 ? 0u : settings.lightSamples;
         constants.own.sunCandidates = sun ? 1u : 0u;
         constants.own.skyCandidates = skyLight ? settings.diEnvironmentSamples : 0u;
         constants.own.rayCandidates = settings.testDiNoBrdfRay ? 0u : settings.diBrdfSamples;
@@ -1551,11 +1571,29 @@ namespace ray
         // Before it, the blur spread each pixel's noise into a disc wider than the network's reach, which it kept as detail,
         // new every frame (2026-12-07: rough glass "all noise over time ... like white noise").
         auto frost = [&]() {
-            if (!m_frostHorizontalPipeline || !m_frostVerticalPipeline)
+            // (A measurement, Frosted Glass Not Blurred: the picture the blur would read, left as it is.)
+            if (!m_frostMaskPipeline || !m_frostHorizontalPipeline || !m_frostVerticalPipeline || settings.testFrostNotBlurred)
                 return;
             GpuScope timing(m_profiler, commandList, "Frosted glass");
+            // (Each pass reads what the one before wrote, through one binding set: nvrhi places a barrier between two
+            // passes only when the set changes, so without these they may overlap. The mask's pass clears the colours
+            // the first blur writes: overlapping, it left 8 x 8 blocks of black in the glass, new every frame (the author,
+            // 2026-12-20). As RayDenoiserTemporal::Dispatch, 2026-12-04.)
+            runOutput(m_frostMaskPipeline);   // (which pixels the blur reads: those inside the glass)
+            nvrhi::utils::TextureUavBarrier(commandList, m_frostTemp);
             runOutput(m_frostHorizontalPipeline);
+            nvrhi::utils::TextureUavBarrier(commandList, m_frostTemp);
+            nvrhi::utils::TextureUavBarrier(commandList, m_output);
             runOutput(m_frostVerticalPipeline);
+            // What the glass reflects, blurred on its own and added (ReflectAcross; the working picture free again).
+            if (m_frostReflectAcrossPipeline && m_frostReflectDownPipeline)
+            {
+                nvrhi::utils::TextureUavBarrier(commandList, m_frostTemp);
+                nvrhi::utils::TextureUavBarrier(commandList, m_output);
+                runOutput(m_frostReflectAcrossPipeline);
+                nvrhi::utils::TextureUavBarrier(commandList, m_frostTemp);
+                runOutput(m_frostReflectDownPipeline);
+            }
         };
         if (!useRayDenoiser)
             frost();

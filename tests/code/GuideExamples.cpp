@@ -1087,6 +1087,8 @@ struct SettingsMenu
     ray::Object scaleText;          // says the scale: "75%"
     ray::Object bouncesSlider;      // Minimum 0, Maximum 4, Whole Numbers: 0 is direct light only
     ray::Object bouncesText;        // says how many
+    ray::Object lightSlider;        // Minimum 0, Maximum 4, Whole Numbers: 2, 4, 8, 16, 32
+    ray::Object lightText;          // shows the light picking's number
     ray::Object fogSlider;          // Minimum 0, Maximum 3, Whole Numbers: Low to Ultra
     ray::Object fogText;            // names the fog's quality
     ray::Object textureSlider;      // Minimum 0, Maximum 2, Whole Numbers: Quarter to Full
@@ -1094,7 +1096,7 @@ struct SettingsMenu
     unsigned long long ranOnFrame = 0;   // (not listed: when the system last ran)
 };
 RAY_COMPONENT(SettingsMenu, fullScreenToggle, vsyncToggle, resolutionSlider, resolutionText, scaleSlider, scaleText,
-    bouncesSlider, bouncesText, fogSlider, fogText, textureSlider, textureText);
+    bouncesSlider, bouncesText, lightSlider, lightText, fogSlider, fogText, textureSlider, textureText);
 
 RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
 {
@@ -1106,17 +1108,26 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
     ray::Label* scaleValue = menu.scaleText.Get<ray::Label>();
     ray::Slider* bounces = menu.bouncesSlider.Get<ray::Slider>();
     ray::Label* bouncesValue = menu.bouncesText.Get<ray::Label>();
+    ray::Slider* light = menu.lightSlider.Get<ray::Slider>();
+    ray::Label* lightValue = menu.lightText.Get<ray::Label>();
     ray::Slider* fog = menu.fogSlider.Get<ray::Slider>();
     ray::Label* fogName = menu.fogText.Get<ray::Label>();
     ray::Slider* texture = menu.textureSlider.Get<ray::Slider>();
     ray::Label* textureName = menu.textureText.Get<ray::Label>();
     if (!fullScreen || !vsync || !resolution || !resolutionName || !scale || !scaleValue || !bounces || !bouncesValue
-        || !fog || !fogName || !texture || !textureName)
+        || !light || !lightValue || !fog || !fogName || !texture || !textureName)
         return;   // a field not dragged in yet
     // Just opened (it runs only while its Screen is on: it didn't run last frame): show what's set now.
     const bool opened = ray::Time::Frame() != menu.ranOnFrame + 1;
     menu.ranOnFrame = ray::Time::Frame();
     ray::GraphicsSettings settings = ray::Graphics::Get();
+    // Light Picking's slider stops at 2, 4, 8, 16 and 32: 0 to 4.
+    auto lightStep = [](int samples) {
+        int step = 0;
+        while (step < 4 && (2 << (step + 1)) <= samples)
+            ++step;
+        return step;
+    };
     if (opened)
     {
         fullScreen->on = settings.display == ray::DisplayMode::Fullscreen;
@@ -1124,11 +1135,13 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         resolution->value = float(3 - uint32_t(settings.resolution));   // (the slider's right end: Native, the sharpest)
         scale->value = float(settings.resolutionScale);
         bounces->value = float(settings.bounces);
+        light->value = float(lightStep(settings.lightPicking));
         fog->value = float(uint32_t(settings.fogQuality));
         texture->value = float(2 - uint32_t(settings.textureQuality));   // (the slider's right end: Full)
     }
     const bool changed = fullScreen->Changed() || vsync->Changed() || resolution->Changed()
-        || scale->Changed() || bounces->Changed() || fog->Changed() || texture->Changed();
+        || scale->Changed() || bounces->Changed() || light->Changed() || fog->Changed()
+        || texture->Changed();
     if (changed)
     {
         settings.display = fullScreen->on ? ray::DisplayMode::Fullscreen : ray::DisplayMode::Windowed;
@@ -1136,6 +1149,7 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         settings.resolution = ray::RenderResolution(3 - uint32_t(resolution->value));
         settings.resolutionScale = int(scale->value);
         settings.bounces = int(bounces->value);
+        settings.lightPicking = 2 << int(light->value);
         settings.fogQuality = ray::FogQuality(uint32_t(fog->value));
         settings.textureQuality = ray::TextureQuality(2 - uint32_t(texture->value));
         ray::Graphics::Set(settings);   // (Texture Quality reads the textures again: a short pause)
@@ -1154,6 +1168,8 @@ RAY_SYSTEM(UseSettingsMenu, ray::Phase::Input, (SettingsMenu& menu))
         scaleValue->text = (std::to_string(int(scale->value)) + "%").c_str();
     if (opened || bounces->Changed())
         bouncesValue->text = std::to_string(int(bounces->value)).c_str();
+    if (opened || light->Changed())
+        lightValue->text = std::to_string(2 << int(light->value)).c_str();
     if (opened || fog->Changed())
     {
         static const char* const names[] = { "Low", "Medium", "High", "Ultra" };

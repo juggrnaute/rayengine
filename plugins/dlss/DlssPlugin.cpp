@@ -14,6 +14,8 @@
 
 #include <rayengine/DenoiserPlugin.h>
 
+#include "ViewportSlots.h"
+
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -77,7 +79,7 @@ namespace
     uint32_t g_preset = 0;
     ID3D12Device* g_device = nullptr;
     std::string g_status = "DLSS Ray Reconstruction: not started";
-    const sl::ViewportHandle g_viewport(0);
+    ViewportSlots g_viewports;   // which of Streamline's viewports a frame uses (ViewportSlots.h: why more than one)
     sl::FrameToken* g_lastFrame = nullptr;   // the last frame denoised: its present is marked when the next begins
     bool g_saidFailure = false;  // a failed frame is said once, not sixty times a second
 
@@ -165,6 +167,50 @@ namespace
         return true;
     }
 
+    // The graphics memory Streamline and DLSS ask for, made and let go here, as Donut's integration does. Without
+    // these Streamline puts what it lets go in the same queue it never works through (ViewportSlots.h): an old DLSS
+    // instance's memory would stay until the program quits. Let go at once is safe: the plugin frees an instance
+    // only when the graphics card has finished with it.
+    sl::Resource AllocateResource(const sl::ResourceAllocationDesc* wanted, void* device)
+    {
+        sl::Resource made = {};
+        ID3D12Resource* resource = nullptr;
+        if (!wanted || !device
+            || FAILED(static_cast<ID3D12Device*>(device)->CreateCommittedResource(static_cast<const D3D12_HEAP_PROPERTIES*>(wanted->heap),
+                D3D12_HEAP_FLAG_NONE, static_cast<const D3D12_RESOURCE_DESC*>(wanted->desc), D3D12_RESOURCE_STATES(wanted->state), nullptr,
+                IID_PPV_ARGS(&resource))))
+        {
+            Log(1, "DLSS Ray Reconstruction: the graphics card had no memory for what it asked");
+            return made;
+        }
+        made.type = wanted->type;
+        made.native = resource;
+        return made;
+    }
+
+    void ReleaseResource(sl::Resource* resource, void*)
+    {
+        if (resource && resource->native)
+            static_cast<IUnknown*>(resource->native)->Release();
+    }
+
+    // A viewport the graphics card has finished with: the images Streamline was told about for it are untold, and
+    // its DLSS instance freed.
+    void FreeViewport(uint32_t number)
+    {
+        const sl::ViewportHandle viewport(number);
+        const sl::BufferType types[] = {
+            sl::kBufferTypeMotionVectors, sl::kBufferTypeDepth, sl::kBufferTypeScalingInputColor, sl::kBufferTypeAlbedo,
+            sl::kBufferTypeSpecularAlbedo, sl::kBufferTypeNormalRoughness, sl::kBufferTypeSpecularMotionVectors,
+            sl::kBufferTypeSpecularHitDistance, sl::kBufferTypeTransparencyLayer, sl::kBufferTypeScalingOutputColor,
+        };
+        sl::ResourceTag tags[10];
+        for (uint32_t i = 0; i < 10; ++i)
+            tags[i] = sl::ResourceTag(nullptr, types[i], sl::ResourceLifecycle::eValidUntilPresent);
+        Ok(slSetTag(viewport, tags, 10, nullptr), "slSetTag (clearing)");
+        Ok(slFreeResources(sl::kFeatureDLSS_RR, viewport), "slFreeResources");
+    }
+
     int32_t BeforeDevice(const RayDenoiserHost* host)
     {
         g_log = host->log;
@@ -192,6 +238,8 @@ namespace
         preferences.renderAPI = sl::RenderAPI::eD3D12;
         preferences.applicationId = 1;   // (Streamline's default for an application without an id of NVIDIA's)
         preferences.flags |= sl::PreferenceFlags::eUseManualHooking;
+        preferences.allocateCallback = &AllocateResource;
+        preferences.releaseCallback = &ReleaseResource;
         static const sl::Feature features[] = { sl::kFeatureDLSS_RR, sl::kFeaturePCL };
         preferences.featuresToLoad = features;
         preferences.numFeaturesToLoad = uint32_t(sizeof(features) / sizeof(features[0]));
@@ -270,11 +318,10 @@ namespace
 
         // The frame, as Streamline counts them, with the markers its frame bookkeeping expects (as Donut's loop
         // sets them around a frame; its present is marked when the next frame begins, above).
-        // The frame before this one has been shown by now: Streamline is told so. It never sees the engine's
-        // present itself (nothing of the engine's swap chain goes through it), and without it its own bookkeeping
-        // and clearing-up never run: it says "presentCommon() was not observed" in its log, and the leftovers
-        // brought the program down on exit (the author's laptop, 2026-12-08). Donut's loop marks every present the same
-        // way, which is why the built-in path never showed it.
+        // The frame before this one has been shown by now: its present is marked, as Donut's loop marks every one.
+        // (For NVIDIA's latency statistics only: Streamline's own clearing-up goes by presents through its swap
+        // chain, which it never sees here, so "presentCommon() was not observed" stays in its log. ViewportSlots.h:
+        // how the plugin does without.)
         if (g_lastFrame)
         {
             slPCLSetMarker(sl::PCLMarker::ePresentStart, *g_lastFrame);
@@ -288,6 +335,13 @@ namespace
         slPCLSetMarker(sl::PCLMarker::eSimulationStart, *token);
         slPCLSetMarker(sl::PCLMarker::eSimulationEnd, *token);
         slPCLSetMarker(sl::PCLMarker::eRenderSubmitStart, *token);
+
+        // Full resolution (DLAA) or the mode the render size was asked for. (Sizes that differ without a mode asked
+        // for can't be DLAA: Quality's, the nearest.) Another mode or size takes another viewport.
+        const bool enlarging = frame->outputWidth != frame->renderWidth || frame->outputHeight != frame->renderHeight;
+        const sl::DLSSMode mode = !enlarging ? sl::DLSSMode::eDLAA
+            : frame->mode == RAY_DENOISER_MODE_NATIVE ? sl::DLSSMode::eMaxQuality : Mode(frame->mode);
+        const sl::ViewportHandle viewport(g_viewports.For(uint32_t(mode), frame->outputWidth, frame->outputHeight, frame->frameIndex, &FreeViewport));
 
         // The camera (row vectors; the matrices without the jitter, which is given apart, in pixels).
         sl::Constants constants;
@@ -316,17 +370,13 @@ namespace
         constants.orthographicProjection = sl::Boolean::eFalse;
         constants.motionVectorsDilated = sl::Boolean::eFalse;
         constants.motionVectorsJittered = sl::Boolean::eFalse;
-        ok = Ok(slSetConstants(constants, *token, g_viewport), "slSetConstants") && ok;
+        ok = Ok(slSetConstants(constants, *token, viewport), "slSetConstants") && ok;
 
-        // Full resolution (DLAA) or the mode the render size was asked for; the matrices it needs to move
-        // reflections. (Sizes that differ without a mode asked for can't be DLAA: Quality's, the nearest.)
-        const bool enlarging = frame->outputWidth != frame->renderWidth || frame->outputHeight != frame->renderHeight;
-        const sl::DLSSMode mode = !enlarging ? sl::DLSSMode::eDLAA
-            : frame->mode == RAY_DENOISER_MODE_NATIVE ? sl::DLSSMode::eMaxQuality : Mode(frame->mode);
+        // The matrices it needs to move reflections.
         sl::DLSSDOptions options = Options(mode, frame->outputWidth, frame->outputHeight);
         options.worldToCameraView = Matrix(frame->worldToView);
         options.cameraViewToWorld = Matrix(frame->viewToWorld);
-        ok = Ok(slDLSSDSetOptions(g_viewport, options), "slDLSSDSetOptions") && ok;
+        ok = Ok(slDLSSDSetOptions(viewport, options), "slDLSSDSetOptions") && ok;
 
         // The images. The reflections' motion: DLSS-RR takes it either as the specular hit distance or as specular
         // motion vectors, one or the other (Streamline refuses both, and then has neither): the motion vectors
@@ -355,9 +405,9 @@ namespace
             tag(frame->specularHitDistance, sl::kBufferTypeSpecularHitDistance, renderExtent);
         tag(frame->fogLayer, sl::kBufferTypeTransparencyLayer, renderExtent);   // the fog: added in front, not denoised
         tag(frame->output, sl::kBufferTypeScalingOutputColor, outputExtent);
-        ok = Ok(slSetTag(g_viewport, tags, count, static_cast<sl::CommandBuffer*>(frame->commandList)), "slSetTag") && ok;
+        ok = Ok(slSetTag(viewport, tags, count, static_cast<sl::CommandBuffer*>(frame->commandList)), "slSetTag") && ok;
 
-        const sl::BaseStructure* inputs[] = { &g_viewport };
+        const sl::BaseStructure* inputs[] = { &viewport };
         ok = Ok(slEvaluateFeature(sl::kFeatureDLSS_RR, *token, inputs, 1, static_cast<sl::CommandBuffer*>(frame->commandList)),
             "slEvaluateFeature") && ok;
         slPCLSetMarker(sl::PCLMarker::eRenderSubmitEnd, *token);
@@ -373,27 +423,13 @@ namespace
 
     void Shutdown(void)
     {
-        // An orderly end, so NVIDIA's DLSS library has nothing left to let go of when the program exits (it crashed
-        // in its own exit code on the author's laptop, 2026-12-08, twice: once with the feature freed but the tags left,
-        // once with neither). The engine has waited for the graphics card to finish first. In order: the images
-        // Streamline was told about are untold (as Donut's integration does before it shuts down), the feature's
-        // own resources are freed, then Streamline itself.
+        // The engine has waited for the graphics card to finish first. Every DLSS instance made is freed, then
+        // Streamline ends. Only where frames were denoised: before that Streamline has nothing to untell or free,
+        // and before it has the device asking it to is a fault (quitting while the editor was still starting).
         g_lastFrame = nullptr;
+        g_viewports.FreeAll(&FreeViewport);
         if (g_started)
-        {
-            const sl::BufferType types[] = {
-                sl::kBufferTypeMotionVectors, sl::kBufferTypeDepth, sl::kBufferTypeScalingInputColor, sl::kBufferTypeAlbedo,
-                sl::kBufferTypeSpecularAlbedo, sl::kBufferTypeNormalRoughness, sl::kBufferTypeSpecularMotionVectors,
-                sl::kBufferTypeSpecularHitDistance, sl::kBufferTypeTransparencyLayer, sl::kBufferTypeScalingOutputColor,
-            };
-            sl::ResourceTag tags[10];
-            for (uint32_t i = 0; i < 10; ++i)
-                tags[i] = sl::ResourceTag(nullptr, types[i], sl::ResourceLifecycle::eValidUntilPresent);
-            Ok(slSetTag(g_viewport, tags, 10, nullptr), "slSetTag (clearing)");
-            if (g_available)
-                Ok(slFreeResources(sl::kFeatureDLSS_RR, g_viewport), "slFreeResources");
             Ok(slShutdown(), "slShutdown");
-        }
         g_started = false;
         g_available = false;
         g_device = nullptr;

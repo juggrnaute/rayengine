@@ -115,3 +115,21 @@ TEST_CASE("Denoiser plugin: the frame's camera is the engine's, its matrices eac
         identity = identity && std::abs(frame.clipToPrevClip[i] - (i % 5 == 0 ? 1.f : 0.f)) < 1e-6f;
     CHECK_FALSE(identity);
 }
+
+TEST_CASE("Denoiser plugin: on Vulkan, the extensions it asks for once started; none on DirectX 12")
+{
+    std::string said;
+    std::unique_ptr<DenoiserPlugin> plugin = DenoiserPlugin::Open(RAY_TEST_PLUGIN_PATH, said);
+    REQUIRE(plugin);
+    std::vector<std::string> instance, device;
+    plugin->VulkanExtensions(instance, device);
+    CHECK(instance.empty());   // (not started yet)
+    REQUIRE(plugin->BeforeDevice(nvrhi::GraphicsAPI::D3D12, true, false, 0));
+    plugin->VulkanExtensions(instance, device);
+    CHECK(instance.empty());   // (DirectX 12: nothing to ask for)
+    REQUIRE(plugin->BeforeDevice(nvrhi::GraphicsAPI::VULKAN, true, false, 0));
+    device.push_back("VK_TEST_device_one");   // (one already asked for isn't added twice)
+    plugin->VulkanExtensions(instance, device);
+    CHECK(instance == std::vector<std::string>{ "VK_TEST_instance_one", "VK_TEST_instance_two" });
+    CHECK(device == std::vector<std::string>{ "VK_TEST_device_one", "VK_TEST_device_two" });
+}

@@ -35,6 +35,7 @@ namespace ray
         g.resolution = 0;
         g.resolutionScale = 100;
         g.bounces = 4;
+        g.lightPicking = kLightSamplesMost;
         g.fogQuality = 3;
         g.textureQuality = 0;
         return g.Clamped();
@@ -48,6 +49,7 @@ namespace ray
         c.resolution = std::min(c.resolution, 3u);
         c.resolutionScale = std::clamp(c.resolutionScale, 50u, 100u);
         c.bounces = std::min(c.bounces, 4u);
+        c.lightPicking = ClampedLightSamples(c.lightPicking);
         c.fogQuality = std::min(c.fogQuality, 3u);
         c.textureQuality = std::min(c.textureQuality, 2u);
         return c;
@@ -62,6 +64,7 @@ namespace ray
         json["resolution"] = kResolutions[s.resolution];
         json["resolutionScale"] = s.resolutionScale;
         json["bounces"] = s.bounces;
+        json["lightPicking"] = s.lightPicking;
         json["fogQuality"] = kFogQualities[s.fogQuality];
         json["textureQuality"] = kTextureQualities[s.textureQuality];
         return json;
@@ -80,6 +83,8 @@ namespace ray
             settings.resolutionScale = uint32_t(std::clamp(json["resolutionScale"].asInt(), 50, 100));
         if (json["bounces"].isIntegral())
             settings.bounces = uint32_t(std::clamp(json["bounces"].asInt(), 0, 4));
+        if (json["lightPicking"].isIntegral())
+            settings.lightPicking = ClampedLightSamples(uint32_t(std::max(json["lightPicking"].asInt(), 0)));
         Named(json["fogQuality"], kFogQualities, settings.fogQuality);
         Named(json["textureQuality"], kTextureQualities, settings.textureQuality);
         // (A "smokeDetail" from before 2026-11-02 is left: the smoke is always at its finest now.)

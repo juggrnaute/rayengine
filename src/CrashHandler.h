@@ -1,12 +1,12 @@
-// RayEngine - crash reports. When the engine crashes on Windows, it prints what happened and where
+// RayEngine - crash reports. When the engine crashes, it prints what happened and where
 // (the call stack, with function names and source lines from the build's debug symbols) to the
-// terminal, and writes RayEngine-crash.dmp next to where it was started, which Visual Studio can
-// open. Without this a crash closes the window silently.
+// terminal and the log file. On Windows it also writes RayEngine-crash.dmp, which Visual Studio can
+// open; on Linux the system keeps its own core dump where it is set up to. Without this a crash closes the window silently.
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
 
 namespace ray
 {
-    // Call once, first thing in main. Does nothing on other platforms (yet).
+    // Call once, first thing in main. Windows and Linux.
     void InstallCrashHandler();
 }

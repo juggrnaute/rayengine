@@ -25,6 +25,7 @@
 
 #include "ConsoleWindow.h"
 #include "CrashHandler.h"
+#include "WindowErrors.h"
 #include "LogFile.h"
 #include "Version.h"
 #include "project/PlayerSettings.h"
@@ -32,6 +33,7 @@
 #include "GameBuild.h"
 #include "Options.h"
 #include "render/DenoiserPlugin.h"
+#include "render/DeviceFeatures.h"
 #include "Viewer.h"
 #include "player/Player.h"
 #include "project/AssetMeta.h"
@@ -135,11 +137,16 @@ namespace
             log::EnableOutputToMessageBox(false);
             // (A denoiser plugin, if the game ships one, started before each try's device: render/DenoiserPlugin.h.)
             ray::StartDenoiserPlugin(app::GetDirectoryWithExecutable() / "plugins", tries[i], true, false, 0);
+            app::DeviceCreationParameters tryParams = params;
+#if DONUT_WITH_VULKAN
+            // (Vulkan: the extensions the plugin asks for, turned on where the driver has them.)
+            ray::AddDenoiserPluginVulkanExtensions(tryParams.optionalVulkanInstanceExtensions, tryParams.optionalVulkanDeviceExtensions);
+#endif
             app::DeviceManager* manager = app::DeviceManager::Create(tries[i]);
             std::string problem;
             if (!manager)
                 problem = std::string("This build has no ") + name + ".";
-            else if (!manager->CreateWindowDeviceAndSwapChain(params, title.c_str()))
+            else if (!manager->CreateWindowDeviceAndSwapChain(tryParams, title.c_str()))
                 problem = std::string("Couldn't create the graphics device (") + name + ").";
             else
                 problem = ray::DeviceProblem(manager->GetDevice());
@@ -148,6 +155,7 @@ namespace
 #endif
             if (problem.empty())
             {
+                ray::LogWindowErrors();
                 if (i > 0)
                     log::info("Running on %s.", name);
                 api = tries[i];
@@ -247,10 +255,10 @@ int main(int argc, char** argv)
         else
             log::warning("--quality %s: native, quality, balanced or performance.", options.playerQuality.c_str());
     }
-    log::info("Graphics: %s, vsync %s, resolution scale %u%%, %s resolution, %u bounces, fog %s, textures %s.",
+    log::info("Graphics: %s, vsync %s, resolution scale %u%%, %s resolution, %u bounces, light picking %d, fog %s, textures %s.",
         graphics.display == ray::GameGraphics::Display::Windowed ? "windowed" : "full screen", graphics.vsync ? "on" : "off",
         graphics.resolutionScale, ray::QualityResolutionName(ray::QualityResolution(graphics.resolution)), graphics.bounces,
-        ray::GraphicsToJson(graphics)["fogQuality"].asCString(), ray::GraphicsToJson(graphics)["textureQuality"].asCString());
+        ray::GraphicsToJson(graphics)["lightPicking"].asInt(), ray::GraphicsToJson(graphics)["fogQuality"].asCString(), ray::GraphicsToJson(graphics)["textureQuality"].asCString());
 
     app::DeviceCreationParameters params;
     params.backBufferWidth = options.width;
@@ -267,6 +275,7 @@ int main(int argc, char** argv)
     params.enableNvrhiValidationLayer = options.debugLayer;
     params.startFullscreen = graphics.display == ray::GameGraphics::Display::Fullscreen;
     params.startMaximized = false;
+    ray::RequestDeviceFeatures(params);   // (Vulkan: its network's cooperative matrices, where the driver has them)
     app::DeviceManager* deviceManager = CreateDevice(params, title, options.api, !apiGiven);
     if (!deviceManager)
         return 1;

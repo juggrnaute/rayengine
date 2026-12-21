@@ -27,8 +27,15 @@ namespace ray
         // Reads the weights (.rdnn, tools/denoiser/export_engine.py) and makes the passes. Empty if it can run, else
         // why not, in plain words (shown as the Denoiser list's tooltip).
         // half: every layer in half precision (--raydenoiser-half); else the layers trained for 8 bits run in 8 bits.
+        // halfLayers: layers in half precision though trained for 8 bits (--raydenoiser-half-layers).
+        // inputDither: RayDenoiserTemporal::SetInputDither (--raydenoiser-input-dither off|light|all); under 0: its own, the light.
+        // exposureFloor: RayDenoiserTemporal::SetExposureFloor (--raydenoiser-exposure-floor); under 0: its own, 0.15.
+        // joinedInput: the layer joining the network's input back in rounds it again at its own, coarser step, as before
+        // 2026-12-19 (--raydenoiser-joined-input; RayDenoiserNetwork::SetSplitInput).
         std::string Load(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaders, const std::string& weightsPath,
-                         bool half = false);
+                         bool half = false, const std::vector<std::string>& halfLayers = {}, bool joinedInput = false,
+                         const std::string& watch = {}, float exposureFloor = -1.f,
+                         int inputDither = -1);
         [[nodiscard]] bool Ready() const { return m_ready; }
         // Which network it runs ("net7ms, trained 1500 steps"), or why it can't.
         [[nodiscard]] const std::string& Status() const { return m_status; }
@@ -64,7 +71,7 @@ namespace ray
         // A network that reads its history's age: the age held to this many frames (32: off).
         void SetAgeCap(float frames) { m_temporal.SetAgeCap(std::clamp(frames, 1.f, 32.f)); }
         // (Check 8192, the stage's own: the passes unfused, to compare; the rest go to the frame passes.)
-        void SetTests(uint32_t tests, float hold) { m_fuse = (tests & 8192u) == 0; m_temporal.SetTests(tests, hold); }
+        void SetTests(uint64_t tests, float hold) { m_fuse = (tests & 8192u) == 0; m_temporal.SetTests(tests, hold); }
         // Below Native, which enlarging: 0 its own (Renderer.hlsl's Upscale), 1 AMD's FSR 3.1 where it runs (else its own; the
         // default: 2026-12-06, "the ghosting is ... much better", 0.41 ms on the laptop).
         void SetEnlarger(uint32_t enlarger) { m_enlarger = enlarger; }

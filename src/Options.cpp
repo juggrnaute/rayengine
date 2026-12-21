@@ -165,6 +165,19 @@ namespace ray
             "      raydenoiser.rdnn beside the program); needs a driver with Shader Model 6.10\n"
             "  --raydenoiser-half   RayDenoiser's network in half precision throughout (by default the layers\n"
             "      trained for 8 bits run in 8 bits where the driver can)\n"
+            "  --raydenoiser-half-layers <a,b,...>   those layers only in half precision (names as the log's\n"
+            "      \"RayDenoiser's layers\" line), to find which 8-bit layers clip in a scene\n"
+            "  --raydenoiser-exposure-floor <share>   RayDenoiser's exposure works its scale out from no less than that\n"
+            "      share of the frame's mean brightness (0.15 unless given; 0: the median alone, as before 2026-12-20)\n"
+            "  --raydenoiser-input-dither off|light|all   RayDenoiser's input rounded to 8 bits with a random part of a\n"
+            "      step added first: the frame's light (as it runs unless given), every channel, or none (as before\n"
+            "      2026-12-20: faint rings in a lamp's smooth falloff), to compare\n"
+            "  --raydenoiser-watch <layer>  (or all) about once a second the log says what that layer of RayDenoiser's network\n"
+            "      reads against the range it rounds in: how much is cut off at the top, how much rounded to nothing\n"
+            "  --vulkan-undeclared-micromaps  Vulkan: shaders and ray tracing pipelines don't declare that they\n"
+            "                        trace opacity micromaps, as before (to compare the time)\n"
+            "  --raydenoiser-joined-input   the layer joining the network's input back in rounds it at its own,\n"
+            "      coarser step, as before 2026-12-19 (to compare: rings in smooth light without it)\n"
             "  --raydenoiser-check <network.rdnn> <frame.rdin | clip.rdclip>\n"
             "      run RayDenoiser on what tools/denoiser/export_engine.py exported and compare with PyTorch:\n"
             "      a frame (the network alone) or a clip (frames in a row: the exposure, the history, the\n"
@@ -259,6 +272,7 @@ namespace ray
             }
             else if (arg == "--denoiser-log" || arg == "--dlss-log") options.dlssLog = true;   // (the second: its name before plugins)
             else if (arg == "--dlss") options.dlss = true;        // the default; kept so older command lines still work
+            else if (arg == "--vulkan-undeclared-micromaps") options.declareVulkanMicromaps = false;
             else if (arg == "--no-denoiser-plugin" || arg == "--no-dlss") options.dlss = false;
             else if (arg == "--no-denoiser") options.denoiser = false;
             else if (arg == "--no-mirrors") options.mirrors = false;
@@ -332,6 +346,46 @@ namespace ray
                 options.rayDenoiser = argv[i];
             }
             else if (arg == "--raydenoiser-half") options.rayDenoiserHalf = true;
+            else if (arg == "--raydenoiser-joined-input") options.rayDenoiserJoinedInput = true;
+            else if (arg == "--raydenoiser-exposure-floor")
+            {
+                if (!needValue()) return false;
+                char* end = nullptr;
+                options.rayDenoiserExposureFloor = std::strtof(argv[i], &end);
+                if ((end && *end) || !(options.rayDenoiserExposureFloor >= 0.f) || options.rayDenoiserExposureFloor >= 1.f)
+                {
+                    std::fprintf(stderr, "--raydenoiser-exposure-floor takes a share from 0 to under 1 (0.25): %s\n", argv[i]);
+                    return false;
+                }
+            }
+            else if (arg == "--raydenoiser-input-dither")
+            {
+                if (!needValue()) return false;
+                const std::string which = argv[i];
+                if (which != "off" && which != "light" && which != "all")
+                {
+                    std::fprintf(stderr, "--raydenoiser-input-dither takes off, light or all: %s\n", argv[i]);
+                    return false;
+                }
+                options.rayDenoiserInputDither = which == "off" ? 0 : which == "light" ? 1 : 2;
+            }
+            else if (arg == "--raydenoiser-watch")
+            {
+                if (!needValue()) return false;
+                options.rayDenoiserWatch = argv[i];
+            }
+            else if (arg == "--raydenoiser-half-layers")
+            {
+                if (!needValue()) return false;
+                std::string list = argv[i];
+                for (size_t at = 0; at <= list.size();)
+                {
+                    const size_t comma = std::min(list.find(',', at), list.size());
+                    if (comma > at)
+                        options.rayDenoiserHalfLayers.push_back(list.substr(at, comma - at));
+                    at = comma + 1;
+                }
+            }
             else if (arg == "--raydenoiser-check")
             {
                 if (i + 2 >= argc) { donut::log::error("--raydenoiser-check needs two files: the network and the frame or clip"); return false; }

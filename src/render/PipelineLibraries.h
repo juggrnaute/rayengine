@@ -19,12 +19,14 @@ namespace ray
     {
         nvrhi::ShaderLibraryHandle base;              // the whole library, or the base
         std::vector<nvrhi::ShaderLibraryHandle> hits; // apart: shader i's
+        nvrhi::ShaderLibraryHandle reordered;         // Vulkan, where rays can be regrouped: the ray generation shader that does (else null)
 
         // `path`: the pass's file without ".hlsl" ("rayengine/lighting/GBufferDxr"). False if a file
         // is missing (the factory says which).
         bool Load(donut::engine::ShaderFactory& factory, const std::string& path, uint32_t surfaceShaders, bool apart)
         {
             hits.clear();
+            reordered = nullptr;
             base = factory.CreateShaderLibrary((path + (apart ? "Base.hlsl" : ".hlsl")).c_str(), nullptr);
             if (!base)
                 return false;

@@ -85,6 +85,9 @@ Visual Studio's C++ workload installed; the editor finds it and says so if it's 
 purpose: **NVIDIA's DLSS library**, even when it is installed in your own `build\bin\plugins`: whoever gets the zip
 sees the editor's Install button and accepts NVIDIA's licence themselves.
 
+On Linux: `ninja -C <build folder> package` writes `package/RayEngine-Linux-<date>.zip`, with its own `README.txt`
+(`docs/legal/package-readme-linux.txt`). It runs on systems with the same glibc as the machine that built it, or later.
+
 If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
 
 **Faster builds while working on the engine** (2026-11-01):
@@ -337,7 +340,7 @@ Everything fetched from the internet, in full:
 |---|---|---|
 | NVIDIA's DLSS library and its licence | NVIDIA's own repository on GitHub, a fixed version, each file checked against a SHA-256 | Only when you press **Install** on the DLSS plugin in the editor and accept NVIDIA's terms |
 | Streamline (the DLSS plugin is built against it) | NVIDIA's releases on GitHub | While building from source on Windows |
-| FSR 3.1's shader sources | AMD's FidelityFX SDK on GitHub, a fixed commit, each file checked against a SHA-256 | While building from source |
+| FSR 3.1 (Windows: AMD's libraries; Linux: the source ours is built from) | AMD's FidelityFX SDK on GitHub, a fixed commit, each file checked against a SHA-256 | While building from source |
 | The shader compiler (DXC) and the Direct3D 12 Agility SDK | Microsoft, on GitHub and NuGet | While building from source |
 | The libraries under `external/` | Their own repositories, as git submodules at fixed commits (one of them, Donut, fetches a few libraries of its own) | When you clone |
 

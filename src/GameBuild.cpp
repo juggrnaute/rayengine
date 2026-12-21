@@ -169,6 +169,9 @@ namespace ray
             if (extension == ".dll" && entry.is_regular_file(ec) && entry.path().stem() != "TestCode")
                 files.push_back({ entry.path(), entry.path().filename() });
         }
+        // FSR 3.1 on Linux (cmake/FsrLinux.cmake): the one library of the engine's own there.
+        if (fs::is_regular_file(engineFolder / "libray_fsr31.so", ec))
+            files.push_back({ engineFolder / "libray_fsr31.so", "libray_fsr31.so" });
         // RayDenoiser's network, where the engine has one beside it: without it the game has no denoiser of the
         // engine's own (found missing from games 2026-12-08, once no other denoiser was built in).
         if (fs::is_regular_file(engineFolder / "raydenoiser.rdnn", ec))

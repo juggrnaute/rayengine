@@ -1,20 +1,11 @@
-// RayEngine - whether this GPU and driver can run RayDenoiser's network (Shader Model 6.10's matrix operations).
+// RayEngine - whether this GPU and driver can run RayDenoiser's network (DirectX 12's matrix operations or Vulkan's
+// cooperative matrices).
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/RayDenoiserSupport.h"
 
 #include <algorithm>
 
-#ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
-#include <d3d12.h>
-#endif
 
 namespace ray
 {
@@ -44,52 +35,67 @@ namespace ray
         return s;
     }
 
+    RayDenoiserSupport PickRayDenoiserSupportVulkan(bool ready, const VulkanLanes& lanes,
+                                                    const std::vector<VulkanMatrixShape>& shapes)
+    {
+        // VkComponentTypeKHR to D3D12_LINEAR_ALGEBRA_DATATYPE's values, which PickRayDenoiserSupport reads.
+        auto type = [](unsigned v) -> unsigned {
+            switch (v)
+            {
+            case 0: return kHalf;
+            case 1: return kFloat;
+            case 3: return kInt8;
+            case 5: return kInt32;
+            default: return 0;
+            }
+        };
+        std::vector<MatrixShape> list;
+        for (const VulkanMatrixShape& e : shapes)
+        {
+            MatrixShape m;
+            m.a = type(e.a);
+            m.b = type(e.b);
+            m.sum = type(e.c);
+            m.m = e.m;
+            m.k = e.k;
+            m.n = e.n;
+            m.minWave = m.maxWave = lanes.CanRun(32) ? 32 : lanes.usual;
+            // (A subgroup's tile, the sum's type kept as it is, wrapping: what the shaders' multiply asks for.)
+            m.supported = e.scope == 3 && e.result == e.c && !e.saturating && m.a && m.b && m.sum;
+            list.push_back(m);
+        }
+        RayDenoiserSupport s = PickRayDenoiserSupport(false, 0, list);
+        s.vulkan = true;
+        s.vulkanReady = ready;
+        s.lanes = lanes;
+        return s;
+    }
+
+    bool WrongMatrices(unsigned driverId) { return driverId == 1 || driverId == 2; }
+
     std::string RayDenoiserSupport::Describe() const
     {
         if (CanRun())
-            return int8 ? "can run (half precision and 8-bit)" : "can run (half precision; no 8-bit tiles listed)";
+            return std::string(int8 ? "can run (half precision and 8-bit" : "can run (half precision; no 8-bit tiles listed") +
+                   (lanes.AsksFor(32) ? ", 32 lanes asked for)" : ")");
+        if (vulkan)
+        {
+            if (!vulkanReady)
+                return "can't run: the Vulkan driver has no cooperative matrices (VK_KHR_cooperative_matrix) with 16-bit "
+                       "and 8-bit shader arithmetic";
+            if (wrongMatrices)
+                return "can't run: this AMD Vulkan driver's matrices are reported to give wrong results (DirectX 12, or on Linux "
+                       "Mesa's driver, RADV, may run it)";
+            if (!lanes.CanRun(32))
+                return "can't run: the GPU's subgroups are " + std::to_string(lanes.usual) +
+                       " lanes, and its shaders are written for 32";
+            return "can't run: the Vulkan driver doesn't list the 16 x 16 x 16 half-precision tiles its shaders use";
+        }
         if (!shaderModel610)
             return "can't run: the driver has no Shader Model 6.10 (NVIDIA: its developer driver for Agility SDK 1.621 "
                    "so far)";
         if (matrixTier == 0)
             return "can't run: the driver lists no matrix operations";
         return "can't run: the driver doesn't list the 16 x 16 x 16 half-precision tiles at wave 32 its shaders use";
-    }
-
-    RayDenoiserSupport QueryRayDenoiserSupport(nvrhi::IDevice* device)
-    {
-#ifdef _WIN32
-        if (device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D12)
-            return {};
-        ID3D12Device* d3d = device->getNativeObject(nvrhi::ObjectTypes::D3D12_Device);
-        if (!d3d)
-            return {};
-        // (Values written as numbers, with the structures as Agility SDK 1.621's d3d12.h has them: older headers
-        // don't name them. 0x6A is D3D_SHADER_MODEL_6_10; feature 77 is D3D12_FEATURE_LINEAR_ALGEBRA_SUPPORT, 80
-        // D3D12_FEATURE_LINEAR_ALGEBRA_OPERATION_ENUMERATION; operation 1 is the wave matrix multiply.)
-        D3D12_FEATURE_DATA_SHADER_MODEL model = { D3D_SHADER_MODEL(0x6A) };
-        const bool sm610 = SUCCEEDED(d3d->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model))) &&
-                           unsigned(model.HighestShaderModel) >= 0x6Au;
-        struct { UINT tier; } tier = {};
-        if (FAILED(d3d->CheckFeatureSupport(D3D12_FEATURE(77), &tier, sizeof(tier))))
-            return PickRayDenoiserSupport(sm610, 0, {});
-
-        struct Entry { UINT minWave, maxWave, a, b, sum, flags, m, k, n; };
-        struct Enumeration { UINT operation; UINT count; Entry* entries; };
-        Enumeration list = { 1, 0, nullptr };
-        std::vector<MatrixShape> shapes;
-        if (SUCCEEDED(d3d->CheckFeatureSupport(D3D12_FEATURE(80), &list, sizeof(list))) && list.count)
-        {
-            std::vector<Entry> entries(list.count);
-            list.entries = entries.data();
-            if (SUCCEEDED(d3d->CheckFeatureSupport(D3D12_FEATURE(80), &list, sizeof(list))))
-                for (const Entry& e : entries)
-                    shapes.push_back({ e.a, e.b, e.sum, e.m, e.k, e.n, e.minWave, e.maxWave, (e.flags & 1u) != 0 });
-        }
-        return PickRayDenoiserSupport(sm610, tier.tier, shapes);
-#else
-        (void)device;
-        return {};
-#endif
     }
 }

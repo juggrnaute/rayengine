@@ -97,6 +97,8 @@ namespace ray
                 read.cloudRedraw = std::clamp(value, 1, 2);
             if (std::sscanf(line, "FogQuality=%d", &value) == 1)
                 read.fogQuality = std::clamp(value, 0, 3);
+            if (std::sscanf(line, "LightPicking=%d", &value) == 1)
+                read.lightPicking = int(ClampedLightSamples(uint32_t(std::max(value, 0))));
             if (std::sscanf(line, "TextureQuality=%d", &value) == 1)
                 read.textureQuality = std::clamp(value, 0, 2);
             if (std::sscanf(line, "Muted=%d", &value) == 1)
@@ -115,11 +117,11 @@ namespace ray
             const Editor::Prefs& prefs = *static_cast<const Editor::Prefs*>(h->UserData);
             // (The version as read until DockLayout has put the current default in place: closed while
             // loading, an older layout still gets its one-time reset next time.)
-            out->appendf("[RayEngine][Layout]\nVersion=%d\nGroupByPrefab=%d\nBounces=%d\nUpscale=%d\nCloudRedrawEvery=%d\nFogQuality=%d\nGraphicsSettings=%d\nSceneStats=%d\nAgents=%d\nAgentPort=%d\nAgentsLookOnly=%d\nResolutionScale=%d\nTextureQuality=%d\nMuted=%d\nImportJustCopy=%d\nShowMissingSources=%d\n\n",
+            out->appendf("[RayEngine][Layout]\nVersion=%d\nGroupByPrefab=%d\nBounces=%d\nUpscale=%d\nCloudRedrawEvery=%d\nFogQuality=%d\nGraphicsSettings=%d\nSceneStats=%d\nAgents=%d\nAgentPort=%d\nAgentsLookOnly=%d\nResolutionScale=%d\nTextureQuality=%d\nMuted=%d\nImportJustCopy=%d\nShowMissingSources=%d\nLightPicking=%d\n\n",
                 prefs.layoutVersion, prefs.groupByPrefab ? 1 : 0, prefs.bounces, prefs.resolution, prefs.cloudRedraw, prefs.fogQuality,
                 prefs.graphicsSettings ? 1 : 0, prefs.sceneStats ? 1 : 0, prefs.agents ? 1 : 0, prefs.agentPort, prefs.agentsLookOnly ? 1 : 0,
                 prefs.resolutionScale, prefs.textureQuality, prefs.muted ? 1 : 0, prefs.importJustCopy ? 1 : 0,
-                prefs.showMissingSources ? 1 : 0);
+                prefs.showMissingSources ? 1 : 0, prefs.lightPicking);
         };
         ImGui::AddSettingsHandler(&handler);
     }
@@ -377,6 +379,7 @@ namespace ray
                 m_viewer.SetMaxBounces(uint32_t(m_prefs.bounces));
             m_viewer.SetQualityResolution(QualityResolution(m_prefs.resolution));
             m_viewer.SetResolutionScale(uint32_t(m_prefs.resolutionScale));
+            m_viewer.SetLightSamples(uint32_t(m_prefs.lightPicking));
             m_viewer.SetFogQuality(uint32_t(m_prefs.fogQuality));
             m_viewer.SetTextureQuality(uint32_t(m_prefs.textureQuality));
             m_viewer.SetSoundMuted(m_prefs.muted);
@@ -1223,7 +1226,7 @@ namespace ray
                         m_viewer.TestSettings().reorderRays = !m_viewer.TestSettings().reorderRays;
                     ImGui::SetItemTooltip("Bounce light's rays (and the camera's, with Camera's Rays Reordered), through their ray tracing pipelines, are normally regrouped "
                                           "by what they hit before its shader runs, so rays meeting the same material are shaded together "
-                                          "(Shader Execution Reordering; DirectX 12). With this on they aren't, as before 2026-10-30. Looks "
+                                          "(Shader Execution Reordering; on Vulkan bounce light's only, on NVIDIA cards). With this on they aren't. Looks "
                                           "the same; compare Stats' PT rows and Primary rays, G-buffer with it on and off. Off when the "
                                           "editor starts.");
                     if (ImGui::MenuItem("Camera's Rays Reordered", nullptr, !m_viewer.TestSettings().cameraNoReorder))
@@ -1331,6 +1334,24 @@ namespace ray
                     ImGui::SetItemTooltip("How wide frosted glass blurs each pixel, and whether a pixel is frosted at all, taken from "
                                           "each frame alone, as before 2026-12-13: with the camera still, the panes' edges shimmered. "
                                           "Normally steadied over the frames a still camera holds. Off when the editor starts.");
+                    if (ImGui::MenuItem("Frosted Glass Not Blurred", nullptr, tests.testFrostNotBlurred))
+                        tests.testFrostNotBlurred = !tests.testFrostNotBlurred;
+                    ImGui::SetItemTooltip("Frosted glass's blur isn't run: the glass shows what's behind it sharp, the picture the "
+                                          "blur would read (and without the sun's glow through it). For telling a fault in the blur "
+                                          "from one in what it is given. Wrong on purpose. Off when the editor starts.");
+                    if (ImGui::MenuItem("Frosted Glass's Reflection Blurred With the Glass", nullptr, tests.testFrostReflectionWithGlass))
+                        tests.testFrostReflectionWithGlass = !tests.testFrostReflectionWithGlass;
+                    ImGui::SetItemTooltip("What frosted glass reflects (a lamp, the sky) is blurred together with what's seen through "
+                                          "the glass, as before 2026-12-20: as wide as that is far behind the glass, so a lamp's "
+                                          "reflection was cut out where something stood just behind the pane. Normally the "
+                                          "reflection is blurred on its own, as wide as the glass spreads it. Off when the editor "
+                                          "starts.");
+                    if (ImGui::MenuItem("Frosted Glass Blurs Its Edges In", nullptr, tests.testFrostReadsEdges))
+                        tests.testFrostReadsEdges = !tests.testFrostReadsEdges;
+                    ImGui::SetItemTooltip("Frosted glass's blur reads every frosted pixel, those at the glass's edge too, as before "
+                                          "2026-12-20: something bright in front of the glass, such as a lamp, spread into the glass "
+                                          "around it as a shimmering halo. Normally the blur reads a pixel the less the nearer it is "
+                                          "to the glass's edge. Off when the editor starts.");
                     if (ImGui::MenuItem("Frosted Sky Blurred Widest", nullptr, tests.testFrostedSkyWidest))
                         tests.testFrostedSkyWidest = !tests.testFrostedSkyWidest;
                     ImGui::SetItemTooltip("The sky seen through frosted glass is blurred as wide as the blur goes, as before "
@@ -1369,13 +1390,17 @@ namespace ray
                                               "there are many lights, for more work per pixel (Primary rays). A new row, Light "
                                               "tree, when lights move.");
                         ImGui::Separator();
-                        // (More than 8: what by power can do with the time the tree's walks take.)
+                        // (A count of its own for a measurement, in place of the graphics setting's.)
+                        if (ImGui::MenuItem("As the Graphics Setting", nullptr, tests.lightCandidates == 0))
+                            tests.lightCandidates = 0;
+                        ImGui::SetItemTooltip("The default: as many as Edit > Graphics Settings > Light Picking says (8 unless "
+                                              "changed). A number below is used instead of it.");
                         if (ImGui::MenuItem("32 Candidates", nullptr, tests.lightCandidates == 32))
                             tests.lightCandidates = 32;
                         if (ImGui::MenuItem("16 Candidates", nullptr, tests.lightCandidates == 16))
                             tests.lightCandidates = 16;
-                        if (ImGui::MenuItem("8 Candidates", nullptr, tests.lightCandidates == 0 || tests.lightCandidates == 8))
-                            tests.lightCandidates = 0;
+                        if (ImGui::MenuItem("8 Candidates", nullptr, tests.lightCandidates == 8))
+                            tests.lightCandidates = 8;
                         if (ImGui::MenuItem("4 Candidates", nullptr, tests.lightCandidates == 4))
                             tests.lightCandidates = 4;
                         if (ImGui::MenuItem("2 Candidates", nullptr, tests.lightCandidates == 2))

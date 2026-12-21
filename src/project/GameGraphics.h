@@ -30,6 +30,10 @@ namespace ray
         // Quality of its own keeps it): 0 Low, 1 Medium, 2 High, 3 Ultra. High by default (the author,
         // 2026-10-27; a cap on the scene's until 2026-10-31).
         uint32_t fogQuality = 2;
+        // Light Picking (2026-12-20: "I'd just call it light sampling ... Give it a range slider 2-32"): how
+        // many of the scene's lights each pixel weighs up before it picks one to be lit by: 2, 4, 8, 16 or 32.
+        // Fewer is cheaper and noisier, and lights that are picked rarely can come out of a denoiser dimmer.
+        uint32_t lightPicking = 8;
         // Texture Quality (2026-11-16; "a global texture resolution ... doesnt affect framerate
         // but rather VRAM"): 0 Full, 1 Half, 2 Quarter. Each step halves every compressed texture's
         // sides (a quarter of its video memory), none below 256 pixels; applied at once, the textures
@@ -44,8 +48,28 @@ namespace ray
         friend bool operator==(const GameGraphics&, const GameGraphics&) = default;
     };
 
+    // Light Picking's five steps, 2, 4, 8, 16, 32, each twice the last (noise falls with the square root of the count;
+    // 2026-12-20: a slider of five stops, as Bounces'). The shader takes up to 64; 32 cost 1.2 ms over 8 among
+    // 200 lights on a fast card.
+    inline constexpr uint32_t kLightSamplesLeast = 2;
+    inline constexpr uint32_t kLightSamplesMost = 32;
+    inline constexpr uint32_t kLightSamplesSteps = 5;
+    // The step (0 to 4) a count falls in, rounded down to a step; and a step's count.
+    inline constexpr uint32_t LightSamplesStep(uint32_t samples)
+    {
+        uint32_t step = 0;
+        while (step + 1 < kLightSamplesSteps && (kLightSamplesLeast << (step + 1)) <= samples)
+            ++step;
+        return step;
+    }
+    inline constexpr uint32_t LightSamplesAt(uint32_t step)
+    {
+        return kLightSamplesLeast << (step < kLightSamplesSteps ? step : kLightSamplesSteps - 1);
+    }
+    inline constexpr uint32_t ClampedLightSamples(uint32_t samples) { return LightSamplesAt(LightSamplesStep(samples)); }
+
     // A photo's settings (View > Take Photo, ray::Graphics::TakePhoto): `now` with every quality setting at its
-    // highest: Native resolution, Resolution Scale 100, 4 bounces, Fog Quality Ultra,
+    // highest: Native resolution, Resolution Scale 100, 4 bounces, Light Picking 32, Fog Quality Ultra,
     // Texture Quality Full. The display and vsync as they are.
     GameGraphics PhotoGraphics(const GameGraphics& now);
     // How long a photo lets the light settle at them before it's saved (the denoiser's history filled,

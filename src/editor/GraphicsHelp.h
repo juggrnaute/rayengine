@@ -12,6 +12,9 @@ namespace ray
     // Choice names, as GameGraphics saves them.
     const char* FogQualityName(uint32_t quality);    // 0 Low to 3 Ultra
 
+    // Light Picking at `samples` (2 to 32): what it does.
+    std::string LightSamplesHelp(uint32_t samples);
+
     // Fog Quality `quality` (0 Low to 3 Ultra): what it is and its grid's memory at a render size of
     // `width` x `height` (0 x 0: left out).
     std::string FogQualityHelp(uint32_t quality, uint32_t width, uint32_t height);

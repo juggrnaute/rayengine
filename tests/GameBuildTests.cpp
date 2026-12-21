@@ -15,6 +15,7 @@
 #include "project/GameGraphics.h"
 #include "project/PackFile.h"
 #include "project/Project.h"
+#include "render/PathTracePass.h"
 
 #include <donut/core/log.h>
 
@@ -131,6 +132,13 @@ TEST_CASE("Game builds: the engine's files a game takes, the player renamed")
         "shaders/library/Standard.surface.hlsl", "shaders/rayengine/dxil/Pass.bin", "vcruntime140.dll" };
     std::sort(expected.begin(), expected.end());
     CHECK(Destinations(files) == expected);   // (not the editor, its shaders or the reference's, not the symbols or the debug layer)
+
+    // FSR 3.1's library on Linux goes along; another library that happens to lie there doesn't.
+    WriteFile(engine / "libray_fsr31.so", "fsr");
+    WriteFile(engine / "libother.so", "other");
+    expected.push_back("libray_fsr31.so");
+    std::sort(expected.begin(), expected.end());
+    CHECK(Destinations(EngineFilesForGame(engine, source, "Forest Walk", missing, warnings)) == expected);
 
     // An engine's folder without the player or the licences.
     fs::remove(engine / ("RayPlayer" + kExe));
@@ -374,6 +382,7 @@ TEST_CASE("Game graphics settings: the game's defaults in Project.json, a player
     g.resolution = 3;
     g.bounces = 2;
     g.fogQuality = 1;
+    g.lightPicking = 16;
     g.resolutionScale = 75;
     g.textureQuality = 1;
     GameGraphics read;
@@ -388,6 +397,8 @@ TEST_CASE("Game graphics settings: the game's defaults in Project.json, a player
     CHECK_FALSE(partial.vsync);
     CHECK(partial.bounces == 4);
     CHECK(partial.fogQuality == 2);   // (the default: High)
+    CHECK(partial.lightPicking == 8); // (the default; files from before it had none)
+    CHECK(FormatGraphicsFile(g).find("\"lightPicking\" : 16") != std::string::npos);
     CHECK(partial.textureQuality == 0);   // (the default: Full; files from before it had none)
     CHECK(FormatGraphicsFile(g).find("\"textureQuality\" : \"Half\"") != std::string::npos);
     CHECK(partial.resolution == 2);
@@ -400,6 +411,7 @@ TEST_CASE("Game graphics settings: the game's defaults in Project.json, a player
     wild.resolution = 7;
     wild.bounces = 9;
     wild.fogQuality = 9;
+    wild.lightPicking = 90;
     wild.textureQuality = 9;
     wild.resolutionScale = 140;
     CHECK(wild.Clamped().resolution == 3);
@@ -415,6 +427,7 @@ TEST_CASE("Game graphics settings: the game's defaults in Project.json, a player
     CHECK(FormatGraphicsFile(direct).find("bounceLight") == std::string::npos);
     CHECK(GameGraphics().bounces == 3);
     CHECK(wild.Clamped().fogQuality == 3);
+    CHECK(wild.Clamped().lightPicking == 32);
     CHECK(wild.Clamped().textureQuality == 2);
     CHECK(std::string(TextureQualityName(1)) == "Half");
     CHECK(TextureQualityHelp(2).find("sixteenth") != std::string::npos);
@@ -430,6 +443,31 @@ TEST_CASE("Game graphics settings: the game's defaults in Project.json, a player
     project->SetGraphicsDefaults(GameGraphics());
     REQUIRE(project->Save(error));
     CHECK(ReadFile(folder / "Forest/Project.json").find("graphics") == std::string::npos);   // (the defaults: not written)
+}
+
+TEST_CASE("Light Picking: 2 to 32 lights weighed up for each pixel; 8, the default, as before it was a setting")
+{
+    CHECK(GameGraphics().lightPicking == 8);
+    CHECK(ClampedLightSamples(0) == 2);
+    CHECK(ClampedLightSamples(5) == 4);     // (down to a step)
+    CHECK(ClampedLightSamples(16) == 16);
+    CHECK(ClampedLightSamples(90) == 32);
+    for (uint32_t s = 0; s < kLightSamplesSteps; ++s)
+        CHECK(LightSamplesStep(LightSamplesAt(s)) == s);
+    CHECK(LightSamplesAt(2) == 8);
+    GameGraphics low;
+    low.lightPicking = 1;
+    CHECK(low.Clamped().lightPicking == 2);
+    // The renderer's own default is the same, and no measurement's count stands in for it.
+    const PathTraceSettings settings;
+    CHECK(settings.lightSamples == 8);
+    CHECK(settings.lightCandidates == 0);
+    CHECK(LightSamplesHelp(2).find(": 2.") != std::string::npos);
+    CHECK(LightSamplesHelp(2).find("dimmer") != std::string::npos);
+    CHECK(LightSamplesHelp(99).find(": 32.") != std::string::npos);
+    // Every value says it's for scenes with many lights (2026-12-20).
+    for (uint32_t n = kLightSamplesLeast; n <= kLightSamplesMost; n *= 2)
+        CHECK(LightSamplesHelp(n).find("in a scene with few lights it may not make any difference") != std::string::npos);
 }
 
 TEST_CASE("Graphics settings' tooltips: Fog Quality's memory at the size rendered")
