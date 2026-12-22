@@ -143,29 +143,32 @@ namespace ray
         // triangles at the poles. Smooth normals (the direction from the centre).
         const int slices = 32;
         const int rings = 16;
-        const float pi = 3.14159265f;
+        const double pi = 3.14159265358979323846;
+        // In double precision, then rounded to a millionth: every system's sine and cosine then give the same text (in
+        // single precision a Mac's differed from a PC's in the last digit written).
+        auto rounded = [](double value) { return float(std::round(value * 1e6) / 1e6 + 0.0); };   // (+ 0: no "-0")
         FbxMesh mesh;
+        std::vector<float> directions;   // each corner's, from the centre
+        auto addDirection = [&](double x, double y, double z) {
+            directions.insert(directions.end(), { rounded(x), rounded(y), rounded(z) });
+            mesh.positions.insert(mesh.positions.end(), { rounded(50.0 * x), rounded(base + 50.0 + 50.0 * y), rounded(50.0 * z) });
+        };
         // Corners: the bottom pole, the rings in between, the top pole.
-        mesh.positions.insert(mesh.positions.end(), { 0.f, base, 0.f });
+        addDirection(0.0, -1.0, 0.0);
         for (int r = 1; r < rings; ++r)
         {
-            const float theta = pi * float(r) / float(rings);   // from the bottom
+            const double theta = pi * r / rings;   // from the bottom
             for (int s = 0; s < slices; ++s)
             {
-                const float phi = 2.f * pi * float(s) / float(slices);
-                mesh.positions.insert(mesh.positions.end(),
-                    { 50.f * std::sin(theta) * std::cos(phi), base + 50.f - 50.f * std::cos(theta), 50.f * std::sin(theta) * std::sin(phi) });
+                const double phi = 2.0 * pi * s / slices;
+                addDirection(std::sin(theta) * std::cos(phi), -std::cos(theta), std::sin(theta) * std::sin(phi));
             }
         }
-        mesh.positions.insert(mesh.positions.end(), { 0.f, base + 100.f, 0.f });
+        addDirection(0.0, 1.0, 0.0);
         const int top = 1 + (rings - 1) * slices;
         auto ringCorner = [&](int r, int s) { return 1 + (r - 1) * slices + (s % slices); };   // r from 1 to rings - 1
         auto addCorner = [&](int corner, float u, float v) {
-            const float x = mesh.positions[corner * 3 + 0];
-            const float y = mesh.positions[corner * 3 + 1] - (base + 50.f);
-            const float z = mesh.positions[corner * 3 + 2];
-            const float length = std::sqrt(x * x + y * y + z * z);
-            mesh.normals.insert(mesh.normals.end(), { x / length, y / length, z / length });
+            mesh.normals.insert(mesh.normals.end(), directions.begin() + corner * 3, directions.begin() + corner * 3 + 3);
             mesh.uvs.insert(mesh.uvs.end(), { u, v });
         };
         // Built going up a ring and back along it, which (phi turning from +X towards +Z) is

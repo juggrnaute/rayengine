@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 #include "render/PathTracePass.h"
+#include "render/ShaderBuild.h"
 
 namespace
 {
@@ -49,6 +50,19 @@ TEST_CASE("Light picking: by power is the default, and nothing but the two of ou
 {
     const ray::PathTraceSettings settings;
     CHECK(settings.lightPicking == 1);   // (from the power table; 2: the light tree)
+}
+
+TEST_CASE("Bounce light: through compute shaders on a Mac, its pipeline elsewhere, and a game's shaders hold what it runs")
+{
+    const ray::PathTraceSettings settings;
+#ifdef __APPLE__
+    CHECK_FALSE(settings.ptPipeline);
+#else
+    CHECK(settings.ptPipeline);
+#endif
+    CHECK(settings.gbufferPipeline);
+    CHECK(ray::GameShaderPasses().computeVersions == !settings.ptPipeline);
+    CHECK_FALSE(ray::GameShaderPasses().reference);
 }
 
 // NVIDIA's shader compiler crashes on RTX 40 cards when a reordered trace sits in a loop of paths

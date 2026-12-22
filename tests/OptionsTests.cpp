@@ -270,6 +270,18 @@ TEST_CASE("Options: the mirror paths test switch")
     CHECK(options.testNoMirrorPaths);
 }
 
+TEST_CASE("Options: Measurements' switches from the start")
+{
+    Options options;
+    REQUIRE(Parse({}, options));
+    CHECK_FALSE((options.testCameraCompute || options.testBounceCompute || options.testLeavesStopBounces || options.testPlainBounces));
+    REQUIRE(Parse({ "--test-camera-compute", "--test-bounce-compute", "--test-leaves-stop-bounces", "--test-plain-bounces" }, options));
+    CHECK((options.testCameraCompute && options.testBounceCompute && options.testLeavesStopBounces && options.testPlainBounces));
+    CHECK_FALSE(options.testBouncePipeline);
+    REQUIRE(Parse({ "--test-bounce-pipeline" }, options));
+    CHECK(options.testBouncePipeline);
+}
+
 TEST_CASE("Options: the first bounce's test switch")
 {
     Options options;

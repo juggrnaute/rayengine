@@ -34,7 +34,7 @@ namespace ray
             { "ParticleEmitter", "Effects" }, { "Decal", "Effects" }, { "MaterialPreview", "Rendering" }, { "Saved", "Gameplay" },
             { "SoundSource", "Audio" }, { "SoundListener", "Audio" },
             { "Exposure", "Post Processing" }, { "ToneMapping", "Post Processing" }, { "Bloom", "Post Processing" },
-            { "PostShader", "Post Processing" }, { "SurfaceEffect", "Atmosphere" }, { "WhiteBalance", "Post Processing" }, { "ColourAdjustments", "Post Processing" },
+            { "PostShader", "Post Processing" }, { "ComputePass", "Effects" }, { "SurfaceEffect", "Atmosphere" }, { "WhiteBalance", "Post Processing" }, { "ColourAdjustments", "Post Processing" },
             { "ChannelMixer", "Post Processing" }, { "LiftGammaGain", "Post Processing" }, { "ShadowsMidtonesHighlights", "Post Processing" },
             { "SplitToning", "Post Processing" }, { "ColourLookup", "Post Processing" }, { "Vignette", "Post Processing" },
             { "ChromaticAberration", "Post Processing" }, { "FilmGrain", "Post Processing" }, { "LensDistortion", "Post Processing" },
@@ -69,6 +69,7 @@ namespace ray
             { "ToneMapping", "Tone Mapping" },
             { "Bloom", "Bloom" },
             { "PostShader", "Post Shader" },                // a full-screen effect of the project's own (2026-11-16)
+            { "ComputePass", "Compute Pass" },              // GPU work of the project's own (decision 0024, 2026-12-21)
             { "SurfaceEffect", "Surface Effect" },            // a step of the project's own after every surface's shader (2026-11-26)
             { "WhiteBalance", "White Balance" },           // colour grading and lens effects (2026-10-27)
             { "ColourAdjustments", "Colour Adjustments" },

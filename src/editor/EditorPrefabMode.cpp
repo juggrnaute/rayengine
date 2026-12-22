@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
 
 #include "Viewer.h"
 #include "editor/EditorTheme.h"
@@ -35,7 +36,7 @@ namespace ray
             BakePrefabEdits(true);
             if (PrefabUnsaved())
             {
-                log::warning("Save %s first (Ctrl+S), or turn Auto Save back on, before opening another prefab.",
+                log::warning("Save %s first (" RAY_CTRL "+S), or turn Auto Save back on, before opening another prefab.",
                     m_prefabStage->Path().c_str());
                 return;
             }
@@ -241,7 +242,7 @@ namespace ray
             const std::string name = found ? SceneDocument::NameOf(found) : address;
             if (!entity)
             {
-                log::warning("%s belongs to a nested prefab: switch it off here (Alt+Shift+A), or open that prefab to delete it.",
+                log::warning("%s belongs to a nested prefab: switch it off here (" RAY_ALT "+Shift+A), or open that prefab to delete it.",
                     name.c_str());
                 continue;
             }
@@ -422,7 +423,7 @@ namespace ray
                 SavePrefab();   // turned on with edits waiting: saved now, as Unity does
         }
         ImGui::SetItemTooltip("On: every edit is saved to the prefab at once and its instances update.\n"
-                              "Off: Ctrl+S (or Save) saves; leaving asks.");
+                              "Off: " RAY_CTRL "+S (or Save) saves; leaving asks.");
         ImGui::PopStyleVar();
         ImGui::Separator();
     }

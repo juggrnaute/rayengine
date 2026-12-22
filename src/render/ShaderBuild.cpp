@@ -2,6 +2,9 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/ShaderBuild.h"
+
+#include "BuildPaths.h"
+#include "render/PathTracePass.h"
 #include "project/ContentFiles.h"
 
 #include <chrono>
@@ -96,7 +99,7 @@ namespace ray
                 {
                     const auto time = std::filesystem::last_write_time(it->path(), ec).time_since_epoch().count();
                     engineFiles.push_back(std::filesystem::relative(it->path(), precompiled, ec).generic_string() + " "
-                        + std::to_string(it->file_size(ec)) + " " + std::to_string(time));
+                        + std::to_string(it->file_size(ec)) + " " + std::to_string((long long)time));
                 }
             std::sort(engineFiles.begin(), engineFiles.end());
             Fnv fnv;
@@ -175,6 +178,8 @@ namespace ray
                 defines += " -D RAY_RUNS_PARTICLES";
             if (kinds & kRunsPost)
                 defines += " -D RAY_RUNS_POST";
+            if (kinds & kRunsCompute)
+                defines += " -D RAY_RUNS_COMPUTE";
             return defines;
         }
 
@@ -216,6 +221,8 @@ namespace ray
                     kinds |= kRunsParticles;
                 else if (word == "post")
                     kinds |= kRunsPost;
+                else if (word == "compute")
+                    kinds |= kRunsCompute;
                 else if (word != "none")
                 {
                     if (why)
@@ -274,6 +281,34 @@ namespace ray
         return lines;
     }
 
+    std::vector<ShaderBuildLine> ShaderBuildLines(const std::filesystem::path& shadersDir, ShaderPassChoice choice,
+        const std::vector<SurfaceShader>& shaders)
+    {
+        std::vector<ShaderBuildLine> lines = ShaderBuildLines(shadersDir, choice, shaders.size());
+        for (size_t i = 0; i < shaders.size(); ++i)
+        {
+            if (shaders[i].header.model != ShadingModel::Compute)
+                continue;
+            for (size_t k = 0; k < shaders[i].header.kernels.size(); ++k)
+            {
+                ShaderBuildLine line;
+                line.kinds = kRunsCompute;
+                line.compute = int(i);
+                line.kernel = int(k);
+                line.line = WithOptions("compute/ComputeShader.hlsl -T cs -E main", "C" + std::to_string(i) + "K" + std::to_string(k),
+                    KindDefines(kRunsCompute) + " -D RAY_COMPUTE_SHADER=" + std::to_string(i) + " -D RAY_COMPUTE_KERNEL=" + std::to_string(k));
+                line.output = LineOutput(line.line);
+                lines.push_back(line);
+            }
+        }
+        return lines;
+    }
+
+    std::string ComputeKernelPath(size_t shader, size_t kernel)
+    {
+        return "rayengine/compute/ComputeShaderC" + std::to_string(shader) + "K" + std::to_string(kernel) + ".hlsl";
+    }
+
     std::string ShaderSourceText(const std::filesystem::path& file)
     {
         std::string out;
@@ -301,7 +336,8 @@ namespace ray
                 || ((line.kinds & kRunsSky) && model == ShadingModel::Sky)
                 || ((line.kinds & kRunsClouds) && model == ShadingModel::Clouds)
                 || ((line.kinds & kRunsParticles) && model == ShadingModel::Particles)
-                || ((line.kinds & kRunsPost) && model == ShadingModel::Post);
+                || ((line.kinds & kRunsPost) && model == ShadingModel::Post)
+                || line.compute == int(i);   // (a kernel's line: its own shader alone)
             if (!runs)
                 continue;
             fnv.Add(std::to_string(i));
@@ -332,11 +368,10 @@ namespace ray
         }
         else
         {
-#if defined(RAY_SHADERMAKE_PATH) && defined(RAY_DXC_PATH) && defined(RAY_SOURCE_DIR)
-            setup.shaderMake = RAY_SHADERMAKE_PATH;
-            setup.compiler = RAY_DXC_PATH;
-            setup.sourceDir = RAY_SOURCE_DIR;
-#endif
+            const BuildPaths& built = ThisBuild();
+            setup.shaderMake = built.shaderMake;
+            setup.compiler = built.compiler;
+            setup.sourceDir = built.source;
         }
 #ifdef RAY_SHADER_TOOLCHAIN
         setup.toolchain = RAY_SHADER_TOOLCHAIN;
@@ -366,6 +401,14 @@ namespace ray
     {
         const std::string file = line.substr(0, line.find(' '));
         return file == "lighting/GBufferInitial.hlsl" || file == "lighting/PTInitialSampling.hlsl" || file == "PathTrace.hlsl";
+    }
+
+    ShaderPassChoice GameShaderPasses()
+    {
+        ShaderPassChoice passes;
+        const PathTraceSettings settings;
+        passes.computeVersions = !settings.ptPipeline || !settings.gbufferPipeline;
+        return passes;
     }
 
     bool IsReferencePass(const std::string& line)
@@ -426,7 +469,7 @@ namespace ray
         if (setup.spirv)
             command += " --tRegShift 0 --sRegShift 128 --bRegShift 256 --uRegShift 384 --vulkanVersion 1.2";
 #ifdef RAY_SHADER_MODEL
-        command += " --shaderModel " RAY_SHADER_MODEL " --compilerOptions=-enable-16bit-types";
+        command += " --shaderModel " RAY_SHADER_MODEL " " + Quote("--compilerOptions=" RAY_SHADER_OPTIONS);
 #else
         command += " --shaderModel 6_9 --compilerOptions=-enable-16bit-types";
 #endif
@@ -500,7 +543,7 @@ namespace ray
             while (text >> output >> key)
                 keys[output] = key;
         }
-        std::vector<ShaderBuildLine> lines = ShaderBuildLines(setup.sourceDir / "shaders", passes, shaders.size());
+        std::vector<ShaderBuildLine> lines = ShaderBuildLines(setup.sourceDir / "shaders", passes, shaders);
         std::vector<std::pair<ShaderBuildLine, std::string>> toCompile;
         std::map<std::string, std::string> kept;
         for (const ShaderBuildLine& line : lines)

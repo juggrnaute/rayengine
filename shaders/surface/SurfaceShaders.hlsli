@@ -20,6 +20,7 @@
 #include "surface/CloudNoise.hlsli"
 #include "surface/Ocean.hlsli"
 #include "surface/Particle.hlsli"
+#include "surface/Compute.hlsli"
 // The engine's library, as built with the engine; when the editor compiles a project's shaders
 // (step S3), the same file made for the project's shaders, from the project's cache folder. (A
 // different name, so the copy beside this file, found first for quoted includes, can't shadow it.)

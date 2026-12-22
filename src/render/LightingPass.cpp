@@ -661,6 +661,9 @@ namespace ray
         // Its output at the output size (larger when it enlarges the image: R4).
         desc.width = fullSize ? m_outputWidth : 1;
         desc.height = fullSize ? m_outputHeight : 1;
+#ifdef __APPLE__
+        desc.isRenderTarget = true;   // (MetalFX draws into it)
+#endif
         m_dlssImages.output = make(nvrhi::Format::RGBA16_FLOAT, "DlssOutput");
         m_dlssFullSize = fullSize;
         m_bindingSets[0] = m_bindingSets[1] = nullptr;
@@ -1530,12 +1533,13 @@ namespace ray
         {
             // The whole, then its two parts (2026-11-13: the row held our own pass too, the fog in front
             // of each pixel in it about 0.65 ms on the RTX 5050): the images made for it, then DLSS itself.
-            GpuScope timing(m_profiler, commandList, "Denoiser (plugin)");
+            const bool builtIn = m_dlss->BuiltIn();   // (the Mac's MetalFX)
+            GpuScope timing(m_profiler, commandList, builtIn ? "Denoiser (MetalFX)" : "Denoiser (plugin)");
             {
-                GpuScope part(m_profiler, commandList, "  Plugin: its images (ours)");
+                GpuScope part(m_profiler, commandList, builtIn ? "  MetalFX: its images (ours)" : "  Plugin: its images (ours)");
                 run(m_dlssInputsPipeline);
             }
-            GpuScope part(m_profiler, commandList, "  Plugin: its work");
+            GpuScope part(m_profiler, commandList, builtIn ? "  MetalFX: its work" : "  Plugin: its work");
             DenoiserPlugin::Images images;
             images.color = m_dlssImages.color;
             images.diffuseAlbedo = m_dlssImages.diffuseAlbedo;

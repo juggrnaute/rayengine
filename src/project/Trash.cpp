@@ -3,7 +3,7 @@
 
 #include "project/Trash.h"
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)   // (a Mac's: TrashMac.mm)
 #include "project/AssetMeta.h"
 
 #include <cerrno>

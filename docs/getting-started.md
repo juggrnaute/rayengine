@@ -4,6 +4,12 @@ A first hour with the editor: a tour of the Scene view's tools, moving things, t
 look, a terrain, a playable first-person player with a pause menu, a prefab of your own, and the sample
 materials. Each step names where to read more. The shortcuts are gathered at the end.
 
+**On a Mac**, RayEngine needs an M3 chip or newer and macOS 26 or later. macOS stops the first start, because RayEngine isn't registered with Apple (that takes a paid account):
+1. Unzip the download and move **RayEngine** to your **Applications** folder.
+2. Open it. macOS says it can't check it: press **Done**.
+3. Open **System Settings > Privacy & Security**, scroll down to the message about RayEngine, press **Open Anyway**, and
+   confirm. It opens normally from then on; each new version you download asks once more.
+
 ## 1. A new project
 
 **File > New Project...** (or New Project on the start screen): a name and a folder, then **Create**. The
@@ -146,6 +152,8 @@ Inspector. More: [Assets](assets.md), "Materials"; [Shaders](shaders.md).
 - The **Console** (beside the Explorer) says what the engine did and why something didn't work.
 
 ## Keyboard shortcuts
+
+On a Mac, press **Cmd** for Ctrl and **Option** for Alt (to fly straight down, Ctrl is the Control key).
 
 **The Scene view**
 

@@ -2,6 +2,11 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
+#include "editor/DeleteKey.h"
+#include "BuildPaths.h"
+#include "ProgramFolder.h"
+#include "project/RecentProjects.h"
 
 #include <cmath>
 
@@ -11,6 +16,7 @@
 
 #include "Options.h"
 #include "Viewer.h"
+#include "WindowDevice.h"
 #include "editor/EditorTheme.h"
 #include "editor/EditorWidgets.h"
 #include "editor/GraphicsHelp.h"
@@ -187,9 +193,10 @@ namespace ray
         m_cursors[ImGuiMouseCursor_NotAllowed] = glfwCreateStandardCursor(GLFW_NOT_ALLOWED_CURSOR);
 
         // The panel layout is remembered per project, like Unity's (UserSettings/ is personal: don't
-        // commit it). Without a project, next to the executable.
+        // commit it). Without a project, next to the executable, or with the editor's own settings when that is in a
+        // Mac app (nothing may be written there).
         const std::filesystem::path project = m_viewer.ProjectFolder();
-        const std::filesystem::path folder = project.empty() ? app::GetDirectoryWithExecutable() : project / "UserSettings";
+        const std::filesystem::path folder = !project.empty() ? project / "UserSettings" : AppBundle().empty() ? ProgramFolder() : UserSettingsFolder();
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         m_layoutFile = ToUtf8(folder / "EditorLayout.ini");
@@ -228,19 +235,19 @@ namespace ray
         if (m_cursorLocked)
         {
             double x = 0.0, y = 0.0;
-            glfwGetCursorPos(window, &x, &y);
+            GetCursor(window, x, y);
             if ((x != m_lockedAtX || y != m_lockedAtY) && m_captured)
             {
                 // Playing: the movement turns the camera; ImGui's mouse stays put over the Scene.
                 m_captureLook += float2(float(x - m_lockedAtX), float(y - m_lockedAtY));
-                glfwSetCursorPos(window, m_lockedAtX, m_lockedAtY);
+                SetCursor(window, m_lockedAtX, m_lockedAtY);
             }
             else if (x != m_lockedAtX || y != m_lockedAtY)
             {
                 m_virtualX += x - m_lockedAtX;
                 m_virtualY += y - m_lockedAtY;
                 ImGui::GetIO().AddMousePosEvent(float(m_virtualX), float(m_virtualY));
-                glfwSetCursorPos(window, m_lockedAtX, m_lockedAtY);
+                SetCursor(window, m_lockedAtX, m_lockedAtY);
             }
         }
 
@@ -249,7 +256,7 @@ namespace ray
         if (!m_droppedFiles.empty() && !m_cursorLocked)
         {
             double x = 0.0, y = 0.0;
-            glfwGetCursorPos(window, &x, &y);
+            GetCursor(window, x, y);
             ImGui::GetIO().AddMousePosEvent(float(x), float(y));
         }
 
@@ -460,17 +467,17 @@ namespace ray
         {
             m_lockedAtX = m_virtualX = m_captureAtX;
             m_lockedAtY = m_virtualY = m_captureAtY;
-            glfwSetCursorPos(window, m_lockedAtX, m_lockedAtY);
             // Where the cursor really is now (the system may round it): Animate measures from here,
             // so a difference it made itself is never taken for movement.
-            glfwGetCursorPos(window, &m_lockedAtX, &m_lockedAtY);
+            HoldCursor(window, m_lockedAtX, m_lockedAtY);
             ImGui::GetIO().AddMousePosEvent(float(m_lockedAtX), float(m_lockedAtY));
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
             m_cursorLocked = true;
         }
         else if (m_wantCursorLock && !m_cursorLocked)
         {
-            glfwGetCursorPos(window, &m_lockedAtX, &m_lockedAtY);
+            GetCursor(window, m_lockedAtX, m_lockedAtY);
+            HoldCursor(window, m_lockedAtX, m_lockedAtY);   // (as above: a Mac's can be between two pixels)
             m_virtualX = m_lockedAtX;
             m_virtualY = m_lockedAtY;
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
@@ -478,7 +485,7 @@ namespace ray
         }
         else if (!m_wantCursorLock && !m_captured && m_cursorLocked)
         {
-            glfwSetCursorPos(window, m_lockedAtX, m_lockedAtY);
+            SetCursor(window, m_lockedAtX, m_lockedAtY);
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
             ImGui::GetIO().AddMousePosEvent(float(m_lockedAtX), float(m_lockedAtY));
             m_cursorLocked = false;
@@ -585,7 +592,7 @@ namespace ray
         const double now = ImGui::GetTime();
         if (now - m_refusedAt > 2.0)
         {
-            log::warning("%s while playing: press Stop (Ctrl+P) first. Play changes only the running game, so the scene stays as it was.", what);
+            log::warning("%s while playing: press Stop (" RAY_CTRL "+P) first. Play changes only the running game, so the scene stays as it was.", what);
             m_refusedAt = now;
         }
         return true;
@@ -683,7 +690,7 @@ namespace ray
         {
             if (PrefabUnsaved())
             {
-                log::warning("Save %s (Ctrl+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
+                log::warning("Save %s (" RAY_CTRL "+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
                 return;
             }
             LeavePrefab(m_prefabTrail.size());
@@ -913,7 +920,7 @@ namespace ray
         {
             DrawProjectMenuItems();
             ImGui::Separator();
-            if (ImGui::MenuItem(InPrefabMode() ? "Save Prefab" : "Save", "Ctrl+S", false, m_scene != nullptr))
+            if (ImGui::MenuItem(InPrefabMode() ? "Save Prefab" : "Save", RAY_CTRL "+S", false, m_scene != nullptr))
                 Save();
             ImGui::Separator();
             DrawImportMenuItems();
@@ -943,25 +950,25 @@ namespace ray
         {
             const Command* undo = m_history.NextUndo();
             const Command* redo = m_history.NextRedo();
-            if (ImGui::MenuItem(undo ? ("Undo " + undo->Name()).c_str() : "Undo", "Ctrl+Z", false, undo != nullptr))
+            if (ImGui::MenuItem(undo ? ("Undo " + undo->Name()).c_str() : "Undo", RAY_CTRL "+Z", false, undo != nullptr))
                 Undo();
-            if (ImGui::MenuItem(redo ? ("Redo " + redo->Name()).c_str() : "Redo", "Ctrl+Y", false, redo != nullptr))
+            if (ImGui::MenuItem(redo ? ("Redo " + redo->Name()).c_str() : "Redo", RAY_REDO_KEYS, false, redo != nullptr))
                 Redo();
             ImGui::Separator();
             const bool anySelected = m_scene && !m_scene->Selection().empty();
-            if (ImGui::MenuItem("Select All", "Ctrl+A", false, m_scene != nullptr))
+            if (ImGui::MenuItem("Select All", RAY_CTRL "+A", false, m_scene != nullptr))
                 SelectAll(false);
-            if (ImGui::MenuItem("Copy", "Ctrl+C", false, anySelected))
+            if (ImGui::MenuItem("Copy", RAY_CTRL "+C", false, anySelected))
                 CopySelection();
-            if (ImGui::MenuItem("Paste", "Ctrl+V", false, m_scene && !m_instanceClipboard.empty()))
+            if (ImGui::MenuItem("Paste", RAY_CTRL "+V", false, m_scene && !m_instanceClipboard.empty()))
                 PasteInstances();
-            if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, anySelected))
+            if (ImGui::MenuItem("Duplicate", RAY_CTRL "+D", false, anySelected))
                 DuplicateSelection();
-            if (ImGui::MenuItem("Delete", "Del", false, anySelected))
+            if (ImGui::MenuItem("Delete", RAY_DELETE_KEY, false, anySelected))
                 DeleteSelection();
             if (ImGui::MenuItem("Rename", "F2", false, anySelected))
                 StartRenameInstance(m_scene->Selection().back());
-            if (ImGui::MenuItem("Toggle Active", "Alt+Shift+A", false, anySelected))
+            if (ImGui::MenuItem("Toggle Active", RAY_ALT "+Shift+A", false, anySelected))
                 ToggleActive();
             if (ImGui::MenuItem("Frame Selected", "F", false, m_scene != nullptr))
                 FrameSelection();
@@ -1004,10 +1011,10 @@ namespace ray
                     ImGui::SetTooltip("The Scene view from the selected Camera (with none selected, the one the game looks "
                                       "through), with its Field of View, following it as you edit it: to compose a shot. "
                                       "Moving the view, or 6 again, gives the view its own camera and lens back.");
-                if (ImGui::MenuItem("Align with View", "Ctrl+Shift+F", false, !m_playing && m_scene && m_scene->Selection().size() == 1))
+                if (ImGui::MenuItem("Align with View", RAY_CTRL "+Shift+F", false, !m_playing && m_scene && m_scene->Selection().size() == 1))
                     AlignWithView();
                 ImGui::SetItemTooltip("Moves the selected object (a Camera, say) to where the Scene view is, looking the way it "
-                                      "looks. Ctrl+Z undoes it.");
+                                      "looks. " RAY_CTRL "+Z undoes it.");
                 ImGui::EndMenu();
             }
             if (ImGui::MenuItem("Audio Mixer", nullptr, m_showMixer))
@@ -1244,12 +1251,20 @@ namespace ray
                                           " The first time it's turned on, its compute shader is made then (a moment); with the project's own shaders, they're compiled into it too (the Console says when).");
                     if (ImGui::MenuItem("Bounce Light Through Compute Shaders", nullptr, !m_viewer.PathPipeline()))
                         m_viewer.SetPathPipeline(!m_viewer.PathPipeline());
+#ifdef __APPLE__
+                    ImGui::SetItemTooltip("Bounce light's paths (Stats: Bounce light) go through compute shaders holding every material's "
+                                          "shader: faster on a Mac, so on when the editor starts. With this off they go through a ray "
+                                          "tracing pipeline, each material's shader on its own. Looks the same; compare that row with it "
+                                          "on and off. The first time it's turned off, the pipeline is made then (a while: the Console "
+                                          "says how long).");
+#else
                     ImGui::SetItemTooltip("Bounce light's paths (Stats: Bounce light) normally go "
                                           "through a ray tracing pipeline, each material's shader on its own. With this on they go through "
                                           "compute shaders holding every material's shader, as before 2026-10-30 (and wherever the GPU "
                                           "can't make the pipeline). Looks the same; compare those rows with it on and off. Off when the "
                                           "editor starts."
                                           " The first time it's turned on, its compute shader is made then (a moment); with the project's own shaders, they're compiled into it too (the Console says when).");
+#endif
                     // (2026-10-30: back as a switch, to compare the two in the same view without restarting.)
                     if (ImGui::MenuItem("Reference Through a Compute Shader", nullptr, !m_viewer.RayTracingPipeline()))
                         m_viewer.SetRayTracingPipeline(!m_viewer.RayTracingPipeline());
@@ -1453,6 +1468,10 @@ namespace ray
                         tests.testNoPostShader = !tests.testNoPostShader;
                     ImGui::SetItemTooltip("The project's own full-screen effect (a Post Shader component) isn't run. What it costs: the "
                                           "\"Post shader\" row.");
+                    if (ImGui::MenuItem("No Compute Passes", nullptr, tests.testNoComputePasses))
+                        tests.testNoComputePasses = !tests.testNoComputePasses;
+                    ImGui::SetItemTooltip("The project's own GPU work (Compute Pass components) isn't run: what they last made stays "
+                                          "as it was. What they cost: their \"Compute:\" rows.");
                     if (ImGui::MenuItem("No UI on Textures", nullptr, tests.testNoUiTextures))
                         tests.testNoUiTextures = !tests.testNoUiTextures;
                     ImGui::SetItemTooltip("Screens that show on a texture aren't drawn into it: the texture's own picture shows. What they cost: "
@@ -1772,7 +1791,7 @@ namespace ray
             return;
         if (m_viewportFocused && !io.WantTextInput && m_drag == Drag::None && !m_gizmoDragging)
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            if (DeletePressed())
                 DeleteSelection();
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D))
                 DuplicateSelection();
@@ -1847,8 +1866,8 @@ namespace ray
     {
         // Beside the editor in a package; in the repository for a development build.
         const std::filesystem::path candidates[] = {
-            app::GetDirectoryWithExecutable() / "docs" / "reference.html",
-            std::filesystem::path(RAY_SOURCE_DIR) / "docs" / "reference.html",
+            ResourceFolder() / "docs" / "reference.html",
+            ThisBuild().source / "docs" / "reference.html",
         };
         for (const std::filesystem::path& page : candidates)
         {

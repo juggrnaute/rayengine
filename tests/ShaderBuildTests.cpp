@@ -524,6 +524,39 @@ TEST_CASE("Shader build: a pass left out this time keeps its key (the reference 
     std::filesystem::remove_all(work, ec);
 }
 
+TEST_CASE("The engine's shaders use no 64-bit numbers, which a Mac's GPU doesn't have")
+{
+    // (Easy to do unseen: (a ? 2.0 : 1.0) * (b ? 4.0 : 1.0) is worked out in 64 bits; 2.0f and so on aren't. DXIL's
+    // container has a part, SFI0, listing what a shader asks of the GPU; its first bit is 64-bit numbers.)
+    const std::filesystem::path folder = std::filesystem::path(RAY_PRECOMPILED_SHADERS) / "dxil";
+    if (!std::filesystem::exists(folder))
+        return;   // (not built here, or for Vulkan only)
+    size_t looked = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
+    {
+        if (entry.path().extension() != ".bin")
+            continue;
+        std::ifstream in(entry.path(), std::ios::binary);
+        const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        auto number = [&](size_t at) {
+            uint32_t value = 0;
+            if (at + 4 <= bytes.size())
+                std::memcpy(&value, bytes.data() + at, 4);
+            return value;
+        };
+        if (bytes.compare(0, 4, "DXBC") != 0)
+            continue;   // (several variants in one file)
+        ++looked;
+        for (uint32_t i = 0; i < number(28); ++i)
+        {
+            const size_t part = number(32 + i * 4);
+            if (bytes.compare(part, 4, "SFI0") == 0)
+                CHECK_MESSAGE((number(part + 8) & 1u) == 0, entry.path().filename().string());
+        }
+    }
+    CHECK(looked > 0);
+}
+
 TEST_CASE("Vulkan's reordered bounce light: its instructions are in its own file, and only there")
 {
     // (A shader that declares them can't be loaded by a driver without the extension.)

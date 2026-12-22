@@ -56,8 +56,16 @@ namespace ray
     std::optional<fs::path> RunFolderPicker(const std::vector<std::string>& command, const std::function<void()>& idle)
     {
         int ends[2] = { -1, -1 };
+#ifdef __APPLE__
+        // (No pipe2 on a Mac: closed in the programs started by a second call.)
+        if (command.empty() || pipe(ends) != 0)
+            return std::nullopt;
+        for (const int end : ends)
+            fcntl(end, F_SETFD, FD_CLOEXEC);
+#else
         if (command.empty() || pipe2(ends, O_CLOEXEC) != 0)
             return std::nullopt;
+#endif
         std::vector<std::string> owned = command;
         std::vector<char*> argv;
         for (std::string& argument : owned)

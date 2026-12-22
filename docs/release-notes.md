@@ -15,6 +15,23 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-21**
+- **Mac**: RayEngine for Mac is now an app (still early). It needs an M3 chip or newer and macOS 26. macOS stops its first start: allow it in System Settings > Privacy & Security > Open Anyway (Getting Started says how).
+- **Build Game**: on a Mac, a built game is one app with its own icon and everything it needs inside. On another Mac its first start has to be allowed in the same way.
+- **Project code**: on a Mac, an editor opened from Finder finds CMake where Homebrew or CMake's own app put it, and says what to install when it isn't there.
+- **Performance**: on a Mac, bounce light is faster: 14 to 18% off its time in a large street scene on an M3 Max. The picture is the same.
+- **Import Assistant**: prefabs it made can be dragged into the scene as soon as it finishes. Sometimes they were refused ("the scene doesn't know this prefab") until the scene was opened again.
+- **Explorer**: a prefab made with Create > Prefab can be dragged into the scene at once. It was refused until the scene was opened again.
+- **Editor**: on a Mac, the engine's icon shows in the Dock, and Control+click in a playing game is a left click with Control held, not a right click.
+- **Denoiser**: on a Mac (still early, and only built from source), the picture is denoised by MetalFX, Apple's denoiser, which is part of macOS 26: nothing to install, on from the start in the editor and in games, at every Resolution.
+- **Project code**: `ray::ComputePass`: the game's code can set a compute shader's settings while playing (`SetValue`, `SetColor`), start it afresh (`Restart`) and read back what it wrote (`ReadBack`: a texture's or a buffer's numbers, a few frames later, without the picture ever waiting). A new recipe in the code guide: the player leaves ripples in the pool, and a boat floats on them. Projects' code is built again when they open.
+- **Shaders**: a compute pass now starts afresh at Play and Stop, and one switched off keeps what it made. A setting changed while playing no longer runs its `once` kernels again. The shader guide's ripples recipe works on any flat pool, whatever its mesh's texture coordinates (on the engine's plane it showed ten times over); copy both its shaders again.
+- **Shaders**: compute passes can run at three points of the frame (the Compute Pass's new **When**): before anything is drawn, before the post effects (the denoised light, which a pass can read and change) or after them (the finished picture). Kernels can see what the camera sees at each pixel (`FrameSurfaceAt`) and trace rays into the scene (`TraceScene`). The shader guide has a second recipe: a scanner pulse that sweeps out from an object, lighting only what it can see.
+- **Shaders**: compute shaders of your own. A shader file with `model Compute` lists kernels that run on the graphics card every frame before anything is drawn, on textures and buffers the engine makes and keeps for it, so a simulation carries on from frame to frame. A **Compute Pass** component runs it, and every other shader reads its textures with `ComputeTexture(Name)`. The shader guide's "Compute shaders" has a complete recipe: ripples on a pool. Each pass has its own Stats row, and View > Debug > Measurements > **No Compute Passes** turns them off to compare.
+- **Project code**: in the engine's own components, the list of a setting's choices ("One of: 0 Global, 1 1 ...") no longer starts with a stray comma.
+- **Editor**: on Linux, menus, tips and messages now say Trash, where deleted files go there, not Recycle Bin.
+- **Editor**: on a Mac (still early, and only built from source), deleted assets go to the Trash, shortcuts use Cmd, the system's folder panel opens, files open in their Mac programs and show in Finder, Stats shows memory, and a crash is written to the log.
+
 **2026-12-20**
 - **Stats**: a line at the top says what draws the picture: the graphics API (DirectX 12 or Vulkan) and the graphics card, maker and name (for example "DirectX 12, NVIDIA GeForce RTX 4070 SUPER"). Measurements' saved stats carry both too.
 - **RayDenoiser**: a shadow clears at once when the object casting it is switched off or pulled away, where it left a speckled imprint or its edge for a second or two. RayDenoiser now notices a change of light over a still surface within a couple of frames.

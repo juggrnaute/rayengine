@@ -12,6 +12,9 @@ namespace ray
             // (Streamline's core libraries come beside the editor's DLSS plugin on Windows, used only once the user
             // installs NVIDIA's DLSS library: docs/plans/denoiser-plugins.md.)
             { "NVIDIA Streamline SDK", "a denoiser plugin's link to its maker's library (Windows; unused until one is installed)", "MIT" },
+            { "NRI", "drawing on a Mac (Mac builds only)", "MIT" },
+            { "metal-cpp", "drawing on a Mac (Mac builds only)", "Apache 2.0" },
+            { "Metal Shader Converter", "Apple's own library, turning shaders into Metal's (Mac builds only)", "Apple's licence" },
             { "AMD FidelityFX SDK", "FSR 3.1 upscaling", "MIT" },
             { "Intel Open Image Denoise", "the trained weights RayDenoiser's network starts from (changed by our training)",
               "Apache 2.0" },

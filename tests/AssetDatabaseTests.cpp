@@ -322,11 +322,11 @@ TEST_CASE("Assets: what a change means for the view; moving, renaming and deleti
 {
     // (Each held the editor for a second or two while every mesh and texture was uploaded again; 2026-10-27.)
     using Kind = AssetEvent::Kind;
-    auto need = [](Kind kind, AssetType type, bool drawn, bool prefabMode = false) {
+    auto need = [](Kind kind, AssetType type, bool drawn, bool prefabMode = false, bool unread = false) {
         AssetEvent event;
         event.kind = kind;
         event.path = "Textures/T_Rock.png";
-        return RefreshForAssetEvent(event, type, drawn, prefabMode);
+        return RefreshForAssetEvent(event, type, drawn, prefabMode, unread);
     };
     // Moved or renamed: nothing, drawn or not.
     CHECK(need(Kind::Renamed, AssetType::Texture, true).refresh == AssetRefresh::None);
@@ -334,6 +334,8 @@ TEST_CASE("Assets: what a change means for the view; moving, renaming and deleti
     CHECK(need(Kind::Renamed, AssetType::Mesh, true).refresh == AssetRefresh::None);
     CHECK(need(Kind::Renamed, AssetType::Prefab, false).refresh == AssetRefresh::None);
     CHECK(need(Kind::Renamed, AssetType::Prefab, false, true).refresh == AssetRefresh::Prefabs);   // (prefab edit mode follows it)
+    // One the scene couldn't read at its old path (the Bistro's, after the Import Assistant's Finish; 2026-12-21).
+    CHECK(need(Kind::Renamed, AssetType::Prefab, false, false, true).refresh == AssetRefresh::Prefabs);
     // Deleted: only if drawn.
     CHECK(need(Kind::Removed, AssetType::Texture, false).refresh == AssetRefresh::None);
     CHECK_FALSE(need(Kind::Removed, AssetType::Texture, false).texturesStale);

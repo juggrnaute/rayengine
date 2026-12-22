@@ -4,6 +4,10 @@ This is the guide to the editor: its panels, tools and controls, what each does,
 defaults and limits. Writing the project's code is covered in `docs/code.md`; projects, assets,
 prefabs and scenes in `docs/assets.md`; writing surface shaders in `docs/shaders.md`.
 
+**On a Mac**, hold **Cmd** wherever this guide says Ctrl, and **Option** for Alt; the menus show it so. The
+**delete** key deletes (no Fn needed), Control+click is a right click (in a playing game, a left click), and what goes to the Recycle Bin here goes
+to the Trash, where Finder can put it back. In the fly camera and in a game, Ctrl means the Control key itself.
+
 ## Layout
 
 - The editor opens **maximized**. The window title reads "RayEngine - <project> - <scene>", with
@@ -30,7 +34,7 @@ prefabs and scenes in `docs/assets.md`; writing surface shaders in `docs/shaders
   shift as the numbers change), GPU and CPU timings (the GPU's end with **In no row above**: what
   the rows don't hold of the GPU's total, the work between the timed passes; the Denoiser (plugin)
   row, with a denoiser plugin installed and chosen, has two parts, **Plugin: its images (ours)**, the engine's pass making what the plugin works from,
-  with the fog in front of each pixel, and **Plugin: its work**, the plugin itself), memory, the scene; while playing,
+  with the fog in front of each pixel, and **Plugin: its work**, the plugin itself; on a Mac the row is Denoiser (MetalFX), with the same two parts), memory, the scene; while playing,
   physics (a row of the CPU timings) and **Game code** (the project's systems, and what they changed
   in the engine's components put back; physics not included), with a row under it for each system
   taking a hundredth of a millisecond or more, by name, and one for the engine's own work between
@@ -128,7 +132,7 @@ and moved, black while playing. The game itself draws only what's between them (
 | Handle position / rotation | Z: the active object's pivot, or the selection's centre; X: local or global |
 | Snap while dragging a gizmo | hold Ctrl: 0.25 m, 15 degrees, 0.1 scale steps |
 | Reference path tracer | View > Reference Path Tracer (a checkbox; the editor only, so nobody expects it in a game): ticked, the truth to compare against; unticked, the real-time renderer a game runs (its bounce light Edit > Graphics Settings > Bounces). In a project with shaders of its own, ticking it the first time compiles it for them in the background, a few minutes (the Console says so; the line over the Scene shows the time so far); meanwhile it runs, their materials drawn as Standard in it. When a frame of the Reference Path Tracer would take over 0.1 s (volumetric clouds can), it traces only one pixel in each 2 x 2, 4 x 4, 8 x 8 or 16 x 16 block a frame (and starts at 4 x 4 when you switch to it, until it has timed a frame); changing how many it traces doesn't start the picture over, so the editor stays usable: the picture starts blocky and sharpens, and settles to the same image, just over more frames |
-| Denoiser | Edit > Graphics Settings > Denoiser: None, RayDenoiser, and an installed denoiser plugin by its name. An installed plugin is the default where it can run, else RayDenoiser; a choice that can't run is greyed out, its tooltip says why |
+| Denoiser | Edit > Graphics Settings > Denoiser: None, RayDenoiser, and an installed denoiser plugin by its name. An installed plugin is the default where it can run, else RayDenoiser; a choice that can't run is greyed out, its tooltip says why. On a Mac: None or MetalFX |
 | Delete the selection | Delete, with the Scene focused (also in the Hierarchy, Edit > Delete, or right-click a Hierarchy row) |
 | Copy, paste instances | Ctrl+C, Ctrl+V (Scene focused, or the Hierarchy; also Edit and right-click menus): pastes copies of what was copied, as it was then, selected |
 | Duplicate the selection | Ctrl+D, with the Scene focused (also in the Hierarchy, or Edit > Duplicate): the copies are selected |
@@ -180,6 +184,8 @@ choices are greyed out).
   place removes the downloaded files the next time the editor starts (**Keep it** undoes the request before then). The editor starts with an installed plugin where it can run, else RayDenoiser where it runs; where
   neither can, the picture stays noisy (the list's tooltips say why). In
   the editor only, not remembered between runs: a game takes a plugin shipped with it where that can run, else RayDenoiser where it runs.
+  On a Mac the denoiser is **MetalFX**, Apple's, which is part of macOS 26 and later: there is nothing to install, it is on from the start in the
+  editor and in games, and it works at every Resolution. Plugins aren't used there, and RayDenoiser can't run.
   RayDenoiser needs a driver with Shader Model 6.10 and its network: a `.rdnn` file, `raydenoiser.rdnn` beside the
   program or one given with `--raydenoiser <file>` (made from a trained network by `tools/denoiser/export_engine.py`;
   a newer network is a new file, nothing to rebuild). Below Native (Resolution) its picture is enlarged to the view
@@ -370,7 +376,8 @@ switches for measuring, never remembered between runs (so none is left on by mis
   material's shader on its own (made at start, about half a second; the Console says how long).
   This switch runs them through a compute shader holding every material's shader, as before, to
   compare that row. Looks the same. (Where the GPU or driver can't make the pipeline, the compute
-  shaders run anyway, and the Console says so.)
+  shaders run anyway, and the Console says so.) On a Mac it's on when the editor starts, as the
+  compute shader is faster there.
 - **Reference Through a Compute Shader**: the Reference Path Tracer normally traces through a ray
   tracing pipeline (each material's shader compiled on its own); this switch uses one compute
   shader holding them all, as before, to compare Stats' Path tracing row (it reads "reference,
@@ -517,6 +524,9 @@ switches for measuring, never remembered between runs (so none is left on by mis
     (Primary rays; Layer: shade for reflections): it has no row of its own. Nothing to see with Stars at 0.
   - **No Post Shader**: a measurement: the project's own full-screen effect (a Post Shader
     component; the shader guide, "Post shaders") isn't run. The "Post shader" row with it on and off.
+  - **No Compute Passes**: a measurement: the project's own GPU work (Compute Pass components; the shader
+    guide, "Compute shaders") isn't run; what they last made stays as it was. Their "Compute:" rows with it
+    on and off.
   - **No UI on Textures**: a measurement: Screens that show on a texture aren't drawn into it (the
     texture's own picture shows). The "UI on textures" row, and the light they give, on and off.
   - **No Decals**: a measurement: no decals are drawn. The Primary rays row with it on and off:
@@ -712,6 +722,12 @@ its way. Only while playing.
   ground along its path. Off, it only works out the way, and code moves the object
   (`DesiredVelocity`).
 - At most 256 Nav Agents of each agent type walk at once.
+
+**Add Component > Compute Pass** (Effects): GPU work of the project's own, run every frame: its **When**
+picks the point (**Before Rendering**, the default; **Before Post**, on the denoised light; **After Post**,
+on the finished picture), its **Shader** is one of the project's Compute shaders (`model Compute`), whose
+settings show under it. Every one that is on runs, in the order they were added; switched off, it keeps
+what it made. The shader guide's "Compute shaders" has complete ones (ripples on a pool, a scanner pulse).
 
 **Add Component > Saved** (Gameplay): what a game's save keeps of the object besides its components'
 `RAY_SAVED` fields (kept on every object, with or without this; `docs/code.md`, "Saving and loading").
@@ -1386,7 +1402,7 @@ project's `Project.json` at once (`docs/assets.md`); not part of the scene's und
   computer, in `UserSettings/GameBuild.txt`; at first a folder beside the project, "<project>
   Build") and **Build Game**. The build runs in the background, the editor usable meanwhile, its
   messages in the box below; then **Play** starts the built game and **Show in Explorer** shows its
-  folder. The README's "Building a game" lists what the folder holds. Build Game waits while the
+  folder. On a Mac the game is one app, `<Game name>.app`. The README's "Building a game" lists what the folder holds. Build Game waits while the
   editor compiles shaders, needs at least one scene in the list, and refuses a folder inside the
   project or one with other files in it (a folder built into before is fine). With unsaved changes
   it says so (the game gets the files as last saved) and offers **Save**.

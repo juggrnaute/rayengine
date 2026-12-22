@@ -16,6 +16,8 @@
 
 #include <donut/core/log.h>
 
+#include <GLFW/glfw3.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -25,6 +27,15 @@ using namespace donut::math;
 
 namespace ray
 {
+    bool Editor::MouseButtonUpdate(int button, int action, int mods)
+    {
+        // The left button over the game: its own, whatever Control does elsewhere on a Mac.
+        if (button != GLFW_MOUSE_BUTTON_LEFT || !m_playing || !(m_captured || m_viewportHovered))
+            return ImGui_Renderer::MouseButtonUpdate(button, action, mods);
+        AddGameMouseButton(button, action == GLFW_PRESS);
+        return ImGui::GetIO().WantCaptureMouse;
+    }
+
     void Editor::StartPlay()
     {
         if (m_playing || !CanPlay() || m_drag != Drag::None || m_gizmoDragging)
@@ -160,7 +171,7 @@ namespace ray
             input.look = m_captureLook;
             input.forward = key(ImGuiKey_W, ImGuiKey_UpArrow) - key(ImGuiKey_S, ImGuiKey_DownArrow);
             input.right = key(ImGuiKey_D, ImGuiKey_RightArrow) - key(ImGuiKey_A, ImGuiKey_LeftArrow);
-            input.up = std::min(1.f, key(ImGuiKey_Space) + key(ImGuiKey_E)) - std::min(1.f, key(ImGuiKey_LeftCtrl, ImGuiKey_RightCtrl) + key(ImGuiKey_Q));
+            input.up = std::min(1.f, key(ImGuiKey_Space) + key(ImGuiKey_E)) - std::min(1.f, key(kLeftControl, kRightControl) + key(ImGuiKey_Q));
             input.fast = io.KeyShift;
             input.scroll = io.MouseWheel;
         }

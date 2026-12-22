@@ -6,6 +6,7 @@
 #include "TrademarkText.h"
 
 #include "Viewer.h"
+#include "WindowDevice.h"
 #include "play/GameKeys.h"
 #include "play/GameRuntime.h"
 #include "Options.h"
@@ -67,6 +68,14 @@ namespace ray
         return ImGui_Renderer::MousePosUpdate(x, y);
     }
 
+    bool Player::MouseButtonUpdate(int button, int action, int mods)
+    {
+        if (button != GLFW_MOUSE_BUTTON_LEFT)
+            return ImGui_Renderer::MouseButtonUpdate(button, action, mods);
+        AddGameMouseButton(button, action == GLFW_PRESS);
+        return ImGui::GetIO().WantCaptureMouse;
+    }
+
     void Player::SetCaptured(bool captured)
     {
         GLFWwindow* window = GetDeviceManager()->GetWindow();
@@ -78,9 +87,10 @@ namespace ray
             // Hidden and held at the window's centre; Animate measures how far it moved each frame and
             // puts it back (as the editor's play mode: GLFW's disabled cursor jumps on Windows).
             int width = 0, height = 0;
-            glfwGetWindowSize(window, &width, &height);
-            glfwSetCursorPos(window, std::floor(width * 0.5), std::floor(height * 0.5));
-            glfwGetCursorPos(window, &m_lockedAtX, &m_lockedAtY);
+            glfwGetFramebufferSize(window, &width, &height);   // (in pixels, as the mouse is)
+            m_lockedAtX = std::floor(width * 0.5);
+            m_lockedAtY = std::floor(height * 0.5);
+            HoldCursor(window, m_lockedAtX, m_lockedAtY);
             glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_HIDDEN);
         }
         else
@@ -113,12 +123,12 @@ namespace ray
         if (m_captured && window)
         {
             double x = 0.0, y = 0.0;
-            glfwGetCursorPos(window, &x, &y);
+            GetCursor(window, x, y);
             if (x != m_lockedAtX || y != m_lockedAtY)
             {
                 m_lookX += float(x - m_lockedAtX);
                 m_lookY += float(y - m_lockedAtY);
-                glfwSetCursorPos(window, m_lockedAtX, m_lockedAtY);
+                SetCursor(window, m_lockedAtX, m_lockedAtY);
             }
         }
         ImGui_Renderer::Animate(elapsedSeconds);

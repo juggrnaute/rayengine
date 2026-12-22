@@ -121,6 +121,11 @@ TEST_CASE("Credits: every license by default, or only those asking for attributi
     CHECK(all.find("RTXDI") == std::string::npos);
     CHECK(all.find("Jolt Physics (MIT)") != std::string::npos);   // (the software it's built on)
     CHECK(all.find("cpp-httplib") == std::string::npos);          // (not the editor's own)
+#ifdef __APPLE__
+    CHECK(all.find("NRI (MIT)") != std::string::npos);            // (what a Mac's game is drawn through)
+#else
+    CHECK(all.find("NRI (MIT)") == std::string::npos);
+#endif
 
     CreditsOptions attribution;
     attribution.attributionOnly = true;

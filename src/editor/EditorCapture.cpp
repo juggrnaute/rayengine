@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
 #include "Viewer.h"
 #include "Screenshots.h"
 #include "editor/EditorTheme.h"
@@ -201,6 +202,6 @@ namespace ray
         change.after = LocalPlacement(aligned, parentWorld, local.rotationDegrees);
         Execute(std::make_unique<SetPlacementCommand>(std::vector<SetPlacementCommand::Change>{ change }, ++m_gesture, "Align with View"));
         m_history.EndGesture();
-        log::info("Align with View: %s moved to the view (Ctrl+Z puts it back).", SceneDocument::NameOf(target).c_str());
+        log::info("Align with View: %s moved to the view (" RAY_CTRL "+Z puts it back).", SceneDocument::NameOf(target).c_str());
     }
 }

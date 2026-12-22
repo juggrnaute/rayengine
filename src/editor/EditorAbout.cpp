@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "ProgramFolder.h"
 #include "project/ThirdParty.h"
 #include "render/DenoiserPlugin.h"
 #include "LogFile.h"
@@ -38,7 +39,7 @@ namespace ray
         // what its user installed under the maker's own terms, and showing a maker's marks needs that maker's leave
         // (2026-12-08). The notice goes where the duty is: a built game's credits and splash.
         if (const DenoiserPlugin* plugin = LoadedDenoiserPlugin())
-            ImGui::TextDisabled("Denoiser plugin installed: %s", plugin->Name().c_str());
+            ImGui::TextDisabled(plugin->BuiltIn() ? "Denoiser: %s, part of macOS" : "Denoiser plugin installed: %s", plugin->Name().c_str());
         ImGui::Spacing();
         ImGui::TextUnformatted(FreeTypeAttribution());
         ImGui::PopTextWrapPos();
@@ -67,7 +68,7 @@ namespace ray
             ImGui::EndTable();
         }
         ImGui::Spacing();
-        const std::filesystem::path licences = donut::app::GetDirectoryWithExecutable() / "licenses";
+        const std::filesystem::path licences = ResourceFolder() / "licenses";
         std::error_code ec;
         const bool haveLicences = std::filesystem::is_directory(licences, ec);
         ImGui::BeginDisabled(!haveLicences);

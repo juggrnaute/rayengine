@@ -482,6 +482,41 @@ namespace ray
         return index;
     }
 
+    std::vector<ComputeTextureSlot> ComputeTextureSlots(const std::vector<SurfaceShader>& shaders, std::vector<std::string>* warnings)
+    {
+        std::vector<ComputeTextureSlot> slots;
+        for (size_t i = 0; i < shaders.size(); ++i)
+        {
+            if (shaders[i].header.model != ShadingModel::Compute)
+                continue;
+            const std::vector<ComputeTexture>& textures = shaders[i].header.computeTextures;
+            for (size_t t = 0; t < textures.size(); ++t)
+            {
+                if (textures[t].format == ComputeFormat::R32UI)
+                    continue;
+                bool taken = false;
+                for (const ComputeTextureSlot& slot : slots)
+                    taken = taken || slot.name == textures[t].name;
+                if (taken)
+                {
+                    if (warnings)
+                        warnings->push_back("Compute shader " + shaders[i].header.name + ": another Compute shader has a texture called "
+                            + textures[t].name + "; ComputeTexture(" + textures[t].name + ") reads that one (give this one another name)");
+                    continue;
+                }
+                if (slots.size() == kSurfaceBlockWords)
+                {
+                    if (warnings)
+                        warnings->push_back("Compute shaders: more than " + std::to_string(kSurfaceBlockWords)
+                            + " textures; the rest can't be read with ComputeTexture");
+                    return slots;
+                }
+                slots.push_back({ i, t, textures[t].name });
+            }
+        }
+        return slots;
+    }
+
     std::string GenerateSurfaceShaders(const std::vector<SurfaceShader>& shaders)
     {
         std::ostringstream out;
@@ -491,6 +526,18 @@ namespace ray
                "// tests/SurfaceShaderTests.cpp checks it is up to date; RAY_UPDATE_GENERATED=1 rewrites it.\n\n"
                "#ifndef RAY_SURFACE_SHADERS_GENERATED_HLSLI\n"
                "#define RAY_SURFACE_SHADERS_GENERATED_HLSLI\n\n";
+        // The Compute shaders' textures every shader can read by name (decision 0024): their words in
+        // the compute block (surface/Compute.hlsli, ComputeTexture).
+        {
+            const std::vector<ComputeTextureSlot> slots = ComputeTextureSlots(shaders);
+            if (!slots.empty())
+            {
+                out << "// Compute shaders' textures, for ComputeTexture(Name): each one's word in the compute block.\n";
+                for (size_t s = 0; s < slots.size(); ++s)
+                    out << "#define RAY_COMPUTE_TEX_" << slots[s].name << " " << s << "\n";
+                out << "\n";
+            }
+        }
         int standard = 0;
         for (size_t i = 0; i < shaders.size(); ++i)
         {
@@ -504,7 +551,12 @@ namespace ray
             const bool particles = shader.header.model == ShadingModel::Particles;
             const bool post = shader.header.model == ShadingModel::Post;
             const bool effect = shader.header.model == ShadingModel::SurfaceEffect;
+            const bool compute = shader.header.model == ShadingModel::Compute;
             out << "// ---- Shader " << i << ": " << shader.header.name << " (" << shader.include << ") ----\n";
+            // (A Compute shader's kernels are each compiled alone, compute/ComputeShader.hlsl with
+            // RAY_COMPUTE_SHADER=i and RAY_COMPUTE_KERNEL=k: no other pass has it.)
+            if (compute)
+                out << "#if defined(RAY_RUNS_COMPUTE) && RAY_COMPUTE_SHADER == " << i << "\n";
             // (A Post shader reads the picture: only the pass that has one compiles it, post/PostShader.hlsl.)
             if (post)
                 out << "#if defined(RAY_RUNS_POST)\n#define Post Post_" << i << "\n";
@@ -516,6 +568,24 @@ namespace ray
                 out << "#define Particle Particle_" << i << "\n";
             else if (effect)
                 out << "#define SurfaceEffect SurfaceEffect_" << i << "\n";
+            else if (compute)
+            {
+                // Its textures and buffers, in this kernel's slots (render/ComputePassRunner binds them
+                // in the same order): textures u0.., buffers after them.
+                const ShaderHeader& h = shader.header;
+                for (size_t t = 0; t < h.computeTextures.size(); ++t)
+                {
+                    const ComputeTexture& texture = h.computeTextures[t];
+                    const uint32_t channels = ComputeFormatChannels(texture.format);
+                    const std::string scalar = texture.format == ComputeFormat::R32UI ? "uint" : "float";
+                    // (Vulkan needs a storage image's format to read it; DirectX 12 ignores it, with a warning.)
+                    out << "#ifdef __spirv__\n[[vk::image_format(\"" << ComputeFormatName(texture.format) << "\")]]\n#endif\nRWTexture2D<" << scalar
+                        << (channels > 1 ? std::to_string(channels) : std::string()) << "> " << texture.name << " : register(u" << t << ");\n";
+                }
+                for (size_t b = 0; b < h.computeBuffers.size(); ++b)
+                    out << "RWStructuredBuffer<" << ComputeElementName(h.computeBuffers[b].element) << "> " << h.computeBuffers[b].name
+                        << " : register(u" << (h.computeTextures.size() + b) << ");\n";
+            }
             else
             {
                 out << "#define Surface Surface_" << i << "\n";
@@ -550,6 +620,20 @@ namespace ray
                     out << "#define TerrainLayers MakeTerrainLayers(" << words[countAt] << ")\n";
                 }
             out << "#include \"" << shader.include << "\"\n";
+            if (compute)
+            {
+                // This kernel's function and thread group (compute/ComputeShader.hlsl's main calls it).
+                const ShaderHeader& h = shader.header;
+                for (size_t k = 0; k < h.kernels.size(); ++k)
+                {
+                    uint32_t threads[3];
+                    h.KernelThreads(h.kernels[k], threads);
+                    out << (k == 0 ? "#if" : "#elif") << " RAY_COMPUTE_KERNEL == " << k << "\n"
+                        << "#define RAY_COMPUTE_ENTRY " << h.kernels[k].name << "\n"
+                        << "#define RAY_COMPUTE_THREADS " << threads[0] << ", " << threads[1] << ", " << threads[2] << "\n";
+                }
+                out << "#endif\n";
+            }
             if (post)
                 out << "#undef Post\n";
             else if (sky)
@@ -560,6 +644,9 @@ namespace ray
                 out << "#undef Particle\n";
             else if (effect)
                 out << "#undef SurfaceEffect\n";
+            else if (compute)
+            {
+            }
             else
             {
                 out << "#undef Surface\n";
@@ -572,7 +659,7 @@ namespace ray
                     out << "#undef " << property.name << "\n";
             if (shader.header.terrain)
                 out << "#undef TerrainLayers\n";
-            if (post)
+            if (post || compute)
                 out << "#endif\n";
             out << "\n";
         }

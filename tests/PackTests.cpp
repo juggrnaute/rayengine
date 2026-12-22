@@ -254,7 +254,8 @@ TEST_CASE("Packs: a project written into one and opened from it as the player do
     CHECK(pack->Has("Cache/AssetTable.json"));
 
     // Opened as the player does: the pack in place of a folder that isn't on disk.
-    const fs::path root = folder / "Out" / "GameData";
+    // (Its full path, as the player mounts it: a Mac's temporary folder is reached through a link.)
+    const fs::path root = fs::weakly_canonical(folder / "Out" / "GameData");
     ContentFiles::Mount(root, pack);
     const std::optional<Project> opened = Project::Open(root, error);
     REQUIRE_MESSAGE(opened, error);

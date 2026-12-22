@@ -202,6 +202,22 @@ namespace ray
         bool present = true;
     };
 
+    // GPU work of the project's own (decision 0024; 2026-12-21: "Go ahead with compute shaders"):
+    // a shader with `model Compute`, its kernels run every frame before anything is drawn, on textures
+    // and buffers the engine keeps for this component. Every one that is on runs, in the scene's order.
+    struct ComputePass
+    {
+        bool enabled = true;
+        // Where in the frame it runs (decision 0024): before anything is drawn (what it makes, every
+        // shader reads), before the post effects (the denoised light: it can change it), or after them
+        // (the finished picture, before the Post shader and the UI).
+        enum class When { BeforeRendering, BeforePost, AfterPost };
+        When when = When::BeforeRendering;
+        Guid shader;                        // a Compute shader of the project's; null: none (nothing runs)
+        Json::Value settings;               // its settings by property name (decision 0006)
+        bool present = true;
+    };
+
     // How bright the image is made (decision 0005: fixed, 0 by default; automatic exposure later).
     struct Exposure
     {

@@ -29,6 +29,11 @@ namespace ray
     // can't be read.
     std::vector<IconImage> LoadIconImages(const std::filesystem::path& picture, std::string& error);
 
+    // The same picture as a Mac app's icon (an .icns file: PNGs from 16 to 1024 pixels, none larger than the picture
+    // needs). Empty, with `error` saying why, if it can't be read.
+    std::vector<uint8_t> LoadMacIcon(const std::filesystem::path& picture, std::string& error);
+    std::vector<uint8_t> MacIconBytes(const uint8_t* rgba, int width, int height);
+
     // An .ico file holding the images.
     std::vector<uint8_t> IconFileBytes(const std::vector<IconImage>& images);
 

@@ -77,7 +77,11 @@ namespace ray
             if (!std::filesystem::is_directory(precompiled, ec))
                 continue;   // (the engine wasn't built for this API here)
             ++apis;
+#ifdef __APPLE__
+            const char* name = "Metal";   // (made from DirectX 12's as the game starts)
+#else
             const char* name = spirv ? "Vulkan" : "DirectX 12";
+#endif
             const ShaderBuildSetup setup = ShaderBuildSetup::FromBuild(engineShaders.parent_path(), precompiled, spirv);   // (engineShaders: <exe>/shaders)
             std::string why;
             if (!setup.Available(why))
@@ -86,7 +90,7 @@ namespace ray
                 ++failures;
                 continue;
             }
-            if (FindCompiledShaders(setup, project->CacheFolder() / "Shaders", library.Shaders()))
+            if (FindCompiledShaders(setup, project->CacheFolder() / "Shaders", library.Shaders(), GameShaderPasses()))
             {
                 out << name << ": already compiled, nothing changed.\n";
                 continue;
@@ -97,7 +101,7 @@ namespace ray
             out.flush();
             const std::filesystem::path workFolder = project->CacheFolder() / "Shaders";
             std::filesystem::remove(workFolder / "build.log", ec);
-            auto running = std::async(std::launch::async, [&] { return RunShaderBuild(setup, workFolder, library.Shaders()); });
+            auto running = std::async(std::launch::async, [&] { return RunShaderBuild(setup, workFolder, library.Shaders(), GameShaderPasses()); });
             const auto start = std::chrono::steady_clock::now();
             int said = 0;
             while (running.wait_for(std::chrono::milliseconds(500)) != std::future_status::ready)

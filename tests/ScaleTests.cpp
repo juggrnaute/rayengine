@@ -132,9 +132,9 @@ TEST_CASE("100,000 instances: load, memory, prefab edit, save" * doctest::test_s
     }
     // Rocks, boulders, rocks with a material override, the prefabs, and the built-in Group
     // prefab: five tables. A plain instance's components: Transform 40, WorldTransform 48,
-    // InstanceInfo 64.
+    // InstanceInfo 64 (56 with a Mac's standard library, whose std::string is 24 bytes, not 32).
     CHECK(world.TableCount() == 5);
-    CHECK(world.Tables().front().bytesPerEntity == 152);
+    CHECK(world.Tables().front().bytesPerEntity == 120 + sizeof(std::string));
     for (const SceneWorld::TableInfo& table : world.Tables())
         MESSAGE("Table with " << table.entities << " entities, " << table.bytesPerEntity << " bytes each: " << table.type);
 

@@ -1745,3 +1745,59 @@ RAY_SYSTEM(TurnTheWeather, ray::Phase::Gameplay, (Weather& weather))
             ray::Sound::Play(weather.thunder);
     }
 }
+
+// On the pool, beside its Compute Pass (the shader guide's Ripples): `walker` leaves ripples where it
+// moves through the water.
+struct RippleWalker
+{
+    ray::Object walker;                 // what makes the ripples: the player, dragged in
+    float depth = 0.05f;                // how hard it pushes the water down
+    float width = 0.3f;                 // metres
+    float reach = 1.f;                  // metres above or below the water it still touches it
+    ray::Vec3 last;                     // (from here on not listed: the system's own)
+};
+RAY_COMPONENT(RippleWalker, walker, depth, width, reach);
+
+RAY_SYSTEM(MakeRipples, ray::Phase::Gameplay, (ray::Object self, const ray::ComputePass& water, RippleWalker& ripples))
+{
+    // From the pool's middle to the walker, and how far it went since the last frame.
+    const ray::Vec3 at = ripples.walker.WorldPosition() - self.WorldPosition();
+    const bool moved = (at - ripples.last).Length() > 0.001f;
+    ripples.last = at;
+    const bool wading = ripples.walker.Valid() && moved && at.y < ripples.reach && at.y > -ripples.reach;
+    water.SetValue("Poke", wading ? ripples.depth : 0.f);
+    if (wading)
+    {
+        water.SetValue("PokeX", at.x);
+        water.SetValue("PokeZ", at.z);
+        water.SetValue("PokeSize", ripples.width);
+    }
+}
+
+// On anything that should float: it rides the ripples of `pool` up and down.
+struct FloatOnRipples
+{
+    ray::Object pool;                   // the object with the Compute Pass, dragged in
+    float height = 0.f;                 // metres above the still water
+    float lift = 0.5f;                  // metres up or down for a ripple 1 high
+    float smoothing = 8.f;              // higher follows quicker
+};
+RAY_COMPONENT(FloatOnRipples, pool, height, lift, smoothing);
+
+RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRipples& floats))
+{
+    const ray::ComputePass* water = floats.pool.Get<ray::ComputePass>();
+    if (!water)
+        return;
+    // The water's height where this is, as it was a few frames ago (nothing yet: the first frames).
+    const ray::ComputeRead heights = water->ReadBack("RippleHeight");
+    if (!heights)
+        return;
+    const ray::Vec3 middle = floats.pool.WorldPosition();
+    const float size = ray::Clamp(water->Value("Size"), 0.1f, 1000.f);
+    ray::Vec3 place = self.WorldPosition();
+    const ray::Vec2 uv = { (place.x - middle.x) / size + 0.5f, (place.z - middle.z) / size + 0.5f };
+    const float wanted = middle.y + floats.height + heights.Sample(uv) * floats.lift;
+    place.y = ray::Lerp(place.y, wanted, ray::Clamp01(floats.smoothing * ray::Time::Delta()));
+    self.SetWorldPosition(place);
+}

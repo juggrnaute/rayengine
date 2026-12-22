@@ -2,6 +2,8 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
+#include "editor/DeleteKey.h"
 #include "editor/EditorIcons.h"
 #include "play/ProjectComponents.h"
 #include "scene/StarterObjects.h"
@@ -333,7 +335,7 @@ namespace ray
                     DrawCreateItems();
                     ImGui::EndMenu();
                 }
-                if (ImGui::MenuItem("Paste", "Ctrl+V", false, !m_instanceClipboard.empty()))
+                if (ImGui::MenuItem("Paste", RAY_CTRL "+V", false, !m_instanceClipboard.empty()))
                     PasteInstances();
                 ImGui::EndPopup();
             }
@@ -355,7 +357,7 @@ namespace ray
         // through rows, Right and Left to open and close them.
         if (ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !io.WantTextInput && m_renamingInstance.empty())
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+            if (DeletePressed())
                 DeleteSelection();
             if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_D))
                 DuplicateSelection();
@@ -671,15 +673,15 @@ namespace ray
         (void)selected;
         if (!ImGui::BeginPopup("instance"))
             return;
-        if (ImGui::MenuItem("Copy", "Ctrl+C", false, !entry.part))
+        if (ImGui::MenuItem("Copy", RAY_CTRL "+C", false, !entry.part))
             CopySelection();
-        if (ImGui::MenuItem("Paste", "Ctrl+V", false, !m_instanceClipboard.empty()))
+        if (ImGui::MenuItem("Paste", RAY_CTRL "+V", false, !m_instanceClipboard.empty()))
             PasteInstances();
-        if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, !entry.part))
+        if (ImGui::MenuItem("Duplicate", RAY_CTRL "+D", false, !entry.part))
             DuplicateSelection();
         if (ImGui::MenuItem("Rename", "F2", false, !IsPrefabRoot(entry.id)))
             StartRenameInstance(entry.id);
-        if (ImGui::MenuItem("Delete", "Del", false, !entry.part))
+        if (ImGui::MenuItem("Delete", RAY_DELETE_KEY, false, !entry.part))
             DeleteSelection();
         ImGui::Separator();
         // Open Prefab (Unity's "Open"): the instance's prefab, or the nested prefab this part is.
@@ -760,7 +762,7 @@ namespace ray
 
     void Editor::DrawCreateItems()
     {
-        if (ImGui::MenuItem("Empty", "Ctrl+Shift+N"))
+        if (ImGui::MenuItem("Empty", RAY_CTRL "+Shift+N"))
             CreateEmptyGroup();
         ImGui::Separator();
         // The engine's cube and sphere on an Empty (2026-11-13, "a Create-cube and create-sphere in
@@ -1008,7 +1010,7 @@ namespace ray
                 ++parts;
         if (parts > 0)
             log::warning("%zu selected part(s) of a prefab were left alone: they can't be deleted from an instance. Switch them "
-                         "off instead (Alt+Shift+A), or remove them from the prefab.", parts);
+                         "off instead (" RAY_ALT "+Shift+A), or remove them from the prefab.", parts);
         // The import's preview: its drafts stay (and what holds them, Prefabs and Materials): gone from the preview, one
         // would still be kept at Finish with no way to see it (2026-11-22: "you can however delete the prefabs from
         // the hierarchy which is a problem"). Leaving one out is Keep at Finish, under Selected.
@@ -1266,7 +1268,7 @@ namespace ray
             if (ImGui::Checkbox("##active", &on))
                 Execute(std::make_unique<SetActiveCommand>(selection, m_inspectedActive == 1 ? true : on));
             ImGui::PopItemFlag();
-            ImGui::SetItemTooltip("Active: drawn in the scene (Alt+Shift+A switches it)");
+            ImGui::SetItemTooltip("Active: drawn in the scene (" RAY_ALT "+Shift+A switches it)");
             ImGui::SameLine();
         }
         const bool stageRoot = !several && IsPrefabRoot(id);
@@ -1370,8 +1372,8 @@ namespace ray
             if (ImGui::Button("Align with View", ImVec2(half, 0.f)))
                 AlignWithView();
             ImGui::EndDisabled();
-            ImGui::SetItemTooltip("Moves this Camera to where the Scene view is, looking the way it looks (Ctrl+Shift+F). "
-                                  "Ctrl+Z undoes it.");
+            ImGui::SetItemTooltip("Moves this Camera to where the Scene view is, looking the way it looks (" RAY_CTRL "+Shift+F). "
+                                  RAY_CTRL "+Z undoes it.");
         }
         lock(false);   // (the Transform: the running game's while playing)
         const bool transformOpen = !uiElement

@@ -593,6 +593,8 @@ namespace ray
         blockList->writeBuffer(surfaces.buffer, &noEffect, sizeof(SurfaceBlock), kSurfaceEffectOffset);
         const SurfaceBlock noSky = NoSkyDetailBlock();   // (no sky detail until the frame writes the Sky's block)
         blockList->writeBuffer(surfaces.buffer, &noSky, sizeof(SurfaceBlock), kSkyBlockOffset);
+        const SurfaceBlock noCompute = NoComputeTexturesBlock();   // (no compute textures until the frame writes their block)
+        blockList->writeBuffer(surfaces.buffer, &noCompute, sizeof(SurfaceBlock), kComputeBlockOffset);
         if (!placed.empty())
             blockList->writeBuffer(surfaces.buffer, placed.data(), placed.size() * sizeof(SurfaceBlock), SurfaceBlockOffset(0));
         blockList->close();

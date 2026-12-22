@@ -245,7 +245,7 @@ namespace ray
             m_noScene = m_device->createAccelStruct(desc);
             nvrhi::rt::InstanceDesc nothing = {};
             nothing.instanceMask = 0;
-            commandList->buildTopLevelAccelStruct(m_noScene, &nothing, 1);
+            commandList->buildTopLevelAccelStruct(m_noScene, &nothing, 1, nvrhi::rt::AccelStructBuildFlags::AllowEmptyInstances);
         }
         nvrhi::rt::IAccelStruct* tlas = collide ? scene.tlas : m_noScene.Get();
         nvrhi::IBuffer* instances = collide ? scene.instances : m_noInstances.Get();

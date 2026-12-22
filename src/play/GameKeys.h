@@ -15,6 +15,14 @@
 
 namespace ray
 {
+    // The Control keys themselves. On a Mac ImGui calls them Super (it swaps them with Cmd, for shortcuts): a game's
+    // "hold Ctrl to crouch" means the key with Control on it, on every system.
+#ifdef __APPLE__
+    inline constexpr ImGuiKey kLeftControl = ImGuiKey_LeftSuper, kRightControl = ImGuiKey_RightSuper;
+#else
+    inline constexpr ImGuiKey kLeftControl = ImGuiKey_LeftCtrl, kRightControl = ImGuiKey_RightCtrl;
+#endif
+
     // ImGui's key for each ray::Key, in ray::Key's order (index 0: none).
     inline constexpr ImGuiKey kGameKeys[] = {
         ImGuiKey_None,
@@ -23,13 +31,26 @@ namespace ray
         ImGuiKey_U, ImGuiKey_V, ImGuiKey_W, ImGuiKey_X, ImGuiKey_Y, ImGuiKey_Z,
         ImGuiKey_0, ImGuiKey_1, ImGuiKey_2, ImGuiKey_3, ImGuiKey_4, ImGuiKey_5, ImGuiKey_6, ImGuiKey_7, ImGuiKey_8, ImGuiKey_9,
         ImGuiKey_Space, ImGuiKey_Enter, ImGuiKey_Escape, ImGuiKey_Tab, ImGuiKey_Backspace,
-        ImGuiKey_LeftShift, ImGuiKey_RightShift, ImGuiKey_LeftCtrl, ImGuiKey_RightCtrl, ImGuiKey_LeftAlt, ImGuiKey_RightAlt,
+        ImGuiKey_LeftShift, ImGuiKey_RightShift, kLeftControl, kRightControl, ImGuiKey_LeftAlt, ImGuiKey_RightAlt,
         ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_LeftArrow, ImGuiKey_RightArrow,
         ImGuiKey_F1, ImGuiKey_F2, ImGuiKey_F3, ImGuiKey_F4, ImGuiKey_F5, ImGuiKey_F6, ImGuiKey_F7, ImGuiKey_F8, ImGuiKey_F9,
         ImGuiKey_F10, ImGuiKey_F11, ImGuiKey_F12,
         ImGuiKey_PageUp, ImGuiKey_PageDown, ImGuiKey_Home, ImGuiKey_End,
     };
     static_assert(std::size(kGameKeys) == size_t(Key::Count), "a ray::Key without ImGui's key");
+
+    // A mouse button for the game. On a Mac ImGui makes Control+click a right click, which is right for the editor's
+    // panels; in a game Control is a key like any other (crouch, then shoot). One pressed as a right click is still
+    // let go as one.
+    inline void AddGameMouseButton(int button, bool down)
+    {
+        ImGuiIO& io = ImGui::GetIO();
+        const bool macs = io.ConfigMacOSXBehaviors;
+        if (!io.MouseCtrlLeftAsRightClick)
+            io.ConfigMacOSXBehaviors = false;
+        io.AddMouseButtonEvent(button, down);
+        io.ConfigMacOSXBehaviors = macs;
+    }
 
     // UI U6b: what was typed this frame, for a Text Field (PlayInput's typed, textKeys, pasted), from
     // ImGui's input: the characters and editing keys with the system's key repeat.

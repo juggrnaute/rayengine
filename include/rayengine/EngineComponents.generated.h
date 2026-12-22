@@ -436,6 +436,38 @@ namespace ray
     // (The engine's: what PostShader is, for Get<PostShader>.)
     inline detail::ComponentDesc* RayComponentDesc(PostShader*) { return &detail::PostShader_rayDesc; }
 
+    namespace detail
+    {
+        // The Compute Pass component (in files: ComputePass): its fields (ray::ComputePass adds its
+        // calls).
+        struct ComputePassFields
+        {
+            // Enabled. Switch the pass on or off. Off, it runs nothing and keeps what it made; on
+            // again, its `once` kernels run again.
+            bool enabled = true;
+            // The choices for When.
+            enum class When : int32_t { BeforeRendering, BeforePost, AfterPost };
+            // When. Where in the frame its kernels run. Before Rendering (the default): before anything
+            // is drawn, so every shader reads what it makes this frame (a simulation). Before Post:
+            // after the picture is lit and cleaned of noise, before exposure, bloom and tone mapping:
+            // its kernels can read and change the light (ReadPicture, WritePicture) and see what each
+            // pixel shows (FrameSurfaceAt). After Post: the finished picture, before the project's Post
+            // shader and the interface. Every point can trace rays into the scene (TraceScene). The two
+            // after rendering run only in the final picture (not in the debug views), and Before Post
+            // not in the reference renderer.
+            When when = When::BeforeRendering;
+            // The engine's: which object these values are (set when it hands them out).
+            uint64_t rayObject = 0;
+        };
+    inline const FieldDesc ComputePassFields_rayFields[] = {
+        { "enabled", FieldType::Bool, static_cast<uint32_t>(offsetof(ComputePassFields, enabled)) },
+        { "when", FieldType::Int, static_cast<uint32_t>(offsetof(ComputePassFields, when)) },
+        { nullptr, FieldType::Float, 0 } };
+    static_assert(sizeof(ComputePassFields) == 16 && offsetof(ComputePassFields, rayObject) == 8, "the engine lays ComputePass out this way");
+    inline ComponentDesc ComputePassFields_rayDesc = { "engine:ComputePass", static_cast<uint32_t>(sizeof(ComputePassFields)),
+        static_cast<uint32_t>(alignof(ComputePassFields)), nullptr, ComputePassFields_rayFields, 2, nullptr };
+    }
+
     // The Surface Effect component (in files: SurfaceEffect).
     struct SurfaceEffect
     {
@@ -860,7 +892,7 @@ namespace ray
         // cinema, 1.85 : 1 most other films, 4 : 3 old television. A game draws only the picture, so a
         // wide one is a little faster; the editor's Scene view shows the bars over the whole picture
         // (dimmed while editing).
-        // One of: , 0 2.20 : 1 (70 mm), 1 2.39 : 1 (wide cinema), 2 1.85 : 1, 3 16 : 9, 4 4 : 3, 5
+        // One of: 0 2.20 : 1 (70 mm), 1 2.39 : 1 (wide cinema), 2 1.85 : 1, 3 16 : 9, 4 4 : 3, 5
         // Custom.
         int shape = 0;
         // Custom. Custom: the picture's width over its height. (0.5 to 4)
@@ -1032,7 +1064,7 @@ namespace ray
         // water, where the water dims it anyway. Global follows Edit > Graphics Settings > Bounces; a
         // number is never more than that (higher ones are greyed out). With several Waters, the lowest
         // set counts. Also counts for what's seen through solid glass.
-        // One of: , 0 Global, 1 1, 2 2, 3 3, 4 4.
+        // One of: 0 Global, 1 1, 2 2, 3 3, 4 4.
         int underwaterBounces = 0;
         // The engine's: which object these values are (set when it hands them out).
         uint64_t rayObject = 0;
@@ -2213,6 +2245,7 @@ namespace ray
             &ToneMapping_rayDesc,
             &Bloom_rayDesc,
             &PostShader_rayDesc,
+            &ComputePassFields_rayDesc,
             &SurfaceEffect_rayDesc,
             &WhiteBalance_rayDesc,
             &ColourAdjustments_rayDesc,

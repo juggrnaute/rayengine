@@ -6,6 +6,8 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
+#include "editor/DeleteKey.h"
 #include "editor/EditorIcons.h"
 
 #include "Viewer.h"
@@ -155,7 +157,7 @@ namespace ray
             const ImGuiIO& io = ImGui::GetIO();
             if (!m_explorerSelection.empty())
             {
-                if (ImGui::IsKeyPressed(ImGuiKey_Delete, false))
+                if (DeletePressed())
                     RequestDeleteAssets(m_explorerSelection);
                 if (ImGui::IsKeyPressed(ImGuiKey_F2, false) && !m_explorerSelected.empty())
                     StartRename(m_explorerSelected);
@@ -616,6 +618,10 @@ namespace ray
         const std::string prefab = m_viewer.CreatePrefabFile(parent, "New Prefab", data, guid);
         if (prefab.empty())
             return;
+        // The open scene knows it at once, so it can be dragged in: it's already in the asset list, so nothing after this
+        // reports it as new (2026-12-21).
+        if (m_scene)
+            m_scene->Document().SetPrefab(guid, prefab, data);
         m_touchedAssets.push_back(prefab);
         m_explorerReveal = prefab;
         StartRename(prefab);
@@ -841,7 +847,7 @@ namespace ray
             if (m_resizeTextures.empty())
                 log::info("No textures in %s to resize.", path.c_str());
         }
-        ImGui::SetItemTooltip("Makes the texture files themselves smaller (permanent: the full-size ones go to the Recycle Bin). To "
+        ImGui::SetItemTooltip("Makes the texture files themselves smaller (permanent: the full-size ones go to the " RAY_BIN "). To "
                               "keep the files, set a texture's Max Size in its Inspector instead.");
         if ((folder || ConvertsToPng(path)) && ImGui::MenuItem("Convert to PNG..."))
         {
@@ -857,7 +863,7 @@ namespace ray
                 log::info("No TGA or BMP files in %s to convert.", path.c_str());
         }
         ImGui::SetItemTooltip("TGA and BMP files rewritten as PNG: lossless, usually a third to a half of the size. Their GUIDs stay; "
-                              "the originals go to the Recycle Bin.");
+                              "the originals go to the " RAY_BIN ".");
         if (type == AssetType::Mesh && ImGui::MenuItem("Create Prefab"))
         {
             const std::string prefab = m_viewer.CreatePrefabForMesh(path);
@@ -879,9 +885,9 @@ namespace ray
         if (ImGui::MenuItem("Copy Path"))
             ImGui::SetClipboardText(path.c_str());
         ImGui::Separator();
-        if (ImGui::MenuItem("Copy", "Ctrl+C"))
+        if (ImGui::MenuItem("Copy", RAY_CTRL "+C"))
             m_assetClipboard = AssetsToActOn(path);
-        if (ImGui::MenuItem("Paste", "Ctrl+V", false, !m_assetClipboard.empty()))
+        if (ImGui::MenuItem("Paste", RAY_CTRL "+V", false, !m_assetClipboard.empty()))
         {
             SelectAsset(path);   // paste goes into this folder (or this file's folder)
             PasteAssets();
@@ -889,9 +895,9 @@ namespace ray
         if (ImGui::MenuItem("Rename", "F2", false, AssetsToActOn(path).size() == 1))
             StartRename(path);
         const std::vector<std::string> targets = AssetsToActOn(path);
-        if (ImGui::MenuItem(targets.size() > 1 ? ("Duplicate " + std::to_string(targets.size()) + " assets").c_str() : "Duplicate", "Ctrl+D"))
+        if (ImGui::MenuItem(targets.size() > 1 ? ("Duplicate " + std::to_string(targets.size()) + " assets").c_str() : "Duplicate", RAY_CTRL "+D"))
             DuplicateAssets(targets);
-        if (ImGui::MenuItem(targets.size() > 1 ? ("Delete " + std::to_string(targets.size()) + " assets").c_str() : "Delete", "Del"))
+        if (ImGui::MenuItem(targets.size() > 1 ? ("Delete " + std::to_string(targets.size()) + " assets").c_str() : "Delete", RAY_DELETE_KEY))
             RequestDeleteAssets(targets);
     }
 
@@ -1317,11 +1323,7 @@ namespace ray
             if (m_deletePaths.size() > shown)
                 ImGui::BulletText("and %zu more", m_deletePaths.size() - shown);
         }
-#ifdef _WIN32
-        ImGui::TextUnformatted("They go to the Recycle Bin with their .meta files, so they can be restored from there.");
-#else
-        ImGui::TextUnformatted("They go to the Trash with their .meta files, so they can be restored from there.");
-#endif
+        ImGui::TextUnformatted("They go to the " RAY_BIN " with their .meta files, so they can be restored from there.");
         if (anyPrefab || anyFolder)
             ImGui::TextUnformatted("Instances of a deleted prefab stay in scenes as placeholders until it's back.");
         ImGui::Spacing();

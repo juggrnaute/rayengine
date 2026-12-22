@@ -116,8 +116,13 @@ while those files have unsaved changes in the editor.
             std::string s = std::string(kAgentGuideMachineHeading) + "\n\n";
             s += "Written by the editor when it opened this project; every path here is this machine's.\n\n";
             s += "- The engine's folder: `" + ToUtf8(engineFolder) + "`\n";
-            s += "- Its docs: `" + ToUtf8(engineFolder / "docs") + "` (`code.md`, `reference.html`, `assets.md`)\n";
-            s += "- Its headers: `" + ToUtf8(engineFolder / "include" / "rayengine") + "`\n";
+            // (A packaged engine: every guide is a part of the one page, and the headers are in source/.)
+            std::error_code ec;
+            const std::filesystem::path packaged = engineFolder / "source" / "include" / "rayengine";
+            const bool package = std::filesystem::exists(packaged, ec);
+            s += "- Its docs: `" + ToUtf8(engineFolder / "docs") + "` ("
+                + (package ? "`reference.html`: `code.md` and `assets.md` are parts of it" : "`code.md`, `reference.html`, `assets.md`") + ")\n";
+            s += "- Its headers: `" + ToUtf8(package ? packaged : engineFolder / "include" / "rayengine") + "`\n";
             s += "- Build this project's code:\n\n```\n\"" + ToUtf8(engineProgram) + "\" --build-code --project \"" + ToUtf8(projectFolder) + "\"\n```\n\n"
                  "(In PowerShell, put `& ` before the quoted program.)\n";
             return s;

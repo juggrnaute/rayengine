@@ -3,6 +3,7 @@
 
 #include "assets/ShaderHeader.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 
@@ -184,9 +185,11 @@ namespace ray
                         header.model = ShadingModel::Post;
                     else if (tokens[i + 1] == "SurfaceEffect")
                         header.model = ShadingModel::SurfaceEffect;
+                    else if (tokens[i + 1] == "Compute")
+                        header.model = ShadingModel::Compute;
                     else
                     {
-                        error = "unknown shading model \"" + tokens[i + 1] + "\" (the engine has: Standard, Translucent, Transparent, Sky, Clouds, Particles, Decal, Post, SurfaceEffect)";
+                        error = "unknown shading model \"" + tokens[i + 1] + "\" (the engine has: Standard, Translucent, Transparent, Sky, Clouds, Particles, Decal, Post, SurfaceEffect, Compute)";
                         return false;
                     }
                     ++i;
@@ -207,6 +210,7 @@ namespace ray
                 : header.model == ShadingModel::Decal                   ? "a Decal shader"
                 : header.model == ShadingModel::Post                    ? "a Post shader"
                 : header.model == ShadingModel::SurfaceEffect                   ? "a Surface Effect shader"
+                : header.model == ShadingModel::Compute                 ? "a Compute shader"
                                                                         : "a Particles shader";
             if (!IsSurfaceModel(header.model) && header.cutout)
             {
@@ -330,6 +334,172 @@ namespace ray
             return true;
         }
 
+        bool ParseCount(const std::string& text, uint32_t& value)
+        {
+            if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+                return false;
+            value = uint32_t(std::stoul(text));
+            return value > 0;
+        }
+
+        // A name a Compute shader gives a kernel or a resource: one the generated code doesn't use.
+        bool ComputeName(const std::string& name, const char* what, std::string& error)
+        {
+            if (!IsIdentifier(name))
+            {
+                error = std::string(what) + " \"" + name + "\" isn't a name the shader can use (letters, digits and _, not starting with a digit)";
+                return false;
+            }
+            if (name == "main" || name.rfind("Ray", 0) == 0 || name.rfind("Compute", 0) == 0)
+            {
+                error = std::string(what) + " \"" + name + "\": names starting with Ray or Compute, and main, are the engine's";
+                return false;
+            }
+            return true;
+        }
+
+        // [Texture] Name format width height | [Texture] Name format screen
+        bool ParseTextureLine(const std::vector<std::string>& tokens, ShaderHeader& header, std::string& error)
+        {
+            const char* form = "a [Texture] line is: Name format width height (or screen); formats r32f, rg32f, rgba32f, r16f, rg16f, rgba16f, rgba8, r32ui";
+            if (tokens.size() < 4 || tokens.size() > 5)
+            {
+                error = form;
+                return false;
+            }
+            ComputeTexture texture;
+            if (!ComputeName(tokens[1], "texture", error))
+                return false;
+            texture.name = tokens[1];
+            bool known = false;
+            for (int f = 0; f <= int(ComputeFormat::R32UI); ++f)
+                if (tokens[2] == ComputeFormatName(ComputeFormat(f)))
+                {
+                    texture.format = ComputeFormat(f);
+                    known = true;
+                }
+            if (!known)
+            {
+                error = "unknown texture format \"" + tokens[2] + "\" (r32f, rg32f, rgba32f, r16f, rg16f, rgba16f, rgba8, r32ui)";
+                return false;
+            }
+            if (tokens.size() == 4 && tokens[3] == "screen")
+                texture.screen = true;
+            else if (tokens.size() != 5 || !ParseCount(tokens[3], texture.width) || !ParseCount(tokens[4], texture.height)
+                     || texture.width > 16384 || texture.height > 16384)
+            {
+                error = std::string(form) + " (sizes 1 to 16384)";
+                return false;
+            }
+            header.computeTextures.push_back(texture);
+            return true;
+        }
+
+        // [Buffer] Name type count
+        bool ParseBufferLine(const std::vector<std::string>& tokens, ShaderHeader& header, std::string& error)
+        {
+            if (tokens.size() != 4)
+            {
+                error = "a [Buffer] line is: Name type count; types float, float2, float3, float4, uint, uint2, uint3, uint4, int, int2, int3, int4";
+                return false;
+            }
+            ComputeBuffer buffer;
+            if (!ComputeName(tokens[1], "buffer", error))
+                return false;
+            buffer.name = tokens[1];
+            bool known = false;
+            for (int e = 0; e <= int(ComputeElement::Int4); ++e)
+                if (tokens[2] == ComputeElementName(ComputeElement(e)))
+                {
+                    buffer.element = ComputeElement(e);
+                    known = true;
+                }
+            if (!known)
+            {
+                error = "unknown buffer type \"" + tokens[2] + "\" (float, float2, float3, float4, uint, uint2, uint3, uint4, int, int2, int3, int4)";
+                return false;
+            }
+            if (!ParseCount(tokens[3], buffer.count) || buffer.count > (1u << 26))
+            {
+                error = "a [Buffer]'s count is a whole number from 1 to 67108864";
+                return false;
+            }
+            header.computeBuffers.push_back(buffer);
+            return true;
+        }
+
+        // [Kernel] Name over (Resource | screen | N | WxH) [threads x [y [z]]] [once]
+        bool ParseKernelLine(const std::vector<std::string>& tokens, ShaderHeader& header, std::string& error)
+        {
+            const char* form = "a [Kernel] line is: Name over Resource (or screen, a count, or WxH) [threads x [y [z]]] [once]";
+            if (tokens.size() < 4 || tokens[2] != "over")
+            {
+                error = form;
+                return false;
+            }
+            ComputeKernel kernel;
+            if (!ComputeName(tokens[1], "kernel", error))
+                return false;
+            kernel.name = tokens[1];
+            const std::string& over = tokens[3];
+            const size_t x = over.find('x');
+            if (!over.empty() && std::isdigit(static_cast<unsigned char>(over[0])))
+            {
+                const bool sized = x == std::string::npos ? ParseCount(over, kernel.sizeX)
+                                                          : ParseCount(over.substr(0, x), kernel.sizeX) && ParseCount(over.substr(x + 1), kernel.sizeY);
+                if (!sized)
+                {
+                    error = "`over` takes a count (1024) or a size (256x256)";
+                    return false;
+                }
+            }
+            else if (over == "screen" || IsIdentifier(over))
+                kernel.over = over;
+            else
+            {
+                error = form;
+                return false;
+            }
+            for (size_t i = 4; i < tokens.size(); ++i)
+            {
+                if (tokens[i] == "once")
+                    kernel.once = true;
+                else if (tokens[i] == "threads")
+                {
+                    int n = 0;
+                    while (n < 3 && i + 1 < tokens.size() && !tokens[i + 1].empty() && std::isdigit(static_cast<unsigned char>(tokens[i + 1][0])))
+                    {
+                        if (!ParseCount(tokens[i + 1], kernel.threads[n]))
+                        {
+                            error = "`threads` takes one to three whole numbers";
+                            return false;
+                        }
+                        ++n;
+                        ++i;
+                    }
+                    if (n == 0)
+                    {
+                        error = "`threads` takes one to three whole numbers";
+                        return false;
+                    }
+                    for (int k = n; k < 3; ++k)
+                        kernel.threads[k] = 1;
+                    if (uint64_t(kernel.threads[0]) * kernel.threads[1] * kernel.threads[2] > 1024 || kernel.threads[2] > 64)
+                    {
+                        error = "a thread group holds at most 1024 threads (and at most 64 in its third number)";
+                        return false;
+                    }
+                }
+                else
+                {
+                    error = "unexpected \"" + tokens[i] + "\" (" + form + ")";
+                    return false;
+                }
+            }
+            header.kernels.push_back(kernel);
+            return true;
+        }
+
         bool ParsePropertyLine(const std::vector<std::string>& tokens, ShaderHeader& header, std::string& error)
         {
             // [Property] <type> <Name> [= default] [range(a, b)] "Label" [flags]
@@ -360,7 +530,7 @@ namespace ray
             }
             // The functions' names: the generated code renames them per shader, so a property with one
             // of these names would break every pass's compile.
-            for (const char* reserved : { "Surface", "Opacity", "Lean", "Deform", "Sky", "SkyDetail", "Clouds", "Particle", "Post", "SurfaceEffect" })
+            for (const char* reserved : { "Surface", "Opacity", "Lean", "Deform", "Sky", "SkyDetail", "Clouds", "Particle", "Post", "SurfaceEffect", "main" })
                 if (tokens[2] == reserved)
                 {
                     error = "\"" + tokens[2] + "\" is the name of a shader function; give the property another name";
@@ -607,7 +777,10 @@ namespace ray
             const bool propertyLine = rest.rfind("[Property]", 0) == 0;
             const bool sectionLine = rest.rfind("[Section]", 0) == 0;
             const bool presetLine = rest.rfind("[Preset]", 0) == 0;
-            if (!shaderLine && !propertyLine && !sectionLine && !presetLine)
+            const bool textureLine = rest.rfind("[Texture]", 0) == 0;
+            const bool bufferLine = rest.rfind("[Buffer]", 0) == 0;
+            const bool kernelLine = rest.rfind("[Kernel]", 0) == 0;
+            if (!shaderLine && !propertyLine && !sectionLine && !presetLine && !textureLine && !bufferLine && !kernelLine)
                 continue;
             std::vector<std::string> tokens;
             std::string error;
@@ -622,6 +795,22 @@ namespace ray
                 }
                 else if (presetLine)
                     ParsePresetLine(tokens, header, error);
+                else if (textureLine || bufferLine || kernelLine)
+                {
+                    // (These may end with a comment: // [Texture] Height rg16f 512 512   // now and a frame ago)
+                    for (size_t t = 1; t < tokens.size(); ++t)
+                        if (tokens[t].rfind("//", 0) == 0)
+                        {
+                            tokens.resize(t);
+                            break;
+                        }
+                    if (textureLine)
+                        ParseTextureLine(tokens, header, error);
+                    else if (bufferLine)
+                        ParseBufferLine(tokens, header, error);
+                    else
+                        ParseKernelLine(tokens, header, error);
+                }
                 else if (sectionLine)
                 {
                     // [Section] "Label" [closed] [switch Name]: a heading before the next property.
@@ -663,6 +852,38 @@ namespace ray
         }
         if (!sawShader && errors.empty())
             errors.push_back("no [Shader] line: a shader file starts with // [Shader] name \"Name\" model Standard");
+        // A Compute shader's lines (decision 0024): only on one, which has at least one kernel; names
+        // used once (among its properties too); a kernel's `over` one of its resources.
+        const bool computeLines = !header.computeTextures.empty() || !header.computeBuffers.empty() || !header.kernels.empty();
+        if (sawShader && header.model != ShadingModel::Compute && computeLines)
+            errors.push_back("[Texture], [Buffer] and [Kernel] lines are for a Compute shader (model Compute)");
+        if (sawShader && header.model == ShadingModel::Compute && errors.empty())
+        {
+            if (header.kernels.empty())
+                errors.push_back("a Compute shader needs a kernel: // [Kernel] Name over Resource");
+            if (header.computeTextures.size() > kMaxComputeTextures || header.computeBuffers.size() > kMaxComputeBuffers
+                || header.kernels.size() > kMaxComputeKernels)
+                errors.push_back("a Compute shader has at most " + std::to_string(kMaxComputeTextures) + " textures, "
+                    + std::to_string(kMaxComputeBuffers) + " buffers and " + std::to_string(kMaxComputeKernels) + " kernels");
+            std::vector<std::string> names;
+            for (const ShaderProperty& p : header.properties)
+                names.push_back(p.name);
+            auto once = [&](const std::string& name, const char* what) {
+                if (std::find(names.begin(), names.end(), name) != names.end())
+                    errors.push_back(std::string(what) + " \"" + name + "\": the name is used twice in this shader");
+                names.push_back(name);
+            };
+            for (const ComputeTexture& t : header.computeTextures)
+                once(t.name, "texture");
+            for (const ComputeBuffer& b : header.computeBuffers)
+                once(b.name, "buffer");
+            for (const ComputeKernel& k : header.kernels)
+            {
+                once(k.name, "kernel");
+                if (!k.over.empty() && k.over != "screen" && !header.FindComputeTexture(k.over) && !header.FindComputeBuffer(k.over))
+                    errors.push_back("kernel " + k.name + ": `over " + k.over + "` names no [Texture] or [Buffer] of this shader");
+            }
+        }
         // A preset's names: its shader's own properties (numbers, colours, toggles), not engine-filled ones.
         for (const ShaderPreset& preset : header.presets)
             for (const auto& [name, value] : preset.values)
@@ -742,6 +963,99 @@ namespace ray
         return errors.empty();
     }
 
+    const ComputeTexture* ShaderHeader::FindComputeTexture(std::string_view name) const
+    {
+        for (const ComputeTexture& t : computeTextures)
+            if (t.name == name)
+                return &t;
+        return nullptr;
+    }
+
+    const ComputeBuffer* ShaderHeader::FindComputeBuffer(std::string_view name) const
+    {
+        for (const ComputeBuffer& b : computeBuffers)
+            if (b.name == name)
+                return &b;
+        return nullptr;
+    }
+
+    void ShaderHeader::KernelGrid(const ComputeKernel& kernel, uint32_t screenWidth, uint32_t screenHeight, uint32_t grid[3]) const
+    {
+        grid[0] = kernel.sizeX;
+        grid[1] = kernel.sizeY;
+        grid[2] = 1;
+        if (kernel.over == "screen")
+        {
+            grid[0] = screenWidth;
+            grid[1] = screenHeight;
+        }
+        else if (const ComputeTexture* t = FindComputeTexture(kernel.over))
+        {
+            grid[0] = t->screen ? screenWidth : t->width;
+            grid[1] = t->screen ? screenHeight : t->height;
+        }
+        else if (const ComputeBuffer* b = FindComputeBuffer(kernel.over))
+        {
+            grid[0] = b->count;
+            grid[1] = 1;
+        }
+    }
+
+    void ShaderHeader::KernelThreads(const ComputeKernel& kernel, uint32_t threads[3]) const
+    {
+        if (kernel.threads[0] != 0)
+        {
+            for (int i = 0; i < 3; ++i)
+                threads[i] = kernel.threads[i];
+            return;
+        }
+        // (A picture's grid: 8 by 8; a line's: 64.)
+        const bool picture = kernel.over == "screen" || FindComputeTexture(kernel.over) || (kernel.over.empty() && kernel.sizeY > 1);
+        threads[0] = picture ? 8 : 64;
+        threads[1] = picture ? 8 : 1;
+        threads[2] = 1;
+    }
+
+    const char* ComputeFormatName(ComputeFormat format)
+    {
+        switch (format)
+        {
+        case ComputeFormat::R32F: return "r32f";
+        case ComputeFormat::RG32F: return "rg32f";
+        case ComputeFormat::RGBA32F: return "rgba32f";
+        case ComputeFormat::R16F: return "r16f";
+        case ComputeFormat::RG16F: return "rg16f";
+        case ComputeFormat::RGBA8: return "rgba8";
+        case ComputeFormat::R32UI: return "r32ui";
+        case ComputeFormat::RGBA16F:
+        default: return "rgba16f";
+        }
+    }
+
+    uint32_t ComputeFormatChannels(ComputeFormat format)
+    {
+        switch (format)
+        {
+        case ComputeFormat::R32F:
+        case ComputeFormat::R16F:
+        case ComputeFormat::R32UI: return 1;
+        case ComputeFormat::RG32F:
+        case ComputeFormat::RG16F: return 2;
+        default: return 4;
+        }
+    }
+
+    const char* ComputeElementName(ComputeElement element)
+    {
+        static const char* names[] = { "float", "float2", "float3", "float4", "uint", "uint2", "uint3", "uint4", "int", "int2", "int3", "int4" };
+        return names[int(element)];
+    }
+
+    uint32_t ComputeElementBytes(ComputeElement element)
+    {
+        return 4u * (uint32_t(element) % 4u + 1u);
+    }
+
     std::string TerrainLayerProperty(int layer, const char* field)
     {
         return "Layer" + std::to_string(layer) + field;
@@ -767,6 +1081,8 @@ namespace ray
             return "Post";
         case ShadingModel::SurfaceEffect:
             return "SurfaceEffect";
+        case ShadingModel::Compute:
+            return "Compute";
         case ShadingModel::Standard:
         default:
             return "Standard";

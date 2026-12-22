@@ -6,6 +6,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "ProgramFolder.h"
 
 #include "Viewer.h"
 #include "agents/EditTools.h"
@@ -444,9 +445,9 @@ namespace ray
             ImGui::Spacing();
             ImGui::TextUnformatted("To connect the Claude desktop app:");
 #ifdef _WIN32
-            const std::string program = (donut::app::GetDirectoryWithExecutable() / "RayEngine.exe").string();
+            const std::string program = ToUtf8(ProgramFolder() / "RayEngine.exe");
 #else
-            const std::string program = (donut::app::GetDirectoryWithExecutable() / "RayEngine").string();
+            const std::string program = ToUtf8(ProgramFolder() / "RayEngine");
 #endif
             const std::string config = DesktopAppConfigPath();
             if (!config.empty() && ImGui::Button("Add to the Claude Desktop App"))

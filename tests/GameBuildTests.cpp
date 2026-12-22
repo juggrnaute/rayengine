@@ -9,6 +9,8 @@
 #include "GameBuild.h"
 #include "GameIcon.h"
 #include "LogFile.h"
+#include "MacApp.h"
+#include "ProgramFolder.h"
 #include "TestFiles.h"
 #include "editor/GraphicsHelp.h"
 #include "project/AssetMeta.h"
@@ -38,6 +40,10 @@ namespace
     // An engine's folder as a build leaves it, with what a game doesn't take too.
     void MakeEngineFolder(const fs::path& engine)
     {
+#ifdef __APPLE__
+        WriteFile(engine / "libNRI.dylib", "graphics");
+        WriteFile(engine / "libmetalirconverter.dylib", "shaders");
+#endif
         WriteFile(engine / ("RayPlayer" + kExe), "player");
         WriteFile(engine / ("RayEngine" + kExe), "editor");
         WriteFile(engine / "RayPlayer.pdb", "symbols");
@@ -63,6 +69,7 @@ namespace
         WriteFile(engine / "shaders/rayengine/dxil/editor/Pick.bin", "the editor's");
         WriteFile(engine / "shaders/rayengine/spirv/bench/DeformBench_Trace.bin", "a bench");
         WriteFile(engine / "shaders/library/Standard.surface.hlsl", "library");
+        WriteFile(engine / "shaders/rayengine/dxil/.ShaderMake.DXIL.12.signature", "the shader tool's notes");
         WriteFile(engine / "licenses/Donut-LICENSE.txt", "license");
     }
 
@@ -101,7 +108,12 @@ TEST_CASE("Game builds: a game goes into an empty, new or earlier build's folder
     CHECK(CheckGameFolder(folder / "New", project, engine, error));
     fs::create_directories(folder / "Empty");
     CHECK(CheckGameFolder(folder / "Empty", project, engine, error));
+#ifdef __APPLE__
+    WriteFile(folder / "Earlier/Forest.app/Contents/Resources/Game.raypack", "pack");
+    WriteFile(folder / "Empty/.DS_Store", "Finder's");
+#else
     WriteFile(folder / "Earlier/Game.raypack", "pack");
+#endif
     WriteFile(folder / "Earlier/Forest.exe", "game");
     CHECK(CheckGameFolder(folder / "Earlier", project, engine, error));
 
@@ -130,6 +142,9 @@ TEST_CASE("Game builds: the engine's files a game takes, the player renamed")
         "licenses/Donut-LICENSE.txt", "msvcp140.DLL", "plugins/" + fs::path(RAY_TEST_PLUGIN_PATH).filename().string(),
         "plugins/Vendor-LICENSE.txt", "plugins/vendor_library.dll", "raydenoiser.rdnn",
         "shaders/library/Standard.surface.hlsl", "shaders/rayengine/dxil/Pass.bin", "vcruntime140.dll" };
+#ifdef __APPLE__
+    expected.insert(expected.end(), { "libNRI.dylib", "libmetalirconverter.dylib" });   // (the player's graphics)
+#endif
     std::sort(expected.begin(), expected.end());
     CHECK(Destinations(files) == expected);   // (not the editor, its shaders or the reference's, not the symbols or the debug layer)
 
@@ -139,6 +154,16 @@ TEST_CASE("Game builds: the engine's files a game takes, the player renamed")
     expected.push_back("libray_fsr31.so");
     std::sort(expected.begin(), expected.end());
     CHECK(Destinations(EngineFilesForGame(engine, source, "Forest Walk", missing, warnings)) == expected);
+
+#ifdef __APPLE__
+    // Without its graphics the player wouldn't start: no game is built.
+    fs::remove(engine / "libNRI.dylib");
+    std::vector<std::string> gone, ignored;
+    EngineFilesForGame(engine, source, "Forest Walk", gone, ignored);
+    REQUIRE(gone.size() == 1);
+    CHECK(gone[0].find("libNRI.dylib") != std::string::npos);
+    WriteFile(engine / "libNRI.dylib", "graphics");
+#endif
 
     // An engine's folder without the player or the licences.
     fs::remove(engine / ("RayPlayer" + kExe));
@@ -291,8 +316,17 @@ TEST_CASE("Game builds: a whole game built into a folder, then again into the sa
     REQUIRE_MESSAGE(BuildGame(settings, log) == 0, log.str());
     INFO(log.str());
     CHECK(compiles == 1);
-    const fs::path built = folder / "Built";
-    CHECK(ReadFile(built / ("Forest Walk" + kExe)) == "player");
+    const GameLayout layout = GameLayoutFor(folder / "Built", "Forest Walk");
+    const fs::path built = layout.data;   // (the folder; a Mac's app's Resources)
+    CHECK(ReadFile(layout.program) == "player");
+#ifdef __APPLE__
+    CHECK(layout.shown == folder / "Built/Forest Walk.app");
+    CHECK(ReadFile(layout.shown / "Contents/Frameworks/libNRI.dylib") == "graphics");
+    CHECK(ReadFile(layout.shown / "Contents/Frameworks/libmetalirconverter.dylib") == "shaders");
+    CHECK(ReadFile(layout.shown / "Contents/Info.plist").find("<string>Forest Walk</string>") != std::string::npos);
+    // (All of it in the app: nothing loose beside it.)
+    CHECK(std::distance(fs::directory_iterator(folder / "Built"), fs::directory_iterator()) == 1);
+#endif
     CHECK(fs::exists(built / "D3D12/D3D12Core.dll"));
     CHECK(fs::exists(built / "shaders/rayengine/dxil/Pass.bin"));
     CHECK(fs::exists(built / "assets/fonts/Inter-Regular.ttf"));
@@ -313,7 +347,7 @@ TEST_CASE("Game builds: a whole game built into a folder, then again into the sa
     WriteFile(engine / ("RayPlayer" + kExe), "newer player");
     std::ostringstream again;
     REQUIRE_MESSAGE(BuildGame(settings, again) == 0, again.str());
-    CHECK(ReadFile(built / ("Forest Walk" + kExe)) == "newer player");
+    CHECK(ReadFile(layout.program) == "newer player");
     CHECK_FALSE(fs::exists(built / "licenses/Removed-LICENSE.txt"));
     CHECK(fs::exists(built / "licenses/Donut-LICENSE.txt"));
     // RayDenoiser's network and the installed denoiser plugin's folder go with the game...
@@ -339,6 +373,75 @@ TEST_CASE("Game builds: a whole game built into a folder, then again into the sa
     CHECK(BuildGame(settings, noPlayer) == 1);
     CHECK(noPlayer.str().find("RayPlayer") != std::string::npos);
 }
+
+TEST_CASE("Game builds: where a game's files go in a Mac app, and what its Info.plist says")
+{
+    CHECK(MacAppPath("Forest Walk", "Forest Walk") == fs::path("Contents/MacOS/Forest Walk"));
+    CHECK(MacAppPath("libNRI.dylib", "Forest Walk") == fs::path("Contents/Frameworks/libNRI.dylib"));
+    CHECK(MacAppPath("Code.dylib", "Forest Walk") == fs::path("Contents/Resources/Code.dylib"));   // (beside the pack)
+    CHECK(MacAppPath("plugins/other.dylib", "Forest Walk") == fs::path("Contents/Resources/plugins/other.dylib"));
+    CHECK(MacAppPath("shaders/rayengine/dxil/Pass.bin", "Forest Walk") == fs::path("Contents/Resources/shaders/rayengine/dxil/Pass.bin"));
+
+    const std::string plist = MacGameInfoPlist("Salt & <Pepper>", "Salt & Pepper", true);
+    CHECK(plist.find("<string>Salt &amp; &lt;Pepper&gt;</string>") != std::string::npos);
+    CHECK(plist.find("<key>CFBundleExecutable</key>\n\t<string>Salt &amp; Pepper</string>") != std::string::npos);
+    CHECK(plist.find("<string>rayengine.game.salt-pepper-") != std::string::npos);
+    CHECK(plist.find("CFBundleIconFile") != std::string::npos);
+    CHECK(MacGameInfoPlist("A", "A", false).find("CFBundleIconFile") == std::string::npos);
+    // (Two names with nothing an identifier may hold are still two games.)
+    CHECK(MacGameInfoPlist("\xE6\xA3\xAE", "x", false) != MacGameInfoPlist("\xE6\xB5\xB7", "x", false));
+}
+
+TEST_CASE("Game builds: a picture made into a Mac app's icon")
+{
+    const std::vector<uint8_t> rgba(300 * 200 * 4, 255);
+    const std::vector<uint8_t> icon = MacIconBytes(rgba.data(), 300, 200);
+    REQUIRE(icon.size() > 16);
+    const auto big = [&](size_t at) { return uint32_t(icon[at]) << 24 | uint32_t(icon[at + 1]) << 16 | uint32_t(icon[at + 2]) << 8 | uint32_t(icon[at + 3]); };
+    CHECK(std::string(icon.begin(), icon.begin() + 4) == "icns");
+    CHECK(big(4) == icon.size());
+    std::vector<std::string> names;
+    for (size_t at = 8; at < icon.size(); at += big(at + 4))
+    {
+        REQUIRE(big(at + 4) > 8);
+        names.emplace_back(icon.begin() + long(at), icon.begin() + long(at) + 4);
+        CHECK(icon[at + 9] == 'P');   // (a PNG)
+    }
+    CHECK(names == std::vector<std::string>{ "icp4", "icp5", "icp6", "ic07", "ic08" });   // (not past the picture's size)
+    CHECK(MacIconBytes(nullptr, 1, 1).empty());
+}
+
+#ifdef __APPLE__
+TEST_CASE("Game builds: a Mac app signed whole, Apple's library left as Apple made it, and a change noticed")
+{
+    TempFolder folder;
+    const fs::path app = folder / "Forest's Walk.app", contents = app / "Contents";
+    for (const char* sub : { "MacOS", "Frameworks", "Resources" })
+        fs::create_directories(contents / sub);
+    // (Real programs, so there is something to sign: the tests' own.)
+    fs::copy_file(ProgramPath(), contents / "MacOS/Forest");
+    fs::copy_file(RAY_TEST_PLUGIN_PATH, contents / "Frameworks/libNRI.dylib");
+    fs::copy_file(RAY_TEST_CODE_PATH, contents / "Resources/Code.dylib");
+    const fs::path apples = ProgramFolder() / kAppleShaderConverter;
+    const bool haveApples = fs::exists(apples);   // (beside the programs, once one is built)
+    if (haveApples)
+        fs::copy_file(apples, contents / "Frameworks" / kAppleShaderConverter);
+    WriteFile(contents / "Resources/Game.raypack", "pack");
+    WriteFile(contents / "Info.plist", MacGameInfoPlist("Forest's Walk", "Forest", false));
+    std::string error;
+    REQUIRE_MESSAGE(SignMacApp(app, error), error);
+    if (haveApples)
+        CHECK(ReadFile(contents / "Frameworks" / kAppleShaderConverter) == ReadFile(apples));
+    const std::string verify = "/usr/bin/codesign --verify --strict \"" + app.string() + "\" 2>/dev/null";
+    CHECK(std::system(verify.c_str()) == 0);
+    WriteFile(contents / "Resources/Game.raypack", "changed");
+    CHECK(std::system(verify.c_str()) != 0);
+
+    // What can't be signed: said, not passed over.
+    CHECK_FALSE(SignMacApp(folder / "Nothing.app", error));
+    CHECK_FALSE(error.empty());
+}
+#endif
 
 TEST_CASE("Game builds: a run's messages written to its log file, the run before's kept")
 {

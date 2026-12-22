@@ -332,3 +332,52 @@ TEST_CASE("Public headers: each includes <algorithm> itself where it uses it")
         }
     }
 }
+
+TEST_CASE("Public headers: a Compute Pass's ReadBack gives the numbers its texture holds (half floats, bytes, whole numbers)")
+{
+    static ray::detail::ComputeReadData given;
+    ray::detail::EngineApi api{};
+    api.computeRead = [](void*, uint64_t, const char*, ray::detail::ComputeReadData* out) {
+        *out = given;
+        return given.data ? 1 : 0;
+    };
+    const ray::detail::EngineApi* before = ray::detail::g_api;
+    ray::detail::g_api = &api;
+    ray::ComputePass pass;
+    pass.rayObject = 1;
+
+    given = {};
+    CHECK_FALSE(pass.ReadBack("Height"));   // (nothing arrived)
+    CHECK(pass.ReadBack("Height").Sample({ 0.5f, 0.5f }) == 0.f);
+
+    // 2 x 2 of rg16f: 1, -2 | 0.5, the smallest | 65504, infinity | 3, not a number.
+    const uint16_t halves[8] = { 0x3C00, 0xC000, 0x3800, 0x0001, 0x7BFF, 0x7C00, 0x4200, 0x7E00 };
+    given = { halves, 2, 2, 2, ray::detail::kComputeHalf };
+    const ray::ComputeRead h = pass.ReadBack("Height");
+    REQUIRE(h);
+    CHECK(h.At(0, 0, 0) == 1.f);
+    CHECK(h.At(0, 0, 1) == -2.f);
+    CHECK(h.At(1, 0, 0) == 0.5f);
+    CHECK(h.At(1, 0, 1) == doctest::Approx(5.9604645e-8f));
+    CHECK(h.At(0, 1, 0) == 65504.f);
+    CHECK(h.At(0, 1, 1) == 65504.f);
+    CHECK(h.At(1, 1, 1) == 0.f);
+    CHECK(h.At(2, 0) == 0.f);
+    CHECK(h.At(0, 0, 2) == 0.f);
+    CHECK(h.Sample({ 0.5f, 0.f }) == doctest::Approx(0.75f));   // (halfway between 1 and 0.5)
+    CHECK(h.Sample({ -5.f, 0.f }) == 1.f);                      // (the edge's)
+    CHECK(h.Sample({ 0.25f, 0.25f }) == 1.f);                   // (a texel's middle)
+
+    const uint8_t bytes[4] = { 0, 51, 255, 128 };
+    given = { bytes, 1, 1, 4, ray::detail::kComputeByte };
+    CHECK(pass.ReadBack("Mask").At(0, 0, 1) == doctest::Approx(0.2f));
+    CHECK(pass.ReadBack("Mask").At(0, 0, 2) == 1.f);
+    const uint32_t counts[2] = { 7u, 4000000001u };
+    given = { counts, 2, 1, 1, ray::detail::kComputeUint };
+    CHECK(pass.ReadBack("Counts").WholeAt(1) == 4000000001ll);
+    CHECK(pass.ReadBack("Counts").At(0) == 7.f);
+    const int32_t whole[1] = { -5 };
+    given = { whole, 1, 1, 1, ray::detail::kComputeInt };
+    CHECK(pass.ReadBack("Score").WholeAt(0) == -5);
+    ray::detail::g_api = before;
+}

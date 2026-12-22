@@ -48,13 +48,16 @@ namespace ray
     // passes stand in, knowing only the library's shaders (right until a project has its own).
     struct ShaderPassChoice
     {
-        // The compute versions (IsComputeVersionPass): only when a measurement switch asks for one, or
-        // the GPU can't make a ray tracing pipeline.
+        // The compute versions (IsComputeVersionPass): only when a measurement switch asks for one, the
+        // GPU can't make a ray tracing pipeline, or on a Mac, whose bounce light runs one (kBounceLightPipeline).
         bool computeVersions = false;
         // The reference path tracer (IsReferencePass): only while View > Reference Path Tracer is on.
         bool reference = false;
         static ShaderPassChoice All() { return { true, true }; }
     };
+    // What a built game's shaders need (--compile-shaders): the passes it runs from the start, as the player asks
+    // for them (Viewer::WantedPasses). A set without one of them is refused by the game, which has no compiler.
+    ShaderPassChoice GameShaderPasses();
 
     // The engine's shaders (lines of shaders/Shaders.cfg) that run surface shaders: those that
     // include SceneAccess.hlsli, directly or not. Only they are compiled again; `choice` says which of
@@ -91,10 +94,11 @@ namespace ray
         kRunsParticles = 16u,
         kRunsAll = 31u,        // (a pass with no line: every kind above)
         kRunsPost = 32u,       // the project's full-screen effects: only the pass that names them has them (post/PostShader.hlsl)
+        kRunsCompute = 64u,    // a Compute shader's kernel: each compiled alone (compute/ComputeShader.hlsl; decision 0024)
     };
     // The kinds a pass's file names: `apart` its `// [Runs apart]` line (a ray tracing pipeline's base),
     // else its `// [Runs]` line; kRunsAll without one. Words: surfaces, cutouts, sky, clouds, particles,
-    // post, none. An unknown word: kRunsAll, and `why` says which.
+    // post, compute, none. An unknown word: kRunsAll, and `why` says which.
     uint32_t PassKinds(const std::string& fileText, bool apart, std::string* why = nullptr);
 
     // A line of the project's compile, made from a line of Shaders.cfg.
@@ -104,10 +108,18 @@ namespace ray
         std::string output;     // the file it makes, inside an API's folder ("lighting/GBufferDxrHit3.bin")
         uint32_t kinds = kRunsAll;
         int hit = -1;           // a hit library's surface shader; -1: not one
+        int compute = -1;       // a Compute shader's kernel's: its shader (and `kernel` its kernel); -1: not one
+        int kernel = -1;
     };
     // The lines of a compile of `shaderCount` shaders: SurfaceShaderPasses(`choice`), the ray tracing
     // pipelines' each split into a base and a hit library per shader.
     std::vector<ShaderBuildLine> ShaderBuildLines(const std::filesystem::path& shadersDir, ShaderPassChoice choice, size_t shaderCount);
+    // The same for `shaders`, and a line for each kernel of each Compute shader among them (decision 0024:
+    // compute/ComputeShader.hlsl, made into compute/ComputeShaderC<i>K<k>.bin; ComputeKernelPath).
+    std::vector<ShaderBuildLine> ShaderBuildLines(const std::filesystem::path& shadersDir, ShaderPassChoice choice,
+        const std::vector<SurfaceShader>& shaders);
+    // A Compute shader's kernel as the shader loader names it ("rayengine/compute/ComputeShaderC3K0.hlsl").
+    std::string ComputeKernelPath(size_t shader, size_t kernel);
     // Whether a line of Shaders.cfg is a ray tracing pipeline's (compiled apart).
     [[nodiscard]] bool IsPipelineLibrary(const std::string& line);
     // A shader's text and the text of every file it includes (quoted, beside it), as a key reads it.

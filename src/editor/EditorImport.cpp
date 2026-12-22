@@ -5,6 +5,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
 #include "Viewer.h"
 #include "assets/ShaderHeader.h"
 #include "editor/EditorTheme.h"
@@ -245,7 +246,7 @@ namespace ray
         bool ask = !m_prefs.importJustCopy;
         if (ImGui::MenuItem("Ask When Files Are Dropped", nullptr, &ask))
             m_prefs.importJustCopy = !ask;
-        ImGui::SetItemTooltip("Files dragged in from Windows open a small Import prompt (Just Copy, or the Import Assistant). "
+        ImGui::SetItemTooltip("Files dragged in from outside the editor open a small Import prompt (Just Copy, or the Import Assistant). "
                               "Off: they're copied in as they are, without asking.");
     }
 
@@ -429,9 +430,9 @@ namespace ray
                 log::warning("Import Assistant: %s", problem.c_str());
             RemoveImportState(m_viewer.AssetsFolder(), s.folder);
             if (s.copiedIn)
-                log::info("Import Assistant: cancelled. Assets/%s went to the Recycle Bin.", s.folder.c_str());
+                log::info("Import Assistant: cancelled. Assets/%s went to the " RAY_BIN ".", s.folder.c_str());
             else
-                log::info("Import Assistant: cancelled. The drafts went to the Recycle Bin; Assets/%s stays as it was.", s.folder.c_str());
+                log::info("Import Assistant: cancelled. The drafts went to the " RAY_BIN "; Assets/%s stays as it was.", s.folder.c_str());
             m_import.reset();
             return;
         }
@@ -522,7 +523,7 @@ namespace ray
             ImGui::Text("Finishing: %zu of %zu steps (textures' sizes, Tidy, sorting the folder)...", done, total);
         else if (s.cancelling.valid())
         {
-            ImGui::TextUnformatted("Cancelling: the drafts to the Recycle Bin...");
+            ImGui::TextUnformatted("Cancelling: the drafts to the " RAY_BIN "...");
             counted = false;
         }
         else if (s.redrafting.valid())
@@ -720,10 +721,10 @@ namespace ray
         bool cancel = false, go = false;
         if (ImGui::Button("Cancel import"))
             cancel = true;
-        ImGui::SetItemTooltip("%s", !s.drafted ? (s.copiedIn ? "Nothing is made, and the files it copied in go to the Recycle Bin."
+        ImGui::SetItemTooltip("%s", !s.drafted ? (s.copiedIn ? "Nothing is made, and the files it copied in go to the " RAY_BIN "."
                                                              : "Nothing is made; the folder stays as it is.")
-                                   : s.copiedIn ? "Everything it copied in goes to the Recycle Bin, the drafts with it. Your scene opens again."
-                                                : "The drafts go to the Recycle Bin and the meshes' settings are put back; the folder stays as it "
+                                   : s.copiedIn ? "Everything it copied in goes to the " RAY_BIN ", the drafts with it. Your scene opens again."
+                                                : "The drafts go to the " RAY_BIN " and the meshes' settings are put back; the folder stays as it "
                                                   "was. Your scene opens again.");
         const char* label = s.drafted ? "Finish" : "Make drafts and preview";
         const float width = std::max(140.f * m_scale, ImGui::CalcTextSize(label).x + 40.f * m_scale);
@@ -737,7 +738,7 @@ namespace ray
             ImGui::SetItemTooltip("Writes the materials and prefabs as drafts and shows them in a temporary scene, every prefab laid "
                                   "out. Nothing is permanent until Finish; Cancel removes the drafts.");
         else
-            ImGui::SetItemTooltip("Keeps the drafts (all but those left out), then Tidy's Recycle Bin, sorting the folder and the "
+            ImGui::SetItemTooltip("Keeps the drafts (all but those left out), then Tidy's " RAY_BIN ", sorting the folder and the "
                                   "source. Your scene opens again.");
         if (cancel)
             CancelImportNow();
@@ -972,9 +973,9 @@ namespace ray
                 };
                 choice(FileAs::Join, "Join into one prefab",
                     "One prefab for the whole file, its objects one mesh (one Materials row per material). The drafts of it now go "
-                    "to the Recycle Bin; the materials stay as they are.");
+                    "to the " RAY_BIN "; the materials stay as they are.");
                 choice(FileAs::Split, "Split into " + std::to_string(objects) + " prefabs",
-                    "A prefab for each object (a sheet of separate props). The drafts of it now go to the Recycle Bin; the "
+                    "A prefab for each object (a sheet of separate props). The drafts of it now go to the " RAY_BIN "; the "
                     "materials stay as they are.");
                 choice(FileAs::Parts, "Parts: one prefab, a part each",
                     "One prefab for the whole file with each object a part of it, where the file placed it: each with its own mesh, "
@@ -1012,7 +1013,7 @@ namespace ray
             else
                 s.leftOut.insert(key);
         }
-        ImGui::SetItemTooltip("Unticked: it goes to the Recycle Bin at Finish%s.",
+        ImGui::SetItemTooltip("Unticked: it goes to the " RAY_BIN " at Finish%s.",
             materials ? " (a prefab using it is left with that slot empty)" : "");
         if (s.edited.count(key))
         {
@@ -1462,7 +1463,7 @@ namespace ray
         s.drafts.drafts = std::move(kept);
         std::string error;
         if (!goes.empty() && !RecycleFiles(goes, error))
-            log::warning("Import Assistant: the old drafts couldn't go to the Recycle Bin (%s).", error.c_str());
+            log::warning("Import Assistant: the old drafts couldn't go to the " RAY_BIN " (%s).", error.c_str());
 
         // Guessed again with the choice, the file's prefabs planned and drafted, using the materials drafted.
         const ImportGuesses guesses = GuessImport(s.scan.textures, ImportMeshes(), s.scan.pack);
@@ -1630,7 +1631,7 @@ namespace ray
         ImportSession& s = *m_import;
         if (InPrefabMode() && PrefabUnsaved())
         {
-            log::warning("Save %s (Ctrl+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
+            log::warning("Save %s (" RAY_CTRL "+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
             return;
         }
         if (!s.drafted && !s.copiedIn)
@@ -1743,13 +1744,13 @@ namespace ray
         ImGui::SetItemTooltip("Each texture's Max Size (its Import Settings): the game and the graphics card use the smaller size, the "
                               "full-size file stays. Changed back any time in the texture's Inspector.");
         ImGui::RadioButton("Resize the files (permanent)", &how, 1);
-        ImGui::SetItemTooltip("At Finish the files themselves are made smaller: the full-size ones go to the Recycle Bin. Less disk, "
+        ImGui::SetItemTooltip("At Finish the files themselves are made smaller: the full-size ones go to the " RAY_BIN ". Less disk, "
                               "but the full size is only back by downloading the pack again.");
         s.resizeFiles = how == 1;
         if (s.resizeFiles)
         {
             ImGui::PushTextWrapPos(0.f);
-            ImGui::TextColored(ImVec4(0.96f, 0.86f, 0.60f, 1.f), "Permanent: at Finish the full-size files go to the Recycle Bin.");
+            ImGui::TextColored(ImVec4(0.96f, 0.86f, 0.60f, 1.f), "Permanent: at Finish the full-size files go to the " RAY_BIN ".");
             if (!s.source.link.empty())
             {
                 ImGui::TextDisabled("To get them back, the pack's");
@@ -1779,7 +1780,7 @@ namespace ray
                 + std::to_string(convertibleBytes / (1024 * 1024)) + " MB now)";
             ImGui::Checkbox(label.c_str(), &s.convertToPng);
             ImGui::SetItemTooltip("At Finish: rewritten as PNG, the same pixels, usually a third to a half of the size on disk. Their "
-                                  "GUIDs stay, so materials keep them; the originals go to the Recycle Bin. A game's size doesn't "
+                                  "GUIDs stay, so materials keep them; the originals go to the " RAY_BIN ". A game's size doesn't "
                                   "change (it ships compressed copies). EXR files are left: they hold more than PNG can.");
         }
         ImGui::Spacing();
@@ -1846,7 +1847,7 @@ namespace ray
             const std::vector<std::string> problems = m_resizing.get();
             for (const std::string& problem : problems)
                 log::warning("Resize Files: %s", problem.c_str());
-            log::info("%s: done; the originals are in the Recycle Bin.", m_resizeConvert ? "Convert to PNG" : "Resize Files");
+            log::info("%s: done; the originals are in the " RAY_BIN ".", m_resizeConvert ? "Convert to PNG" : "Resize Files");
             m_touchedAssets.insert(m_touchedAssets.end(), m_resizeTextures.begin(), m_resizeTextures.end());
             m_resizeTextures.clear();
         }
@@ -1861,7 +1862,7 @@ namespace ray
         {
             ImGui::Text("%zu TGA and BMP file%s rewritten as PNG: the same pixels, usually a third to a half of the size.",
                 m_resizeTextures.size(), m_resizeTextures.size() == 1 ? "" : "s");
-            ImGui::TextDisabled("Their GUIDs stay (materials keep them); the originals go to the Recycle Bin.");
+            ImGui::TextDisabled("Their GUIDs stay (materials keep them); the originals go to the " RAY_BIN ".");
         }
         else
         {
@@ -1877,7 +1878,7 @@ namespace ray
                 ImGui::EndCombo();
             }
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 420.f * m_scale);
-            ImGui::TextColored(ImVec4(0.96f, 0.86f, 0.60f, 1.f), "Permanent: the full-size files go to the Recycle Bin. Their shape, "
+            ImGui::TextColored(ImVec4(0.96f, 0.86f, 0.60f, 1.f), "Permanent: the full-size files go to the " RAY_BIN ". Their shape, "
                                                                  "format and settings are kept. To keep the files, set Max Size in a "
                                                                  "texture's Inspector instead.");
             ImGui::PopTextWrapPos();
@@ -1923,7 +1924,7 @@ namespace ray
     {
         ImportSession& s = *m_import;
         MakeImportTidy(s);
-        ImGui::TextWrapped("Files nothing will use. At Finish, ticked ones go to the Recycle Bin, so a wrong guess can be undone.");
+        ImGui::TextWrapped("Files nothing will use. At Finish, ticked ones go to the " RAY_BIN ", so a wrong guess can be undone.");
         for (int g = 0; g < 4; ++g)
         {
             const TidyGroup group = TidyGroup(g);
@@ -1990,7 +1991,7 @@ namespace ray
         ImportSession& s = *m_import;
         if (InPrefabMode() && PrefabUnsaved())
         {
-            log::warning("Save %s (Ctrl+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
+            log::warning("Save %s (" RAY_CTRL "+S) or leave prefab mode first.", m_prefabStage->Path().c_str());
             return;
         }
         BakeShowroomEdits(true);   // (the last edit, if the preview hadn't taken it in yet)
@@ -2089,7 +2090,7 @@ namespace ray
         for (const std::string& problem : result.problems)
             log::warning("Import Assistant: %s", problem.c_str());
         if (finished)
-            log::info("Import Assistant: finished Assets/%s: %zu drafts kept, %zu files sorted, %zu to the Recycle Bin.", s.madeIn.c_str(),
+            log::info("Import Assistant: finished Assets/%s: %zu drafts kept, %zu files sorted, %zu to the " RAY_BIN ".", s.madeIn.c_str(),
                 s.drafts.drafts.size() - s.leftOut.size(), result.moved.size(), result.recycled.size());
         m_touchedAssets.push_back(s.madeIn);
         m_explorerReveal = s.madeIn;

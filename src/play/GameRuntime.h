@@ -238,6 +238,15 @@ namespace ray
             std::function<int(const std::string& name)> busOf;
         };
         void SetSoundHooks(SoundHooks hooks) { m_soundHooks = std::move(hooks); }
+        // Compute Passes (decision 0024, Phase 3), answered by the program (Viewer), which runs them. `read`:
+        // `resource` asked for, the newest copy arrived put in `out` (false: none yet, or, with `error`, no
+        // such thing). `restart`: cleared before it next runs.
+        struct ComputeHooks
+        {
+            std::function<bool(flecs::entity entity, const char* resource, detail::ComputeReadData& out, std::string& error)> read;
+            std::function<void(flecs::entity entity)> restart;
+        };
+        void SetComputeHooks(ComputeHooks hooks) { m_computeHooks = std::move(hooks); }
         // The settings a Sky, Clouds, Water or Particle Emitter shader has (the Inspector's), for code
         // setting them by name (ray::Object::SetShaderValue). Without it, any name is taken.
         void SetShaderFields(ShaderFieldSpecs fields) { m_shaderFields = std::move(fields); }
@@ -434,6 +443,8 @@ namespace ray
         static uint64_t ApiFindWith(void* engine, const char* type);
         static uint64_t ApiInChildren(void* engine, uint64_t object, const char* type);
         static int ApiShaderValue(void* engine, uint64_t object, const char* component, const char* property, float* value, int write);
+        static int ApiComputeRead(void* engine, uint64_t object, const char* resource, detail::ComputeReadData* out);
+        static void ApiComputeRestart(void* engine, uint64_t object);
         static int ApiShaderColour(void* engine, uint64_t object, const char* component, const char* property, float* rgb, int write);
         static int ShaderSetting(void* engine, uint64_t object, const char* component, const char* property, float* value, int write, bool colour);
         // An Animator's playback (made from its component if it has none yet); null if no Animator.
@@ -447,6 +458,7 @@ namespace ray
         float PlaybackLength(const AnimatorTrack& playback) const;
         ClipHooks m_clips;
         SoundHooks m_soundHooks;
+        ComputeHooks m_computeHooks;
         std::vector<uint32_t> m_gameSounds;   // started by the game's code: stopped when it ends
         std::unordered_set<std::string> m_soundWarned;   // (a sound that couldn't play: said once)
         std::unordered_set<std::string> m_clipErrors;   // (each said once a play)

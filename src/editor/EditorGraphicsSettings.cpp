@@ -204,9 +204,14 @@ namespace ray
                     }
                     ImGui::EndCombo();
                 }
+#ifdef __APPLE__
+                ImGui::SetItemTooltip("Not a player's setting: a game uses MetalFX, the denoiser built into macOS, wherever it runs "
+                                      "(macOS 26 or later). Where it can't, the picture stays noisy: the list's tooltips say why.");
+#else
                 ImGui::SetItemTooltip("Not a player's setting: a game takes an installed denoiser plugin where it can run, else RayDenoiser where it runs. "
                                       "Where neither can run (RayDenoiser needs its network file and a graphics driver with Shader "
                                       "Model 6.10), the picture stays noisy: the list's tooltips say why.");
+#endif
                 DrawPluginInstallOffer();
                 // (RayDenoiser's checks and tuning, folded away (2026-12-08: "hide all those checkbox and slider settings
                 // for now"): development's, not a user's; they keep whatever they were set to.)
@@ -459,10 +464,15 @@ namespace ray
                     }
                     ImGui::TreePop();
                 }
+#ifdef __APPLE__
+                const double fxMs = TimingMs(profiler, "Denoiser (MetalFX)");
+                cost(fxMs >= 0.0 ? "MetalFX " + Ms(fxMs) : std::string("(in the game: MetalFX where it runs)"));
+#else
                 const double rrMs = TimingMs(profiler, "Denoiser (plugin)");
                 const double rdMs = TimingMs(profiler, "Denoiser (RayDenoiser)");
                 cost(rd && rdMs >= 0.0 ? "RayDenoiser " + Ms(rdMs)
                      : rrMs >= 0.0 ? "Plugin " + Ms(rrMs) : std::string("(in the game: a denoiser plugin where one runs, else RayDenoiser)"));
+#endif
             }
             section("The game's settings (what a player can change)");
             // Display and vsync: the built game's only.

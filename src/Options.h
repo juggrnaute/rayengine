@@ -86,6 +86,12 @@ namespace ray
         bool hasMoveAt = false;
         uint32_t moveAt = 0;
         bool testRandomFirstBounce = false;  // --test-pt-random-first: bounce light's first bounce from independent random numbers (a test)
+        // View > Debug > Measurements' switches, from the start (to measure them without a window):
+        bool testCameraCompute = false;      // --test-camera-compute: Camera's Pass Through a Compute Shader
+        bool testBounceCompute = false;      // --test-bounce-compute: Bounce Light Through Compute Shaders
+        bool testBouncePipeline = false;     // --test-bounce-pipeline: that switch off (a Mac starts with it on)
+        bool testLeavesStopBounces = false;  // --test-leaves-stop-bounces: Leaves Stop Bounce Light
+        bool testPlainBounces = false;       // --test-plain-bounces: Plain Bounce Materials
         uint32_t dlssPreset = 0;             // --denoiser-preset <A..H>: which of a denoiser plugin's trained models (0: its default)
         bool debugLayer = false;        // graphics API validation
         bool gpuValidation = false;     // --gpu-validation: DirectX 12's GPU-based validation too (implies debugLayer), its messages in the log

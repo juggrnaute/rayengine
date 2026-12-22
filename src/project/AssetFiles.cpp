@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "project/AssetFiles.h"
+#include "SystemWords.h"
 
 #include "project/AssetMeta.h"
 #include "project/FileWatcher.h"
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <system_error>
 #include <vector>
@@ -76,7 +78,7 @@ namespace ray
         operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI;
         if (SHFileOperationW(&operation) != 0 || operation.fAnyOperationsAborted)
         {
-            error = "Windows couldn't move Assets/" + path + " to the Recycle Bin (is a file open in another program?)";
+            error = "Windows couldn't move Assets/" + path + " to the " RAY_BIN " (is a file open in another program?)";
             return false;
         }
         return true;
@@ -473,6 +475,41 @@ namespace ray
         return name.substr(0, name.size() - AssetExtension(file).size());
     }
 
+#ifndef _WIN32
+    // The desktop's own way of opening a file, a folder or a web page.
+    static bool SystemOpen(std::vector<std::string> arguments, std::string& error)
+    {
+#ifdef __APPLE__
+        arguments.insert(arguments.begin(), "/usr/bin/open");
+#else
+        arguments.insert(arguments.begin(), "xdg-open");
+#endif
+        std::vector<char*> argv;
+        for (std::string& argument : arguments)
+            argv.push_back(argument.data());
+        argv.push_back(nullptr);
+        pid_t pid = 0;
+        if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ) != 0)
+        {
+            error = "couldn't start " + arguments[0];
+            return false;
+        }
+#ifdef __APPLE__
+        // (It hands the file over and ends at once, and says whether anything could open it.)
+        int status = 0;
+        while (waitpid(pid, &status, 0) < 0 && errno == EINTR)
+        {
+        }
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+        {
+            error = "macOS couldn't open " + arguments.back();
+            return false;
+        }
+#endif
+        return true;
+    }
+#endif
+
     bool OpenInTextEditor(const fs::path& file, std::string& error)
     {
         if (OpenWithDefaultProgram(file, error))
@@ -486,6 +523,10 @@ namespace ray
             error.clear();
             return true;
         }
+#elif defined(__APPLE__)
+        // No program set for the extension: the one for plain text.
+        error.clear();
+        return SystemOpen({ "-t", ToUtf8(file) }, error);
 #endif
         return false;
     }
@@ -506,17 +547,7 @@ namespace ray
         }
         return true;
 #else
-        char program[] = "xdg-open";
-        std::vector<char> argument(url.begin(), url.end());
-        argument.push_back(0);
-        char* argv[] = { program, argument.data(), nullptr };
-        pid_t pid = 0;
-        if (posix_spawnp(&pid, "xdg-open", nullptr, nullptr, argv, environ) != 0)
-        {
-            error = "couldn't start xdg-open";
-            return false;
-        }
-        return true;
+        return SystemOpen({ url }, error);
 #endif
     }
 
@@ -533,17 +564,7 @@ namespace ray
         return true;
 #else
         const std::string text = ToUtf8(file);
-        char program[] = "xdg-open";
-        std::vector<char> argument(text.begin(), text.end());
-        argument.push_back(0);
-        char* argv[] = { program, argument.data(), nullptr };
-        pid_t pid = 0;
-        if (posix_spawnp(&pid, "xdg-open", nullptr, nullptr, argv, environ) != 0)
-        {
-            error = "couldn't start xdg-open";
-            return false;
-        }
-        return true;
+        return SystemOpen({ text }, error);
 #endif
     }
 
@@ -559,19 +580,13 @@ namespace ray
         }
         return true;
 #else
+#ifdef __APPLE__
+        return SystemOpen({ "-R", ToUtf8(file) }, error);   // (Finder, with the file selected)
+#else
         // Without a portable "select this file", open its folder.
         const std::string folder = ToUtf8(file.parent_path());
-        char program[] = "xdg-open";
-        std::vector<char> argument(folder.begin(), folder.end());
-        argument.push_back(0);
-        char* argv[] = { program, argument.data(), nullptr };
-        pid_t pid = 0;
-        if (posix_spawnp(&pid, "xdg-open", nullptr, nullptr, argv, environ) != 0)
-        {
-            error = "couldn't start xdg-open";
-            return false;
-        }
-        return true;
+        return SystemOpen({ folder }, error);
+#endif
 #endif
     }
 }

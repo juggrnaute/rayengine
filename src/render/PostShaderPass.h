@@ -34,6 +34,8 @@ namespace ray
         bool Render(nvrhi::ICommandList* commandList, nvrhi::ITexture* picture, uint32_t width, uint32_t height, uint32_t shader,
             const SurfaceBlock& block, float seconds, nvrhi::IDescriptorTable* textures, Profiler* profiler);
         [[nodiscard]] nvrhi::ITexture* GetOutput() const { return m_output; }
+        // The compute passes' textures this frame (kComputeBlockOffset), for ComputeTexture in a Post shader.
+        void SetComputeBlock(const SurfaceBlock& block) { m_computeBlock = block; }
 
     private:
         nvrhi::DeviceHandle m_device;
@@ -46,5 +48,6 @@ namespace ray
         nvrhi::TextureHandle m_output;
         nvrhi::BindingSetHandle m_set;
         nvrhi::ITexture* m_setPicture = nullptr;
+        SurfaceBlock m_computeBlock = NoComputeTexturesBlock();
     };
 }

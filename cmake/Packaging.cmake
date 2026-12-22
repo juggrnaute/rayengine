@@ -11,12 +11,25 @@
 #              sources), external/donut/include/donut/shaders (Donut's shader headers, MIT), include/
 #              (the engine's public headers) and cmake/ (ProjectCode.cmake and its entry file)
 #   licenses/  every notice we must ship: RayEngine's own (Apache 2.0, LICENSE and NOTICE) and each third party's
+# On a Mac that folder is the inside of RayEngine.app (Contents/Resources; the programs go in Contents/MacOS), which
+# cmake/PackageMac.cmake makes, signs and zips.
 # CPack zips that folder. Dependencies install their own headers and libraries too; those
 # belong to other components and are left out.
 
 set(RAY_INSTALL_COMPONENT RayEngine)
 
-install(TARGETS RayEngine RayPlayer RUNTIME DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+if (APPLE)
+    install(TARGETS RayEngine RayPlayer RUNTIME DESTINATION ../MacOS COMPONENT ${RAY_INSTALL_COMPONENT})
+    # The icon as a Mac wants it: beside the programs too, for a game built from a development build.
+    execute_process(COMMAND /usr/bin/sips -s format icns "${CMAKE_SOURCE_DIR}/assets/icons/rayengine.ico" --out "${CMAKE_BINARY_DIR}/bin/RayEngine.icns"
+        OUTPUT_QUIET ERROR_VARIABLE _icon_error RESULT_VARIABLE _icon_failed)
+    if (_icon_failed)
+        message(FATAL_ERROR "The Mac icon wasn't made: ${_icon_error}")
+    endif()
+    install(FILES "${CMAKE_BINARY_DIR}/bin/RayEngine.icns" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+else()
+    install(TARGETS RayEngine RayPlayer RUNTIME DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+endif()
 if (UNIX AND NOT APPLE AND CMAKE_STRIP)
     # The line numbers stay behind (they double the download); the function names a crash report needs go along.
     install(CODE "
@@ -52,7 +65,11 @@ if (RAYENGINE_BUNDLE_DLSS_PLUGIN)
         install(FILES "${CMAKE_BINARY_DIR}/bin/plugins/${file}" DESTINATION plugins COMPONENT ${RAY_INSTALL_COMPONENT})
     endforeach()
 endif()
-install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/shaders" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+if (APPLE)   # (without the shader tool's notes, which name this Mac's folders)
+    install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/shaders" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT} PATTERN ".ShaderMake*" EXCLUDE)
+else()
+    install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/shaders" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
+endif()
 # RayDenoiser's network, beside the program (its Open Image Denoise notice is in licenses/, below).
 install(FILES "${CMAKE_SOURCE_DIR}/assets/raydenoiser/raydenoiser.rdnn" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT})
 # Compiling a project's shaders and building its code on a machine that didn't build the engine (render/ShaderBuild,
@@ -63,12 +80,22 @@ install(FILES "${CMAKE_SOURCE_DIR}/assets/raydenoiser/raydenoiser.rdnn" DESTINAT
 install(PROGRAMS "$<TARGET_FILE:ShaderMake>" DESTINATION tools COMPONENT ${RAY_INSTALL_COMPONENT})
 if (WIN32)
     install(DIRECTORY "${RAY_DXC_DIR}/bin/x64/" DESTINATION tools/dxc COMPONENT ${RAY_INSTALL_COMPONENT})
+elseif (APPLE)
+    # (The Vulkan SDK's, signed by its maker: copied as it is.)
+    get_filename_component(_dxc_real "${SHADERMAKE_DXC_PATH}" REALPATH)
+    get_filename_component(_dxc_home "${_dxc_real}/../.." ABSOLUTE)
+    install(PROGRAMS "${_dxc_real}" DESTINATION tools/dxc RENAME dxc COMPONENT ${RAY_INSTALL_COMPONENT})
+    install(PROGRAMS "${_dxc_home}/lib/libdxcompiler.dylib" DESTINATION tools/lib COMPONENT ${RAY_INSTALL_COMPONENT})
 else()
     install(DIRECTORY "${RAY_DXC_DIR}/bin/" DESTINATION tools/dxc COMPONENT ${RAY_INSTALL_COMPONENT} USE_SOURCE_PERMISSIONS)
     install(DIRECTORY "${RAY_DXC_DIR}/lib/" DESTINATION tools/lib COMPONENT ${RAY_INSTALL_COMPONENT} USE_SOURCE_PERMISSIONS)
 endif()
-install(FILES "${RAY_DXC_DIR}/LICENSE-LLVM.txt" DESTINATION licenses RENAME DXC-LICENSE-LLVM.txt COMPONENT ${RAY_INSTALL_COMPONENT})
-install(FILES "${RAY_DXC_DIR}/LICENSE-MS.txt" DESTINATION licenses RENAME DXC-LICENSE-MS.txt COMPONENT ${RAY_INSTALL_COMPONENT})
+if (APPLE)   # (built from the open source alone: nothing of it is under Microsoft's own terms)
+    install(FILES "${CMAKE_SOURCE_DIR}/docs/legal/dxc-license.txt" DESTINATION licenses RENAME DXC-LICENSE-LLVM.txt COMPONENT ${RAY_INSTALL_COMPONENT})
+else()
+    install(FILES "${RAY_DXC_DIR}/LICENSE-LLVM.txt" DESTINATION licenses RENAME DXC-LICENSE-LLVM.txt COMPONENT ${RAY_INSTALL_COMPONENT})
+    install(FILES "${RAY_DXC_DIR}/LICENSE-MS.txt" DESTINATION licenses RENAME DXC-LICENSE-MS.txt COMPONENT ${RAY_INSTALL_COMPONENT})
+endif()
 # Only the shader sources a project's shaders are compiled with (cmake/PackageShaderSources.cmake): the passes that
 # run them and what those include. RayDenoiser and every other pass ship compiled only.
 install(CODE "
@@ -100,6 +127,8 @@ install(FILES "${CMAKE_SOURCE_DIR}/NOTICE" DESTINATION . RENAME NOTICE.txt COMPO
 # What a tester reads first: what the editor needs and how to start it (README.md is for building from source).
 if (WIN32)
     set(RAY_PACKAGE_README package-readme.txt)
+elseif (APPLE)
+    set(RAY_PACKAGE_README package-readme-mac.txt)
 else()
     set(RAY_PACKAGE_README package-readme-linux.txt)
 endif()
@@ -141,6 +170,18 @@ set(RAY_LICENSE_FILES
 if (RAY_FSR_FOUND)
     list(APPEND RAY_LICENSE_FILES "${RAY_FSR_DIR}/LICENSE.txt|FidelityFX-SDK-LICENSE.txt")
 endif()
+# The Mac's graphics layer (cmake/MacNri.cmake): NRI, and Apple's metal-cpp, which is compiled into it.
+if (APPLE)
+    list(APPEND RAY_LICENSE_FILES "${CMAKE_SOURCE_DIR}/external/nri/LICENSE.txt|NRI-LICENSE.txt"
+        "${CMAKE_BINARY_DIR}/_deps/metal_cpp-src/LICENSE.txt|metal-cpp-LICENSE.txt")
+    # Apple's shader converter, which ships in the editor's app and in every game. Its licence is only shown by Apple's
+    # installer, never installed (the LICENSE.txt beside its headers is the headers'), so a copy is kept here; its
+    # acknowledgements are installed with it.
+    find_file(RAY_APPLE_CONVERTER_ACKNOWLEDGEMENTS metal_irconverter/Acknowledgements.rtf PATHS "${NRI_METAL_SHADER_CONVERTER_INCLUDE_PATH}" /usr/local/include
+        NO_DEFAULT_PATH)
+    list(APPEND RAY_LICENSE_FILES "${CMAKE_SOURCE_DIR}/docs/legal/apple-metal-shader-converter-license.rtf|Apple-Metal-Shader-Converter-LICENSE.rtf"
+        "${RAY_APPLE_CONVERTER_ACKNOWLEDGEMENTS}|Apple-Metal-Shader-Converter-Acknowledgements.rtf")
+endif()
 # (The Inter font's license ships with the font, in assets/fonts.)
 # The folder made afresh each time the build is set up: only the notices of what the engine holds now. (A build
 # folder with history kept every licence ever copied into it, and a package and every game took them all: NRD's,
@@ -167,6 +208,15 @@ if (MSVC)
     if (CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
         file(COPY ${CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS} DESTINATION "${CMAKE_BINARY_DIR}/bin")
     endif()
+endif()
+
+if (APPLE)
+    # RayEngine.app, signed and zipped: ninja -C <build folder> package-app. (FreeType's build has taken the name "package".)
+    add_custom_target(package-app COMMAND ${CMAKE_COMMAND} "-DBUILD=${CMAKE_BINARY_DIR}" "-DSOURCE=${CMAKE_SOURCE_DIR}"
+        "-DCOMPONENT=${RAY_INSTALL_COMPONENT}" "-DNRI=$<TARGET_FILE:NRI>" "-DCONVERTER=${NRI_METAL_SHADER_CONVERTER_LIBRARY}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/PackageMac.cmake" USES_TERMINAL VERBATIM)
+    add_dependencies(package-app RayEngine RayPlayer)
+    return()
 endif()
 
 # Zip it: cmake --build build --config Release --target PACKAGE (Visual Studio) or "package" (Ninja).

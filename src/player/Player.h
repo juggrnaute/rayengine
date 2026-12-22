@@ -28,6 +28,7 @@ namespace ray
 
         void Animate(float elapsedSeconds) override;
         bool MousePosUpdate(double x, double y) override;
+        bool MouseButtonUpdate(int button, int action, int mods) override;
 
     protected:
         void buildUI() override;

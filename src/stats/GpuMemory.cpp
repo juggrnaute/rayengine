@@ -18,6 +18,9 @@
 #include <d3d12.h>
 #include <dxgi1_4.h>
 #endif
+#ifdef __APPLE__
+#include "render/mac/NriBackend.h"
+#endif
 #if DONUT_WITH_VULKAN
 #include <vulkan/vulkan.h>
 #endif
@@ -104,6 +107,10 @@ namespace ray
             budget = info.Budget;
             return true;
         }
+#endif
+#ifdef __APPLE__
+        if (mac::VideoMemory(used, budget))
+            return true;
 #endif
         used = budget = 0;
         return false;

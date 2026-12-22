@@ -100,6 +100,7 @@ namespace ray
         // During a drag the editor measures the mouse itself (see Animate) and ignores the
         // window's position events, so nothing is counted twice.
         bool MousePosUpdate(double x, double y) override;
+        bool MouseButtonUpdate(int button, int action, int mods) override;
 
     protected:
         void buildUI() override;
@@ -371,6 +372,7 @@ namespace ray
         std::vector<std::string> m_gameBuildLog;            // its output so far
         std::optional<int> m_gameBuildResult;               // its exit code once finished (0: built)
         std::filesystem::path m_gameBuildProgram;           // the game's program, once built
+        std::filesystem::path m_gameBuildShown;             // what a person opens: the program, or a Mac's app
         char m_gameBuildFolder[1024] = {};                  // where to (UserSettings/GameBuild.txt)
         char m_gameName[128] = {};
         bool m_gameBuildLoaded = false;                     // the two fields above read for this project

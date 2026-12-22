@@ -28,6 +28,7 @@
 #include "rayengine/NavAgent.h"    // a Nav Agent that finds its way: SetDestination, Arrived
 #include "rayengine/Animator.h"    // what a character plays: Play, CrossFade, Blend
 #include "rayengine/ParticleEmitter.h"   // a Particle Emitter: Play, Stop, Burst, SetRate
+#include "rayengine/ComputePass.h" // a Compute Pass: its shader's settings, Restart, ReadBack
 #include "rayengine/Decals.h"      // decals made while playing: Place
 #include "rayengine/Ui.h"          // the game UI's controls: Button Clicked, Toggle and Slider Changed
 #include "rayengine/ClipRef.h"     // an animation clip chosen in the Inspector

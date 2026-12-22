@@ -377,6 +377,54 @@ namespace ray
 
     namespace
     {
+        const ValueType& ComputePassType();
+
+        void SetComputePass(flecs::entity entity, const Json::Value& fields, bool present)
+        {
+            ComputePass pass;
+            pass.enabled = ToggleField(ComputePassType(), fields, "enabled");
+            pass.when = ComputePass::When(ChoiceField(ComputePassType(), fields, "when"));
+            pass.shader = ShaderField(fields, "shader");
+            pass.settings = ShaderSettings(fields);
+            pass.present = present;
+            entity.set<ComputePass>(pass);
+        }
+
+        const ValueType& ComputePassType()
+        {
+            static const ValueType type = {
+                "ComputePass",
+                "Compute Pass",
+                {
+                    { "enabled", "Enabled", ValueKind::Toggle, { 1.f }, 0.f, 1.f, 0.f, "",
+                        "Switch the pass on or off. Off, it runs nothing and keeps what it made; on again, its `once` kernels run again." },
+                    { "when", "When", ValueKind::Choice, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "Where in the frame its kernels run. Before Rendering (the default): before anything is drawn, so "
+                        "every shader reads what it makes this frame (a simulation). Before Post: after the picture is lit "
+                        "and cleaned of noise, before exposure, bloom and tone mapping: its kernels can read and change "
+                        "the light (ReadPicture, WritePicture) and see what each pixel shows (FrameSurfaceAt). After Post: "
+                        "the finished picture, before the project's Post shader and the interface. Every point can trace "
+                        "rays into the scene (TraceScene). The two after rendering run only in the final picture (not in "
+                        "the debug views), and Before Post not in the reference renderer.",
+                        "Before Rendering|Before Post|After Post" },
+                    { "shader", "Shader", ValueKind::Shader, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "GPU work of your own: a shader file in the project with `model Compute`. Its kernels run every "
+                        "frame at its When, on textures and buffers the engine keeps for this pass; every "
+                        "shader of the project can read its textures with ComputeTexture(Name). The shader guide's "
+                        "\"Compute shaders\" has complete ones to start from. Its settings show below "
+                        "and belong to this component.",
+                        "Compute" },
+                },
+                &SetComputePass,
+                [](flecs::entity entity) { entity.remove<ComputePass>(); },
+                [](flecs::entity entity) { return entity.owns<ComputePass>(); },
+            };
+            return type;
+        }
+    }
+
+    namespace
+    {
         const ValueType& SkyType();
 
         void SetSky(flecs::entity entity, const Json::Value& fields, bool present)
@@ -2234,6 +2282,7 @@ namespace ray
             { "AspectRatio", [](flecs::world& w) { return w.component<AspectRatio>().id(); } },
             { "Bloom", [](flecs::world& w) { return w.component<Bloom>().id(); } },
             { "PostShader", [](flecs::world& w) { return w.component<PostShader>().id(); } },
+            { "ComputePass", [](flecs::world& w) { return w.component<ComputePass>().id(); } },
             { "SurfaceEffect", [](flecs::world& w) { return w.component<SurfaceEffect>().id(); } },
             { "ChannelMixer", [](flecs::world& w) { return w.component<ChannelMixer>().id(); } },
             { "Character", [](flecs::world& w) { return w.component<Character>().id(); } },
@@ -2293,7 +2342,7 @@ namespace ray
     {
         static std::deque<ValueType> types = [] {
             std::deque<ValueType> list = { HeightFogType(), DirectionalLightType(), PointLightType(), SpotLightType(), SkyType(),
-                CloudsType(), ExposureType(), ToneMappingType(), BloomType(), PostShaderType(), SurfaceEffectType(), WhiteBalanceType(), ColourAdjustmentsType(), ChannelMixerType(),
+                CloudsType(), ExposureType(), ToneMappingType(), BloomType(), PostShaderType(), ComputePassType(), SurfaceEffectType(), WhiteBalanceType(), ColourAdjustmentsType(), ChannelMixerType(),
                 LiftGammaGainType(), ShadowsMidtonesHighlightsType(), SplitToningType(), ColourLookupType(), VignetteType(),
                 ChromaticAberrationType(), FilmGrainType(), LensDistortionType(), DepthOfFieldType(), AspectRatioType(), HeatHazeType(), LensFlareType(), WindType(),
                 WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),

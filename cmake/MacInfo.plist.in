@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>RayEngine</string>
+	<key>CFBundleDisplayName</key>
+	<string>RayEngine</string>
+	<key>CFBundleExecutable</key>
+	<string>RayEngine</string>
+	<key>CFBundleIdentifier</key>
+	<string>rayengine.editor</string>
+	<key>CFBundleIconFile</key>
+	<string>RayEngine</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@RAY_APP_VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@RAY_APP_VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>To open and save projects on your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>To open and save projects in your Documents folder.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>To open projects and bring in files from your Downloads folder.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>To open and save projects on this drive.</string>
+</dict>
+</plist>

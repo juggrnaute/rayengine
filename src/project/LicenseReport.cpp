@@ -129,6 +129,10 @@ namespace ray
             if (name == "cpp-httplib" || name == "Lucide icons" || name == "ImGuizmo" || name == "Dear ImGui"
                 || name == "DirectX Shader Compiler")
                 continue;
+#ifndef __APPLE__
+            if (name == "NRI" || name == "metal-cpp" || name == "Metal Shader Converter")
+                continue;   // (only a Mac's game has them in it)
+#endif
             if (name == "NVIDIA Streamline SDK" && options.pluginNotice.empty())
                 continue;   // (a game without a denoiser plugin has none of it)
             out += name + " (" + c.licence + ")\n";

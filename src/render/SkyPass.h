@@ -27,6 +27,9 @@ namespace ray
     public:
         // Its images and buffers on the graphics card (the Stats panel's Memory: stats/GpuMemoryTally.h).
         void TallyMemory(GpuMemoryTally& tally) const;
+        // The compute passes' textures this frame (kComputeBlockOffset), for ComputeTexture in a Sky or Clouds
+        // shader (read only when the sky is drawn again: an `animated` sky every frame).
+        void SetComputeBlock(const SurfaceBlock& block) { m_computeBlock = block; }
         // `bindlessLayout`: the scene's textures, for Sky shaders' texture properties (K3).
         SkyPass(nvrhi::IDevice* device, std::shared_ptr<donut::engine::ShaderFactory> shaderFactory,
             nvrhi::IBindingLayout* bindlessLayout);
@@ -139,6 +142,7 @@ namespace ray
         nvrhi::SamplerHandle m_sampler;
         nvrhi::SamplerHandle m_materialSampler;   // (Sky shaders' textures: repeating, as surface textures)
         nvrhi::BufferHandle m_properties;         // the engine's block (Time), then the sky material's (t17)
+        SurfaceBlock m_computeBlock = NoComputeTexturesBlock();
         nvrhi::TextureHandle m_transmittance;
         nvrhi::TextureHandle m_multiScattering;
         nvrhi::TextureHandle m_environment;

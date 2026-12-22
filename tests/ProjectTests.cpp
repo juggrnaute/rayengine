@@ -493,6 +493,13 @@ TEST_CASE("AGENTS.md: written into a project, its machine section kept current, 
         std::ofstream out(project / kAgentGuideFile, std::ios::binary);
         out << edited;
     }
+    // A packaged engine: its headers are in source/, its guides in one page.
+    const std::filesystem::path packaged = project / "Engine";
+    std::filesystem::create_directories(packaged / "source/include/rayengine");
+    const std::string text = AgentGuideText(project, packaged, packaged / "RayEngine");
+    CHECK(text.find(ToUtf8(packaged / "source" / "include" / "rayengine") + "`") != std::string::npos);
+    CHECK(text.find("are parts of it") != std::string::npos);
+
     REQUIRE(WriteAgentGuide(project, "/moved/engine", "/moved/engine/build/RayEngine", false, error));
     const std::string after = read();
     CHECK(after.find("Prefix our components with Fx.") != std::string::npos);

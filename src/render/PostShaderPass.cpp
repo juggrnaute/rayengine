@@ -120,6 +120,7 @@ namespace ray
         commandList->writeBuffer(m_properties, &noEffect, sizeof(noEffect), kSurfaceEffectOffset);
         const SurfaceBlock noSky = NoSkyDetailBlock();   // (the Sky's block's place: nothing here reads it)
         commandList->writeBuffer(m_properties, &noSky, sizeof(noSky), kSkyBlockOffset);
+        commandList->writeBuffer(m_properties, &m_computeBlock, sizeof(m_computeBlock), kComputeBlockOffset);
         commandList->writeBuffer(m_properties, &block, sizeof(block), SurfaceBlockOffset(0));
         shader::PostShaderConstants constants = Zeroed<shader::PostShaderConstants>();
         constants.size = float2(float(width), float(height));

@@ -20,6 +20,15 @@
 namespace donut::engine { class ShaderFactory; class Scene; }
 namespace ray { class GpuScene; }
 
+    // Whether bounce light goes through its ray tracing pipeline unless asked otherwise. Not on a Mac: the pipeline
+    // pays for itself with ray reordering, which Metal doesn't have; through compute, Bistro's bounce light took 20.0 ms,
+    // not 24.4, at Native on an M3 Max (2026-12-21; docs/plans/mac.md, "Bistro").
+#ifdef __APPLE__
+    inline constexpr bool kBounceLightPipeline = false;
+#else
+    inline constexpr bool kBounceLightPipeline = true;
+#endif
+
 namespace ray
 {
     struct PathTraceSettings
@@ -52,8 +61,8 @@ namespace ray
         // (lighting/PTPathsDxr.hlsl), each surface by its own shader's hit group: the default since
         // 2026-10-30 (decision 0004's option B in real time: 28% less on the author's laptop), where the GPU
         // and driver can make it. Off: the compute versions (View > Debug > Measurements > Bounce Light
-        // Through Compute Shaders), as before.
-        bool ptPipeline = true;
+        // Through Compute Shaders), as before. On a Mac the compute versions (kBounceLightPipeline).
+        bool ptPipeline = kBounceLightPipeline;
         // The camera's pass (Primary rays, G-buffer) through a ray tracing pipeline (lighting/GBufferDxr.hlsl),
         // each surface by its own shader's hit group: the default since 2026-10-30 (5.28 to 4.0 ms on
         // the author's laptop), where the GPU and driver can make it. Off: the compute version (View > Debug >
@@ -87,6 +96,7 @@ namespace ray
         bool testNoSkyDetail = false;          // a measurement: the Sky shader's SkyDetail (stars) not run
         bool testNoSurfaceEffect = false;      // a measurement: the scene's Surface Effect not run (surfaces as their own shaders leave them)
         bool testNoPostShader = false;        // a measurement: the project's Post Shader not run (the picture as the engine's effects leave it)
+        bool testNoComputePasses = false;     // a measurement: the project's Compute Passes not run (what they made stays as it was)
         bool testNoUiTextures = false;        // a measurement: no Screen drawn into a texture (the textures' own pictures show)
         bool testNoDecals = false;            // a measurement: no decals drawn (the shaders told there are none)
         bool testCameraAllSolid = false;      // LIGHTING_TEST2_CAMERA_ALL_SOLID: a measurement, no any-hit shader for the camera's rays

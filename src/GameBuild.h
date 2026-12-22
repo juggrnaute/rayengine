@@ -10,6 +10,8 @@
 //   assets/fonts/     the player's font (the splash)
 //   licenses/         the notices that must travel with the engine
 //   Credits.txt       the NVIDIA parts it uses, as NVIDIA's licence asks
+// On a Mac all of it is inside one app, <Game name>.app (MacApp.h), with its graphics libraries (libNRI.dylib, and
+// Apple's libmetalirconverter.dylib), its icon (Resources/Game.icns) and an ad hoc signature.
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
 
@@ -43,7 +45,18 @@ namespace ray
         TexturePropertyUse textureUse;
         // Each material's packed maps (MaterialTexturePacks), packed with the textures. Empty: none.
         std::function<std::vector<TexturePack>(const std::filesystem::path& materialFile, const AssetDatabase& assets)> texturePacks;
+        // A Mac: signs the finished app (SignMacApp). Empty: left unsigned (the tests, whose engine's files are made up).
+        std::function<bool(const std::filesystem::path& app, std::string& error)> signApp;
     };
+
+    // Where a game called `programName` built into `output` has things: on a Mac inside its app, elsewhere all in `output`.
+    struct GameLayout
+    {
+        std::filesystem::path shown;     // what a person opens: the program, or a Mac's app
+        std::filesystem::path program;
+        std::filesystem::path data;      // the pack, the shaders, the licences...
+    };
+    GameLayout GameLayoutFor(const std::filesystem::path& output, const std::string& programName);
 
     // The program's file name (without ".exe") for a game called `gameName`: the characters Windows
     // doesn't allow in a file name left out, never a name Windows keeps for itself ("CON"); "Game" if
@@ -51,7 +64,7 @@ namespace ray
     std::string GameProgramName(std::string_view gameName);
 
     // Whether a game can be built into `output`: not inside the project, nor the engine's own folder,
-    // and empty, new, or a game built before (it has a Game.raypack), whose files are replaced. A
+    // and empty, new, or a game built before (it, or on a Mac an app in it, has a Game.raypack), whose files are replaced. A
     // folder with other files in it is refused: building never deletes what it didn't write.
     bool CheckGameFolder(const std::filesystem::path& output, const std::filesystem::path& projectFolder,
         const std::filesystem::path& engineFolder, std::string& error);

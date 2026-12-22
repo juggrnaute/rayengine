@@ -12,9 +12,12 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Benchmark.h"
+#include "BuildPaths.h"
+#include "ProgramFolder.h"
 #include "capture/Capture.h"
 #include "Version.h"
 #include "ClosingSteps.h"
@@ -23,6 +26,7 @@
 #include "render/DeviceFeatures.h"
 #include "ConsoleWindow.h"
 #include "CrashHandler.h"
+#include "WindowDevice.h"
 #include "WindowErrors.h"
 #include "LogFile.h"
 #include "project/RecentProjects.h"
@@ -33,6 +37,7 @@
 #include "render/D3D12Messages.h"
 #include "render/ShaderPrecompile.h"
 #include "GameBuild.h"
+#include "MacApp.h"
 #include "project/AssetDatabase.h"
 #include "project/AssetMeta.h"
 #include "GamePack.h"
@@ -105,9 +110,9 @@ int main(int argc, char** argv)
     // when installed, else the repository's.
     {
         std::error_code ec;
-        const std::filesystem::path installed = app::GetDirectoryWithExecutable() / "assets";
+        const std::filesystem::path installed = ray::ResourceFolder() / "assets";
         ray::SetEngineAssetsFolder(std::filesystem::exists(installed / "meshes", ec) ? installed
-            : std::filesystem::path(RAY_SOURCE_DIR) / "assets");
+            : ray::ThisBuild().source / "assets");
     }
     // The commands without a window (run from a terminal, or by the editor in the background: File >
     // Build Game): an error goes to their output, never a pop-up box nobody sees, waiting for a click.
@@ -131,13 +136,16 @@ int main(int argc, char** argv)
         ray::GameBuildSettings build;
         build.projectFolder = ray::FromUtf8(options.projectPath);
         build.outputFolder = ray::FromUtf8(options.buildGame);
-        build.engineFolder = app::GetDirectoryWithExecutable();
-        build.sourceFolder = RAY_SOURCE_DIR;
+        build.engineFolder = ray::ResourceFolder();
+        build.sourceFolder = ray::ThisBuild().source;
         build.compileShaders = [&](std::ostream& out) {
             return ray::CompileShadersForGame(build.projectFolder, build.engineFolder / "shaders", out);
         };
         build.textureUse = ray::TexturePropertyUses(build.projectFolder, build.engineFolder / "shaders");
         build.texturePacks = ray::MaterialTexturePacks(build.projectFolder, build.engineFolder / "shaders");
+#ifdef __APPLE__
+        build.signApp = ray::SignMacApp;
+#endif
         return ray::BuildGame(build, std::cout);
     }
     // A built game's data in one pack file (game builds GB4).
@@ -145,16 +153,16 @@ int main(int argc, char** argv)
     {
         std::string error;
         ray::GamePackOptions packing;
-        packing.useOf = ray::TexturePropertyUses(ray::FromUtf8(options.projectPath), app::GetDirectoryWithExecutable() / "shaders");
-        packing.packsOf = ray::MaterialTexturePacks(ray::FromUtf8(options.projectPath), app::GetDirectoryWithExecutable() / "shaders");
-        packing.pluginNotice = ray::InstalledDenoiserPluginNotice(app::GetDirectoryWithExecutable() / "plugins");
+        packing.useOf = ray::TexturePropertyUses(ray::FromUtf8(options.projectPath), ray::ResourceFolder() / "shaders");
+        packing.packsOf = ray::MaterialTexturePacks(ray::FromUtf8(options.projectPath), ray::ResourceFolder() / "shaders");
+        packing.pluginNotice = ray::InstalledDenoiserPluginNotice(ray::ResourceFolder() / "plugins");
         if (ray::WriteGamePack(options.projectPath, options.writePack, std::cout, error, packing))
             return 0;
         std::cout << "The pack wasn't written: " << error << "\n";
         return 1;
     }
     if (options.compileShaders)
-        return ray::CompileShadersForGame(options.projectPath, app::GetDirectoryWithExecutable() / "shaders", std::cout);
+        return ray::CompileShadersForGame(options.projectPath, ray::ResourceFolder() / "shaders", std::cout);
 
     // Headless runs are scripted: an error goes to the terminal and the exit code instead of a
     // pop-up box that waits for a click. (Windowed runs keep the pop-up, which you'd see even
@@ -162,7 +170,7 @@ int main(int argc, char** argv)
     if (options.headless)
         log::EnableOutputToMessageBox(false);
 
-    app::DeviceManager* deviceManager = app::DeviceManager::Create(options.api);
+    app::DeviceManager* deviceManager = ray::CreateDeviceManager(options.api);
 
     app::DeviceCreationParameters params;
     params.backBufferWidth = options.width;
@@ -187,7 +195,7 @@ int main(int argc, char** argv)
     // A denoiser plugin, if one is installed in the program's `plugins` folder (render/DenoiserPlugin.h): started
     // before the device is made, as some vendors' SDKs ask. --no-dlss: none is loaded.
     if (options.dlss)
-        ray::StartDenoiserPlugin(app::GetDirectoryWithExecutable() / "plugins", options.api, !options.headless || options.headlessWindow, options.dlssLog, options.dlssPreset);
+        ray::StartDenoiserPlugin(ray::ResourceFolder() / "plugins", options.api, !options.headless || options.headlessWindow, options.dlssLog, options.dlssPreset);
 #if DONUT_WITH_VULKAN
     // (Vulkan: the extensions the plugin asks for, turned on where the driver has them.)
     ray::AddDenoiserPluginVulkanExtensions(params.optionalVulkanInstanceExtensions, params.optionalVulkanDeviceExtensions);
@@ -196,12 +204,12 @@ int main(int argc, char** argv)
     const char* title = "RayEngine";
     const bool created = options.headless && !options.headlessWindow
         ? deviceManager->CreateHeadlessDevice(params)
-        : deviceManager->CreateWindowDeviceAndSwapChain(params, title);
+        : ray::OpenWindow(*deviceManager, params, title);
     if (created && !params.headlessDevice)
         ray::LogWindowErrors();
     if (!created)
     {
-        log::fatal("Couldn't create the graphics device (%s).", nvrhi::utils::GraphicsAPIToString(options.api));
+        log::fatal("Couldn't create the graphics device (%s).", ray::GraphicsApiName(options.api));
         return 1;
     }
 
@@ -229,7 +237,7 @@ int main(int argc, char** argv)
             if (ray::ForwardD3D12Messages(deviceManager->GetDevice()))
                 log::info("DirectX 12 debug layer%s on: its warnings and errors go to the Console and the log file.",
                     options.gpuValidation ? " and GPU-based validation" : "");
-            else if (options.api == nvrhi::GraphicsAPI::D3D12)
+            else if (std::string_view(ray::GraphicsApiName(options.api)) == "DirectX 12")
                 log::warning("DirectX 12's messages can't be shown here (no debug layer, or Windows too old); they go to a debugger.");
         }
 
@@ -342,7 +350,7 @@ int main(int argc, char** argv)
                     if (wait > 0.0)
                         glfwWaitEventsTimeout(wait);
                 };
-                deviceManager->RunMessageLoop();
+                ray::RunWindow(*deviceManager);
                 // The window goes at once: what's left (a background shader load the driver is still
                 // finishing, up to a minute; 2026-11-04: Alt+F4 then left it not responding for
                 // 10 to 20 s) finishes out of sight.

@@ -38,9 +38,12 @@ namespace ray
     public:
         // The library at `path`, if it is a plugin of this contract's version. Null, and `said` why, otherwise.
         static std::unique_ptr<DenoiserPlugin> Open(const std::filesystem::path& path, std::string& said);
-        // The plugin libraries in a folder (files named `...Plugin.dll` on Windows, `...Plugin.so` elsewhere), by name.
+        // The plugin libraries in a folder (files named `...Plugin.dll` on Windows, `...Plugin.dylib` on a Mac, `...Plugin.so` elsewhere), by name.
         static std::vector<std::filesystem::path> Find(const std::filesystem::path& folder);
-        ~DenoiserPlugin();
+        virtual ~DenoiserPlugin();
+        // Part of the engine, not a library someone installed: the Mac's MetalFX (render/mac/MetalFx.h), which answers the
+        // virtual functions here itself.
+        [[nodiscard]] virtual bool BuiltIn() const { return false; }
 
         // Before the graphics device is made. `windowed`: frames are shown in a window. `verbose`: its own log
         // asked for. `preset`: which of its models (0: its default). False: it can't run (Status).
@@ -48,7 +51,7 @@ namespace ray
         // Vulkan: the instance and device extensions it asks for, after BeforeDevice (empty: none, or not started).
         void VulkanExtensions(std::vector<std::string>& instance, std::vector<std::string>& device) const;
         // With the device: asks it whether it can run here. Once.
-        void AfterDevice(nvrhi::IDevice* device);
+        virtual void AfterDevice(nvrhi::IDevice* device);
 
         [[nodiscard]] bool Available() const { return m_available; }
         [[nodiscard]] const std::string& Status() const { return m_status; }
@@ -65,7 +68,7 @@ namespace ray
         [[nodiscard]] const std::string& MakersPossessive() const { return m_makers; }
         // Some of those files aren't there: nothing of the plugin is called or shown but the offer to install.
         [[nodiscard]] bool NeedsInstall() const;
-        [[nodiscard]] bool Enlarges() const { return m_plugin && m_plugin->enlarges != 0; }
+        [[nodiscard]] virtual bool Enlarges() const { return m_plugin && m_plugin->enlarges != 0; }
 
         // The size to render at for an output size in a mode: the plugin's own when it gives one, else the
         // engine's scale (DlssMath). Native is the output size.
@@ -88,11 +91,17 @@ namespace ray
 
         // Records the plugin's work into the command list. `jitter`: how far this frame's image moved, in pixels.
         // `reset`: forget history. False: it failed (said once in the log).
-        bool Denoise(nvrhi::ICommandList* commandList, const Images& images, const DlssCamera& camera, const DlssCamera& previous,
+        virtual bool Denoise(nvrhi::ICommandList* commandList, const Images& images, const DlssCamera& camera, const DlssCamera& previous,
             donut::math::float2 jitter, bool reset, uint32_t frameIndex);
 
-    private:
+    protected:
         DenoiserPlugin() = default;
+        std::string m_makers = "its maker's";
+        std::string m_name;
+        std::string m_status;
+        bool m_available = false;
+
+    private:
         void* m_library = nullptr;
         const RayDenoiserPlugin* m_plugin = nullptr;
         std::string m_folder;
@@ -100,12 +109,8 @@ namespace ray
         std::vector<PluginDownload> m_downloads;
         std::vector<std::string> m_installPrompt;
         std::string m_licenceUrl;
-        std::string m_makers = "its maker's";
-        std::string m_name;
         std::vector<std::string> m_notice;
         std::string m_splashLine;
-        std::string m_status;
-        bool m_available = false;
         bool m_started = false;       // BeforeDevice went well
         bool m_everStarted = false;   // BeforeDevice was called: the library is never unloaded
         bool m_windowed = false;
@@ -119,7 +124,8 @@ namespace ray
     };
 
     // The process's one plugin: found and started before the graphics device is made (main), asked by the viewer.
-    // `folder`: where plugins are (the program's `plugins` folder). Says in the log what it found.
+    // `folder`: where plugins are (the program's `plugins` folder). Says in the log what it found. On a Mac, the built-in MetalFX
+    // instead: no plugins there.
     void StartDenoiserPlugin(const std::filesystem::path& folder, nvrhi::GraphicsAPI api, bool windowed, bool verbose, uint32_t preset);
     [[nodiscard]] DenoiserPlugin* LoadedDenoiserPlugin();
     // Vulkan: the extensions the started plugin asks for, added to what the device asks of the driver where it has them

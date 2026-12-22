@@ -129,6 +129,11 @@ namespace ray
             "  --test-no-mirror-paths  a test: bounce light's paths through smooth surfaces' mirrors left out\n"
             "  --test-pt-random-first  a test: bounce light's first bounce from independent random numbers\n"
             "                        (as before 2026-11-06), not ones spread evenly over pixels and frames\n"
+            "  --test-camera-compute, --test-bounce-compute, --test-leaves-stop-bounces, --test-plain-bounces\n"
+            "                        tests: these switches of View > Debug > Measurements on from the start (Camera's Pass\n"
+            "                        Through a Compute Shader, Bounce Light Through Compute Shaders, Leaves Stop Bounce\n"
+            "                        Light, Plain Bounce Materials), to measure them without a window\n"
+            "  --test-bounce-pipeline  a test: bounce light through its ray tracing pipeline (the default but on a Mac)\n"
             "  --denoiser-preset <A..H>  which of an installed denoiser plugin's trained models (default: its own choice)\n"
             "  --debug               enable graphics API validation\n"
             "  --gpu-validation      DirectX 12: also check every resource shaders read, on the GPU\n"
@@ -234,7 +239,7 @@ namespace ray
 
     bool ParseOptions(int argc, const char* const* argv, Options& options)
     {
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)   // (a Mac's Metal goes by D3D12's name: WindowDevice.h)
         options.api = nvrhi::GraphicsAPI::VULKAN;
 #endif
         for (int i = 1; i < argc; ++i)
@@ -284,9 +289,13 @@ namespace ray
             {
                 if (!needValue()) return false;
                 std::string_view v = argv[i];
+#ifdef __APPLE__
+                if (v != "metal") { donut::log::error("--api %s: a Mac has only metal", argv[i]); return false; }
+#else
                 if (v == "dx12") options.api = nvrhi::GraphicsAPI::D3D12;
                 else if (v == "vulkan") options.api = nvrhi::GraphicsAPI::VULKAN;
                 else { donut::log::error("Unknown API '%s'", argv[i]); return false; }
+#endif
             }
             else if (arg == "--mode")
             {
@@ -407,6 +416,11 @@ namespace ray
             else if (arg == "--sky-samples") { if (!needValue() || !ParseUint(argv[i], options.diEnvironmentSamples)) return false; }
             else if (arg == "--test-no-mirror-paths") options.testNoMirrorPaths = true;
             else if (arg == "--test-pt-random-first") options.testRandomFirstBounce = true;
+            else if (arg == "--test-camera-compute") options.testCameraCompute = true;
+            else if (arg == "--test-bounce-compute") options.testBounceCompute = true;
+            else if (arg == "--test-bounce-pipeline") options.testBouncePipeline = true;
+            else if (arg == "--test-leaves-stop-bounces") options.testLeavesStopBounces = true;
+            else if (arg == "--test-plain-bounces") options.testPlainBounces = true;
             else if (arg == "--test-still") options.testStill = true;
             else if (arg == "--camera")
             {

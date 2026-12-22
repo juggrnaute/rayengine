@@ -151,6 +151,8 @@ namespace ray
         m_api.inChildren = &ApiInChildren;
         m_api.shaderValue = &ApiShaderValue;
         m_api.shaderColour = &ApiShaderColour;
+        m_api.computeRead = &ApiComputeRead;
+        m_api.computeRestart = &ApiComputeRestart;
         m_api.particleSet = &ApiParticleSet;
         m_api.particleGet = &ApiParticleGet;
         m_api.setCursor = &ApiSetCursor;
@@ -2756,7 +2758,7 @@ namespace ray
         if (!type || type->fromProjectCode || !HoldsShaderSettings(*type))
         {
             self->WarnOnce("shader:" + std::string(component), call + ": \"" + component +
-                "\" isn't a component with a shader's settings (Sky, Clouds, Water, ParticleEmitter, SurfaceEffect).");
+                "\" isn't a component with a shader's settings (Sky, Clouds, Water, ParticleEmitter, SurfaceEffect, ComputePass).");
             return 0;
         }
         const Json::Value* current = CurrentValues(entity, *type);
@@ -2818,6 +2820,32 @@ namespace ray
         type->set(entity, fields, true);
         self->Touch(entity);
         return 1;
+    }
+
+    int GameRuntime::ApiComputeRead(void* engine, uint64_t object, const char* resource, detail::ComputeReadData* out)
+    {
+        GameRuntime* self = static_cast<GameRuntime*>(engine);
+        const flecs::entity entity = self->Entity(object);
+        if (!entity || !resource || !out || !self->m_computeHooks.read)
+            return 0;
+        const ComputePass* pass = entity.try_get<ComputePass>();
+        if (!pass || !pass->present)
+            return 0;
+        *out = {};
+        std::string error;
+        if (self->m_computeHooks.read(entity, resource, *out, error))
+            return 1;
+        if (!error.empty())
+            self->WarnOnce("compute:" + pass->shader.ToString() + resource, "ray::ComputePass::ReadBack: " + error);
+        return 0;
+    }
+
+    void GameRuntime::ApiComputeRestart(void* engine, uint64_t object)
+    {
+        GameRuntime* self = static_cast<GameRuntime*>(engine);
+        const flecs::entity entity = self->Entity(object);
+        if (entity && self->m_computeHooks.restart)
+            self->m_computeHooks.restart(entity);
     }
 
     uint64_t GameRuntime::ApiFindAnimator(void* engine, uint64_t object)

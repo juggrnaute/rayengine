@@ -1,14 +1,15 @@
 # RayEngine
 
-RayEngine is a free path-traced game engine for small teams and artists, with film-like light that runs on
-ray-tracing GPUs. Its features are designed for path tracing from the start: sky and clouds, volumetric fog, water
-with shores and wakes, glass, terrain, particles and weather are all lit, reflected and seen through by the same
-traced light.
+RayEngine is an open source path tracing game engine that runs on Windows, Mac, and Linux and on NVIDIA, AMD, Intel, and Apple GPUs. It includes sky and clouds, volumetric fog, water, glass, procedural terrain, foliage, particles, and post processing effects.
 
-BEFORE YOU START: RAYENGINE REQUIRES AN UP TO DATE GPU DRIVER AND FOR NVIDIA USERS, RAYENGINE REQUIRES A DEVELOPER PREVIEW DRIVER.
-PLEASE REVIEW THE REQUIREMENTS BELOW, AND ENSURE YOUR GPU DRIVER IS COMPATIBLE. IF YOUR DRIVER IS OUT OF DATE, RAYENGINE MAY NOT START, OR FEATURES MAY NOT WORK PROPERLY.
+BEFORE YOU START: RAYENGINE REQUIRES AN UP TO DATE GPU DRIVER AND FOR NVIDIA USERS, RAYENGINE REQUIRES A DEVELOPER PREVIEW DRIVER. PLEASE REVIEW THE REQUIREMENTS BELOW, AND ENSURE YOUR GPU DRIVER IS COMPATIBLE. IF YOUR DRIVER IS OUT OF DATE, RAYENGINE MAY NOT START, OR FEATURES MAY NOT WORK PROPERLY.
 
 ## Requirements
+
+RayEngine runs on **Windows** (DirectX 12, or Vulkan), **Linux** (Vulkan) and **Mac** (Metal). Linux and Mac support are
+new: they have been built and tested, but have not yet run on many real machines, so please report how it goes.
+
+### Windows
 
 - Windows 10/11, x64
 - A GPU with hardware ray tracing and **a driver with Shader Model 6.10**. The engine uses its matrix
@@ -30,6 +31,30 @@ PLEASE REVIEW THE REQUIREMENTS BELOW, AND ENSURE YOUR GPU DRIVER IS COMPATIBLE. 
   runtime (the D3D12 Agility SDK) into the build folder, and the build copies it to `bin/D3D12/`.
 - Visual Studio 2026 (Community is fine) with the "Desktop development with C++" workload
 - Git for Windows
+
+### Linux
+
+- 64-bit Linux with glibc 2.38 or later (Ubuntu 24.04, Fedora 39 or later).
+- A GPU with hardware ray tracing and a Vulkan driver that offers it (ray tracing pipelines and ray queries).
+- RayDenoiser, the built-in denoiser, also needs **cooperative matrices**: NVIDIA's driver has them, and so does
+  Mesa's for AMD Radeon RX 7000 and 9000 (not yet tried on an AMD card). Without them the engine runs, but the
+  picture stays noisy.
+- The DLSS plugin isn't available on Linux yet. AMD FSR 3.1 is.
+- For the editor's folder picker: zenity, or kdialog on KDE (most desktops have one). Without it, you type the path.
+- The engine opens its window through X11; on a Wayland desktop it runs through XWayland.
+
+### Mac
+
+- A Mac with an **M3 chip or newer**, and **macOS 26** or later.
+- The denoiser is Apple's MetalFX, part of macOS. There is no DLSS or RayDenoiser on a Mac.
+- Only to write a game's code: Apple's compiler (`xcode-select --install` in Terminal) and CMake (cmake.org, or
+  Homebrew's).
+
+macOS stops the first start, because RayEngine isn't registered with Apple (that takes a paid account):
+1. Unzip the download and move **RayEngine** to your **Applications** folder.
+2. Open it. macOS says it can't check it: press **Done**.
+3. Open **System Settings > Privacy & Security**, scroll down to the message about RayEngine, press **Open Anyway**, and
+   confirm. It opens normally from then on; each new version you download asks once more.
 
 ## Setting up a new machine
 
@@ -66,7 +91,69 @@ its MIT libraries, which ship beside the plugin; NVIDIA's DLSS library itself is
 for a user who accepts NVIDIA's licence). To build with none of it: add `-DRAYENGINE_BUNDLE_DLSS_PLUGIN=OFF`
 to the first command. The program and its compiled shaders end up in `build\bin`.
 
-### A build to share
+## Build (Linux)
+
+Ubuntu 24.04 shown; other distributions need the same packages under their own names.
+
+```bash
+sudo apt install build-essential cmake ninja-build git \
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+
+git clone --recursive https://github.com/juggrnaute/rayengine
+cd rayengine
+
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGLFW_BUILD_WAYLAND=OFF
+ninja -C build RayEngine RayPlayer
+```
+
+As on Windows, the first configure downloads the DirectX Shader Compiler and a few small dependencies, so it
+needs an internet connection. Everything ends up in `build/bin`. To run:
+
+```bash
+build/bin/RayEngine                                   # the editor
+build/bin/RayEngine --project ~/Games/MyGame          # open a project
+build/bin/RayPlayer --project ~/Games/MyGame          # play a game without the editor
+```
+
+Writing a game's code on Linux needs a C++20 compiler and CMake, with Ninja or Make.
+
+## Build (Mac)
+
+Install these once:
+1. **Xcode 26** from the App Store. Open it once to finish its setup, then get its Metal toolchain, in Terminal:
+   `xcodebuild -downloadComponent MetalToolchain`
+2. **CMake and Ninja**: `brew install cmake ninja` (with [Homebrew](https://brew.sh)).
+3. The **[Vulkan SDK](https://vulkan.lunarg.com)** for macOS, for its shader compiler (DXC). The engine doesn't run on Vulkan here.
+4. Apple's **[Metal Shader Converter](https://developer.apple.com/metal/shader-converter/)**: a free download from Apple. Its
+   installer puts it in `/usr/local`, where the build finds it. It isn't in this repository: its licence is Apple's own.
+
+Then:
+
+```bash
+git clone --recursive https://github.com/juggrnaute/rayengine
+cd rayengine
+
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+ninja -C build RayEngine RayPlayer
+```
+
+The first configure downloads a few small dependencies, so it needs an internet connection. Everything ends up in
+`build/bin`. To run:
+
+```bash
+build/bin/RayEngine                                   # the editor
+build/bin/RayEngine --project ~/Games/MyGame          # open a project
+build/bin/RayPlayer --project ~/Games/MyGame          # play a game without the editor
+```
+
+A copy you built yourself starts without the Open Anyway steps.
+
+## A build to share
+
+One zip with only what someone needs to use the engine: the editor, the player, their shaders and docs. Not the tests, nor
+anything else a build folder collects. Whoever gets it needs none of the build tools above.
+
+### On Windows
 
 ```powershell
 & $cmake --build build --config Release --target PACKAGE
@@ -84,8 +171,38 @@ Visual Studio's C++ workload installed; the editor finds it and says so if it's 
 purpose: **NVIDIA's DLSS library**, even when it is installed in your own `build\bin\plugins`: whoever gets the zip
 sees the editor's Install button and accepts NVIDIA's licence themselves.
 
-On Linux: `ninja -C <build folder> package` writes `package/RayEngine-Linux-<date>.zip`, with its own `README.txt`
-(`docs/legal/package-readme-linux.txt`). It runs on systems with the same glibc as the machine that built it, or later.
+### On Linux
+
+After building (above):
+
+```bash
+ninja -C build package
+```
+
+writes `build/package/RayEngine-Linux-<date>.zip`: one folder with the same things as on Windows but the DLSS plugin, and its
+own `README.txt` (`docs/legal/package-readme-linux.txt`). Unzip it anywhere and run `./RayEngine` in it. It runs on systems
+with the same glibc as the machine that built it, or later.
+
+### On a Mac
+
+After building (above):
+
+```bash
+ninja -C build package-app
+open -R build/package/RayEngine.app     # shows it in Finder
+```
+
+writes `build/package/RayEngine.app`, to drag to Applications, and `build/package/RayEngine-Mac-<date>.zip`, the same app to
+give to others (`cmake/PackageMac.cmake`). Everything is inside the app, with Apple's shader converter exactly as Apple made
+it and Apple's licence and acknowledgements. It is signed without an Apple account, so whoever downloads it does the Open
+Anyway steps under Requirements. It stops, and says why, with a version of Apple's converter whose licence nobody has read
+yet, or if the app would name your own folders.
+
+**The documentation** is one page: in the editor, **Help > Documentation**; in the repository, `docs/reference.html`
+(open it in a browser: GitHub shows the file's HTML, not the page). It starts with what the engine is and a first
+hour with it, then every guide, the API and every component.
+
+## Working on the engine
 
 If you cloned without `--recursive`, run `git submodule update --init --recursive` first.
 
@@ -108,10 +225,6 @@ build\bin\RayEngine.exe --project C:\Users\you\Games\MyGame --headless --frames 
 build\bin\RayEngine.exe --project C:\Users\you\Games\MyGame --mode reference   # start in the reference path tracer
 build\bin\RayEngine.exe --help
 ```
-
-**The documentation** is one page: in the editor, **Help > Documentation**; in the repository, `docs/reference.html`
-(open it in a browser: GitHub shows the file's HTML, not the page). It starts with what the engine is and a first
-hour with it, then every guide, the API and every component.
 
 ## Measuring against the reference
 
@@ -179,6 +292,10 @@ build\bin\RayEngine.exe --project C:\Users\you\Games\MyGame --build-game D:\Buil
 ```
 
 (Building the editor's `RayEngine` target builds `RayPlayer.exe` too: the build copies it.)
+
+On a Mac the game is one app, `<Game name>.app`, with everything below inside it, its own icon, and the graphics
+libraries it needs (Apple's shader converter among them, with its licence in `licenses/`). It needs an M3 or newer and
+macOS 26. It isn't registered with Apple: on another Mac its first start takes the Open Anyway steps under Requirements.
 
 The folder holds:
 - `<Game name>.exe`: the player (`RayPlayer.exe`) renamed to the game's name, with its icon. Started
@@ -315,7 +432,7 @@ View menu:
   remaining noise where it can run (its network file beside the program and a graphics driver with Shader Model
   6.10); press **N** to toggle the denoiser and see the raw signal (`--no-denoiser` starts with
   it off). A denoiser plugin, where one is installed (a library in `plugins\` beside the program), can denoise instead
-  (**Edit > Graphics Settings > Denoiser**; `--no-denoiser-plugin` never loads it). Where neither can run, the picture stays noisy. The Console says at startup whether a plugin
+  (**Edit > Graphics Settings > Denoiser**; `--no-denoiser-plugin` never loads it). On a Mac the denoiser is Apple's MetalFX, built in. Where neither can run, the picture stays noisy. The Console says at startup whether a plugin
   can run on this machine, and `--denoiser-log` asks it for its own detailed log if it can't. With it
   on, View > Debug > Debug Views' reflection and diffuse views show the noisy light.
 - **3, Real time, direct light only** (`--mode realtime-direct`): direct light alone, for comparison.

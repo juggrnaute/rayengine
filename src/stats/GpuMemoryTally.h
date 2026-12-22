@@ -39,6 +39,7 @@ namespace ray
         inline constexpr const char* kTerrain = "Terrain";
         inline constexpr const char* kParticles = "Particles";
         inline constexpr const char* kPost = "Post effects";
+        inline constexpr const char* kCompute = "Compute passes";   // the project's own (render/ComputePasses)
         inline constexpr const char* kUi = "UI";   // game UI's quads and pictures (render/UiPass)
         inline constexpr const char* kReference = "Reference path tracer";
         inline constexpr const char* kEditor = "Editor";

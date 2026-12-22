@@ -2,6 +2,8 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "play/CodeBuild.h"
+#include "BuildPaths.h"
+#include "ProgramFolder.h"
 
 #include "play/GameCode.h"
 #include "scene/ValueComponents.h"
@@ -30,9 +32,6 @@
 #define pclose _pclose
 #endif
 
-#ifndef RAY_SOURCE_DIR
-#define RAY_SOURCE_DIR ""
-#endif
 #ifndef RAY_CMAKE_COMMAND
 #define RAY_CMAKE_COMMAND "cmake"
 #endif
@@ -86,22 +85,6 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
 
     namespace
     {
-        // The folder this program is in (empty if it can't be told).
-        std::filesystem::path ExecutableFolder()
-        {
-#if defined(_WIN32)
-            wchar_t buffer[MAX_PATH * 4];
-            const DWORD n = GetModuleFileNameW(nullptr, buffer, DWORD(std::size(buffer)));
-            return n > 0 && n < std::size(buffer) ? std::filesystem::path(std::wstring(buffer, n)).parent_path() : std::filesystem::path();
-#elif defined(__linux__)
-            std::error_code ec;
-            const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
-            return ec ? std::filesystem::path() : self.parent_path();
-#else
-            return {};
-#endif
-        }
-
         // A command's first line of output ("" if none or it failed).
         std::string FirstLine(const std::string& command)
         {
@@ -162,8 +145,8 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
         s.codeFolder = projectFolder / "Code";
         s.buildFolder = projectFolder / "Cache" / "Code" / "build";
         s.outputFolder = projectFolder / "Cache" / "Code" / "bin";
-        const std::filesystem::path packaged = PackagedEngineFolder(ExecutableFolder());
-        s.engineFolder = packaged.empty() ? std::filesystem::path(RAY_SOURCE_DIR) : packaged;
+        const std::filesystem::path packaged = PackagedEngineFolder(ResourceFolder());
+        s.engineFolder = packaged.empty() ? ThisBuild().source : packaged;
         // The CMake that built the engine, where it still is (the machine that built it); else, on Windows, the one in
         // the newest Visual Studio with the C++ workload (vswhere, which Visual Studio's installer puts in a fixed
         // place); else none (Run says what to install). Elsewhere, cmake from the PATH.
@@ -193,6 +176,17 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
                 s.platform = "x64";
             }
         }
+#elif defined(__APPLE__)
+        // (An app opened from Finder is given none of the folders a terminal searches: CMake is looked for where
+        // Homebrew and CMake's own app put it.)
+        s.cmake = FirstLine("command -v cmake");
+        const char* home = std::getenv("HOME");
+        for (const std::filesystem::path& candidate : { std::filesystem::path("/opt/homebrew/bin/cmake"), std::filesystem::path("/usr/local/bin/cmake"),
+                 std::filesystem::path("/Applications/CMake.app/Contents/bin/cmake"),
+                 std::filesystem::path(home ? home : "") / "Applications/CMake.app/Contents/bin/cmake" })
+            if (s.cmake.empty() && std::filesystem::exists(candidate, ec))
+                s.cmake = candidate.string();
+        s.generator = GeneratorHere();
 #else
         s.cmake = "cmake";
         s.generator = GeneratorHere();
@@ -289,9 +283,15 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
         {
             {
                 std::lock_guard lock(m_mutex);
+#ifdef __APPLE__
+                m_output.push_back("This project's code can't be built here: CMake isn't installed. Install CMake (cmake.org, or Homebrew's), "
+                                   "and Apple's compiler (type xcode-select --install in Terminal), then Code > Build. "
+                                   "The scene runs meanwhile, without the project's code.");
+#else
                 m_output.push_back("This project's code can't be built here: Visual Studio's C++ workload isn't installed. Install "
                                    "Visual Studio with \"Desktop development with C++\" (Visual Studio Installer), then Code > Build. "
                                    "The scene runs meanwhile, without the project's code.");
+#endif
             }
             result.seconds = 0.0;
             {
@@ -370,7 +370,7 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
                 continue;
             const auto size = it->file_size(ec);
             const auto time = it->last_write_time(ec).time_since_epoch().count();
-            entries.push_back(path.generic_string() + "|" + std::to_string(size) + "|" + std::to_string(time));
+            entries.push_back(path.generic_string() + "|" + std::to_string(size) + "|" + std::to_string((long long)time));
         }
         std::sort(entries.begin(), entries.end());
         uint64_t hash = 14695981039346656037ull;

@@ -45,6 +45,8 @@ set(RAY_SOURCES
     GamePack.cpp
     GameBuild.h
     GameBuild.cpp
+    MacApp.h
+    MacApp.cpp
     GameIcon.h
     GameIcon.cpp
     BackgroundCommand.h
@@ -57,6 +59,8 @@ set(RAY_SOURCES
     ConsoleWindow.cpp
     LogFile.h
     LogFile.cpp
+    WindowDevice.h
+    WindowDevice.cpp
     WindowErrors.h
     WindowErrors.cpp
     render/MeshLibrary.h
@@ -122,6 +126,7 @@ set(RAY_SOURCES
     render/SkyPass.cpp
     render/PostShaderPass.h
     render/PostShaderPass.cpp
+    render/ComputePasses.cpp
     render/BadValueReport.h
     render/BadValueReport.cpp
     render/BadValueCheck.h
@@ -216,6 +221,10 @@ set(RAY_SOURCES
     assets/SurfaceShaders.cpp
     assets/MaterialResolve.h
     assets/MaterialResolve.cpp
+    BuildPaths.h
+    BuildPaths.cpp
+    ProgramFolder.h
+    ProgramFolder.cpp
     EngineLaunch.h
     EngineLaunch.cpp
     render/ShaderBuild.h
@@ -556,14 +565,21 @@ if (RAY_HAS_RAYDENOISER_SHADERS)
     add_dependencies(RayEngineCore RayDenoiserShaders)
 endif()
 set_target_properties(RayEngineCore PROPERTIES FOLDER "RayEngine")
-target_compile_definitions(RayEngineCore PUBLIC RAY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+# Where the repository and the shader tools are, for a development build (BuildPaths.h): on a Mac in a file beside the
+# programs, not in them.
+if (APPLE)
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/build-paths.txt" CONTENT "${CMAKE_SOURCE_DIR}\n$<TARGET_FILE:ShaderMake>\n${SHADERMAKE_DXC_PATH}\n")
+else()
+    target_compile_definitions(RayEngineCore PUBLIC RAY_SOURCE_DIR="${CMAKE_SOURCE_DIR}" RAY_SHADERMAKE_PATH="$<TARGET_FILE:ShaderMake>"
+        RAY_DXC_PATH="${SHADERMAKE_DXC_PATH}")
+endif()
 # Building a project's Code/ folder (play/CodeBuild): the same CMake and generator that built the engine.
 target_compile_definitions(RayEngineCore PUBLIC RAY_CMAKE_COMMAND="${CMAKE_COMMAND}" RAY_CMAKE_GENERATOR="${CMAKE_GENERATOR}"
     RAY_CMAKE_GENERATOR_PLATFORM="${CMAKE_GENERATOR_PLATFORM}")
 # Compiling a project's shaders while the editor runs (render/ShaderBuild): the build's own tools,
 # where they were built ("option 1", docs/plans/master-shaders.md).
-target_compile_definitions(RayEngineCore PUBLIC RAY_SHADERMAKE_PATH="$<TARGET_FILE:ShaderMake>" RAY_DXC_PATH="${SHADERMAKE_DXC_PATH}"
-    RAY_SHADER_MODEL="${RAY_SHADER_MODEL}" RAY_SHADER_TOOLCHAIN="DXC ${RAY_DXC_VERSION}, Shader Model ${RAY_SHADER_MODEL}")
+target_compile_definitions(RayEngineCore PUBLIC
+    RAY_SHADER_MODEL="${RAY_SHADER_MODEL}" RAY_SHADER_OPTIONS="${RAY_SHADER_OPTIONS}" RAY_SHADER_TOOLCHAIN="DXC ${RAY_DXC_VERSION}, Shader Model ${RAY_SHADER_MODEL}")
 if (RAY_FSR_FOUND)
     target_compile_definitions(RayEngineCore PUBLIC RAYENGINE_WITH_FSR=1)
     target_include_directories(RayEngineCore PRIVATE "${RAY_FSR_DIR}/ffx-api/include")
@@ -598,6 +614,13 @@ if (MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # the whole build's.
     target_compile_options(RayEngineCore PUBLIC /MP)
 endif()
+if (APPLE)
+    target_sources(RayEngineCore PRIVATE project/TrashMac.mm render/mac/MetalFx.mm render/mac/MetalFx.h
+        render/mac/DockIcon.mm render/mac/DockIcon.h)
+    set_source_files_properties(project/TrashMac.mm render/mac/MetalFx.mm render/mac/DockIcon.mm editor/FolderDialogMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    list(APPEND RAY_EDITOR_SOURCES editor/FolderDialogMac.mm)
+    target_link_libraries(RayEngineCore PUBLIC RayMacWindow "-weak_framework MetalFX")   # (cmake/MacNri.cmake)
+endif()
 if (UNIX AND NOT APPLE)
     # Function names and line numbers in every build, as on Windows, so a crash report can name them
     # (CrashHandler.cpp). They don't change the optimised code; a package leaves the line numbers out.
@@ -629,6 +652,21 @@ endif()
 foreach(program RayEngine RayPlayer)
     target_link_libraries(${program} PRIVATE RayEngineCore)
     set_target_properties(${program} PROPERTIES FOLDER "RayEngine")
+    if (APPLE)
+        # The icon, inside the program as on Windows (render/mac/DockIcon.mm shows it).
+        target_link_options(${program} PRIVATE "LINKER:-sectcreate,__DATA,__rayicon,${CMAKE_SOURCE_DIR}/assets/icons/rayengine.ico")
+        set_property(TARGET ${program} APPEND PROPERTY LINK_DEPENDS "${CMAKE_SOURCE_DIR}/assets/icons/rayengine.ico")
+        # Its graphics libraries (NRI, and Apple's shader converter, which NRI's build puts beside its own) are looked for
+        # beside the program, or in its app's Frameworks folder, and nowhere else: a built game is this program copied, and
+        # must not need this build folder.
+        set_target_properties(${program} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path;@executable_path/../Frameworks")
+        add_custom_command(TARGET ${program} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:NRI>" "$<TARGET_FILE_DIR:NRI>/libmetalirconverter.dylib"
+                "$<TARGET_FILE_DIR:${program}>"
+            # (Its icon in Finder too, where there's a desktop to ask; a build goes on without.)
+            COMMAND /usr/bin/osascript -l JavaScript "${CMAKE_SOURCE_DIR}/cmake/MacFileIcon.js" "$<TARGET_FILE:${program}>"
+                "${CMAKE_SOURCE_DIR}/assets/icons/rayengine.ico" || true)
+    endif()
     if (MSVC)
         set_property(TARGET ${program} PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
     endif()

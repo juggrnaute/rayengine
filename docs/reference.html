@@ -133,6 +133,7 @@ th { background: var(--code); }
 <a class="section sub" href="#code-a-first-person-player">A first-person player</a>
 <a class="section sub" href="#code-a-third-person-player">A third-person player</a>
 <a class="section sub" href="#code-weather">Weather</a>
+<a class="section sub" href="#code-ripples-from-the-game-and-something-that-floats">Ripples from the game, and something that floats</a>
 <a class="section sub" href="#code-animate-a-character-by-how-it-moves">Animate a character by how it moves</a>
 <a class="section sub" href="#code-walk-in-every-direction-2d-blends">Walk in every direction (2D blends)</a>
 <a class="section sub" href="#code-an-enemy-that-finds-its-way">An enemy that finds its way</a>
@@ -148,6 +149,7 @@ th { background: var(--code); }
 <a class="section" href="#code-physics">Physics</a>
 <a class="section" href="#code-play-mode">Play mode</a>
 <a class="section" href="#code-reference">Reference</a>
+<a class="section" href="#code-giving-your-game-to-others">Giving your game to others</a>
 <a class="section" href="#code-limits-and-what-comes-next">Limits, and what comes next</a>
 <a class="section" href="#code-for-agents">For agents</a>
 <a class="part" href="#api">Code API</a>
@@ -177,6 +179,7 @@ th { background: var(--code); }
 <a class="section" href="#api-navagenth">NavAgent.h</a>
 <a class="section" href="#api-animatorh">Animator.h</a>
 <a class="section" href="#api-particleemitterh">ParticleEmitter.h</a>
+<a class="section" href="#api-computepassh">ComputePass.h</a>
 <a class="section" href="#api-decalsh">Decals.h</a>
 <a class="section" href="#api-uih">Ui.h</a>
 <a class="section" href="#api-cliprefh">ClipRef.h</a>
@@ -196,6 +199,7 @@ th { background: var(--code); }
 <a class="section" href="#components-tone-mapping">Tone Mapping</a>
 <a class="section" href="#components-bloom">Bloom</a>
 <a class="section" href="#components-post-shader">Post Shader</a>
+<a class="section" href="#components-compute-pass">Compute Pass</a>
 <a class="section" href="#components-surface-effect">Surface Effect</a>
 <a class="section" href="#components-white-balance">White Balance</a>
 <a class="section" href="#components-colour-adjustments">Colour Adjustments</a>
@@ -265,6 +269,7 @@ th { background: var(--code); }
 <a class="section" href="#shaders-particles-shaders-model-particles">Particles shaders (model Particles)</a>
 <a class="section" href="#shaders-decal-shaders-model-decal">Decal shaders (model Decal)</a>
 <a class="section" href="#shaders-post-shaders-model-post">Post shaders (model Post)</a>
+<a class="section" href="#shaders-compute-shaders-model-compute">Compute shaders (model Compute)</a>
 <a class="section" href="#shaders-surface-effects-model-surfaceeffect">Surface effects (model SurfaceEffect)</a>
 <a class="section" href="#shaders-moving-in-the-wind-lean-and-the-wind">Moving in the wind: Lean and the Wind</a>
 <a class="section" href="#shaders-noise">Noise</a>
@@ -376,6 +381,13 @@ add.</li>
 <p>A first hour with the editor: a tour of the Scene view's tools, moving things, the sky and the camera's
 look, a terrain, a playable first-person player with a pause menu, a prefab of your own, and the sample
 materials. Each step names where to read more. The shortcuts are gathered at the end.</p>
+<p><strong>On a Mac</strong>, RayEngine needs an M3 chip or newer and macOS 26 or later. macOS stops the first start, because RayEngine isn't registered with Apple (that takes a paid account):</p>
+<ol>
+<li>Unzip the download and move <strong>RayEngine</strong> to your <strong>Applications</strong> folder.</li>
+<li>Open it. macOS says it can't check it: press <strong>Done</strong>.</li>
+<li>Open <strong>System Settings &gt; Privacy &amp; Security</strong>, scroll down to the message about RayEngine, press <strong>Open Anyway</strong>, and
+confirm. It opens normally from then on; each new version you download asks once more.</li>
+</ol>
 <h2 id="getting-started-1-a-new-project">1. A new project</h2>
 <p><strong>File &gt; New Project...</strong> (or New Project on the start screen): a name and a folder, then <strong>Create</strong>. The
 project opens on its sample scene, <code>SampleScene</code>: a glass sphere on a sea at sunset. Five objects are in
@@ -563,6 +575,7 @@ takes a photo: the same at the highest quality, after the light settles for abou
 <li>The <strong>Console</strong> (beside the Explorer) says what the engine did and why something didn't work.</li>
 </ul>
 <h2 id="getting-started-keyboard-shortcuts">Keyboard shortcuts</h2>
+<p>On a Mac, press <strong>Cmd</strong> for Ctrl and <strong>Option</strong> for Alt (to fly straight down, Ctrl is the Control key).</p>
 <p><strong>The Scene view</strong></p>
 <table>
 <thead>
@@ -1137,6 +1150,9 @@ real-time denoiser.</li>
 <p>This is the guide to the editor: its panels, tools and controls, what each does, and its settings,
 defaults and limits. Writing the project's code is covered in <code>docs/code.md</code>; projects, assets,
 prefabs and scenes in <code>docs/assets.md</code>; writing surface shaders in <code>docs/shaders.md</code>.</p>
+<p><strong>On a Mac</strong>, hold <strong>Cmd</strong> wherever this guide says Ctrl, and <strong>Option</strong> for Alt; the menus show it so. The
+<strong>delete</strong> key deletes (no Fn needed), Control+click is a right click (in a playing game, a left click), and what goes to the Recycle Bin here goes
+to the Trash, where Finder can put it back. In the fly camera and in a game, Ctrl means the Control key itself.</p>
 <h2 id="editor-layout">Layout</h2>
 <ul>
 <li>The editor opens <strong>maximized</strong>. The window title reads &quot;RayEngine - <project> - <scene>&quot;, with
@@ -1163,7 +1179,7 @@ the frame up to handing it over) with the video memory (<strong>VRAM</strong>) a
 shift as the numbers change), GPU and CPU timings (the GPU's end with <strong>In no row above</strong>: what
 the rows don't hold of the GPU's total, the work between the timed passes; the Denoiser (plugin)
 row, with a denoiser plugin installed and chosen, has two parts, <strong>Plugin: its images (ours)</strong>, the engine's pass making what the plugin works from,
-with the fog in front of each pixel, and <strong>Plugin: its work</strong>, the plugin itself), memory, the scene; while playing,
+with the fog in front of each pixel, and <strong>Plugin: its work</strong>, the plugin itself; on a Mac the row is Denoiser (MetalFX), with the same two parts), memory, the scene; while playing,
 physics (a row of the CPU timings) and <strong>Game code</strong> (the project's systems, and what they changed
 in the engine's components put back; physics not included), with a row under it for each system
 taking a hundredth of a millisecond or more, by name, and one for the engine's own work between
@@ -1324,7 +1340,7 @@ and moved, black while playing. The game itself draws only what's between them (
 </tr>
 <tr>
 <td>Denoiser</td>
-<td>Edit &gt; Graphics Settings &gt; Denoiser: None, RayDenoiser, and an installed denoiser plugin by its name. An installed plugin is the default where it can run, else RayDenoiser; a choice that can't run is greyed out, its tooltip says why</td>
+<td>Edit &gt; Graphics Settings &gt; Denoiser: None, RayDenoiser, and an installed denoiser plugin by its name. An installed plugin is the default where it can run, else RayDenoiser; a choice that can't run is greyed out, its tooltip says why. On a Mac: None or MetalFX</td>
 </tr>
 <tr>
 <td>Delete the selection</td>
@@ -1405,6 +1421,8 @@ then nothing of it runs or is listed, and games are built without it. Once insta
 place removes the downloaded files the next time the editor starts (<strong>Keep it</strong> undoes the request before then). The editor starts with an installed plugin where it can run, else RayDenoiser where it runs; where
 neither can, the picture stays noisy (the list's tooltips say why). In
 the editor only, not remembered between runs: a game takes a plugin shipped with it where that can run, else RayDenoiser where it runs.
+On a Mac the denoiser is <strong>MetalFX</strong>, Apple's, which is part of macOS 26 and later: there is nothing to install, it is on from the start in the
+editor and in games, and it works at every Resolution. Plugins aren't used there, and RayDenoiser can't run.
 RayDenoiser needs a driver with Shader Model 6.10 and its network: a <code>.rdnn</code> file, <code>raydenoiser.rdnn</code> beside the
 program or one given with <code>--raydenoiser &lt;file&gt;</code> (made from a trained network by <code>tools/denoiser/export_engine.py</code>;
 a newer network is a new file, nothing to rebuild). Below Native (Resolution) its picture is enlarged to the view
@@ -1595,7 +1613,8 @@ normally go through a ray tracing pipeline, each
 material's shader on its own (made at start, about half a second; the Console says how long).
 This switch runs them through a compute shader holding every material's shader, as before, to
 compare that row. Looks the same. (Where the GPU or driver can't make the pipeline, the compute
-shaders run anyway, and the Console says so.)</li>
+shaders run anyway, and the Console says so.) On a Mac it's on when the editor starts, as the
+compute shader is faster there.</li>
 <li><strong>Reference Through a Compute Shader</strong>: the Reference Path Tracer normally traces through a ray
 tracing pipeline (each material's shader compiled on its own); this switch uses one compute
 shader holding them all, as before, to compare Stats' Path tracing row (it reads &quot;reference,
@@ -1742,6 +1761,9 @@ surfaces (Primary rays, Bounce light): it has no row of its own.</li>
 (Primary rays; Layer: shade for reflections): it has no row of its own. Nothing to see with Stars at 0.</li>
 <li><strong>No Post Shader</strong>: a measurement: the project's own full-screen effect (a Post Shader
 component; the shader guide, &quot;Post shaders&quot;) isn't run. The &quot;Post shader&quot; row with it on and off.</li>
+<li><strong>No Compute Passes</strong>: a measurement: the project's own GPU work (Compute Pass components; the shader
+guide, &quot;Compute shaders&quot;) isn't run; what they last made stays as it was. Their &quot;Compute:&quot; rows with it
+on and off.</li>
 <li><strong>No UI on Textures</strong>: a measurement: Screens that show on a texture aren't drawn into it (the
 texture's own picture shows). The &quot;UI on textures&quot; row, and the light they give, on and off.</li>
 <li><strong>No Decals</strong>: a measurement: no decals are drawn. The Primary rays row with it on and off:
@@ -1965,6 +1987,11 @@ ground along its path. Off, it only works out the way, and code moves the object
 (<code>DesiredVelocity</code>).</li>
 <li>At most 256 Nav Agents of each agent type walk at once.</li>
 </ul>
+<p><strong>Add Component &gt; Compute Pass</strong> (Effects): GPU work of the project's own, run every frame: its <strong>When</strong>
+picks the point (<strong>Before Rendering</strong>, the default; <strong>Before Post</strong>, on the denoised light; <strong>After Post</strong>,
+on the finished picture), its <strong>Shader</strong> is one of the project's Compute shaders (<code>model Compute</code>), whose
+settings show under it. Every one that is on runs, in the order they were added; switched off, it keeps
+what it made. The shader guide's &quot;Compute shaders&quot; has complete ones (ripples on a pool, a scanner pulse).</p>
 <p><strong>Add Component &gt; Saved</strong> (Gameplay): what a game's save keeps of the object besides its components'
 <code>RAY_SAVED</code> fields (kept on every object, with or without this; <code>docs/code.md</code>, &quot;Saving and loading&quot;).</p>
 <ul>
@@ -2664,7 +2691,7 @@ a sample, about one more sound playing.</li>
 computer, in <code>UserSettings/GameBuild.txt</code>; at first a folder beside the project, &quot;<project>
 Build&quot;) and <strong>Build Game</strong>. The build runs in the background, the editor usable meanwhile, its
 messages in the box below; then <strong>Play</strong> starts the built game and <strong>Show in Explorer</strong> shows its
-folder. The README's &quot;Building a game&quot; lists what the folder holds. Build Game waits while the
+folder. On a Mac the game is one app, <code>&lt;Game name&gt;.app</code>. The README's &quot;Building a game&quot; lists what the folder holds. Build Game waits while the
 editor compiles shaders, needs at least one scene in the list, and refuses a folder inside the
 project or one with other files in it (a folder built into before is fine). With unsaved changes
 it says so (the game gets the files as last saved) and offers <strong>Save</strong>.</li>
@@ -3930,6 +3957,7 @@ where the editor can see it, save it and put it back on Stop.</p>
 <li><a href="#code-physics">Physics</a></li>
 <li><a href="#code-play-mode">Play mode</a></li>
 <li><a href="#code-reference">Reference</a></li>
+<li><a href="#code-giving-your-game-to-others">Giving your game to others</a></li>
 <li><a href="#code-limits-and-what-comes-next">Limits, and what comes next</a></li>
 <li><a href="#code-for-agents">For agents</a></li>
 </ul>
@@ -5429,6 +5457,76 @@ place, by the story). The clouds are drawn again on every frame their amounts ch
 minute of a change, by default): see the Stats' sky rows if a change of weather costs frames. With
 the day and night recipe (&quot;The engine's components&quot;), both run side by side: this one doesn't touch
 the sun.</p>
+<h3 id="code-ripples-from-the-game-and-something-that-floats">Ripples from the game, and something that floats</h3>
+<p>The shader guide's pool (<code>docs/shaders.md</code>, &quot;Compute shaders&quot;, &quot;A recipe: ripples on a pool&quot;), joined to
+the game: the player leaves ripples where it wades, and a toy boat rides them. The water runs on the
+graphics card; the code tells it where the player is (<code>SetValue</code>) and reads its height back (<code>ReadBack</code>,
+a few frames old, so nothing waits).</p>
+<ol>
+<li>Set up the pool as that recipe says: its Compute Pass (<strong>Ripples</strong>) on the pool.</li>
+<li>Add <strong>RippleWalker</strong> to the pool and drag the player into its <strong>Walker</strong>.</li>
+<li>Add <strong>FloatOnRipples</strong> to a boat lying on the pool and drag the pool into its <strong>Pool</strong>.</li>
+</ol>
+<pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
+
+// On the pool, beside its Compute Pass (the shader guide's Ripples): `walker` leaves ripples where it
+// moves through the water.
+struct RippleWalker
+{
+    ray::Object walker;                 // what makes the ripples: the player, dragged in
+    float depth = 0.05f;                // how hard it pushes the water down
+    float width = 0.3f;                 // metres
+    float reach = 1.f;                  // metres above or below the water it still touches it
+    ray::Vec3 last;                     // (from here on not listed: the system's own)
+};
+RAY_COMPONENT(RippleWalker, walker, depth, width, reach);
+
+RAY_SYSTEM(MakeRipples, ray::Phase::Gameplay, (ray::Object self, const ray::ComputePass&amp; water, RippleWalker&amp; ripples))
+{
+    // From the pool's middle to the walker, and how far it went since the last frame.
+    const ray::Vec3 at = ripples.walker.WorldPosition() - self.WorldPosition();
+    const bool moved = (at - ripples.last).Length() &gt; 0.001f;
+    ripples.last = at;
+    const bool wading = ripples.walker.Valid() &amp;&amp; moved &amp;&amp; at.y &lt; ripples.reach &amp;&amp; at.y &gt; -ripples.reach;
+    water.SetValue(&quot;Poke&quot;, wading ? ripples.depth : 0.f);
+    if (wading)
+    {
+        water.SetValue(&quot;PokeX&quot;, at.x);
+        water.SetValue(&quot;PokeZ&quot;, at.z);
+        water.SetValue(&quot;PokeSize&quot;, ripples.width);
+    }
+}
+
+// On anything that should float: it rides the ripples of `pool` up and down.
+struct FloatOnRipples
+{
+    ray::Object pool;                   // the object with the Compute Pass, dragged in
+    float height = 0.f;                 // metres above the still water
+    float lift = 0.5f;                  // metres up or down for a ripple 1 high
+    float smoothing = 8.f;              // higher follows quicker
+};
+RAY_COMPONENT(FloatOnRipples, pool, height, lift, smoothing);
+
+RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRipples&amp; floats))
+{
+    const ray::ComputePass* water = floats.pool.Get&lt;ray::ComputePass&gt;();
+    if (!water)
+        return;
+    // The water's height where this is, as it was a few frames ago (nothing yet: the first frames).
+    const ray::ComputeRead heights = water-&gt;ReadBack(&quot;RippleHeight&quot;);
+    if (!heights)
+        return;
+    const ray::Vec3 middle = floats.pool.WorldPosition();
+    const float size = ray::Clamp(water-&gt;Value(&quot;Size&quot;), 0.1f, 1000.f);
+    ray::Vec3 place = self.WorldPosition();
+    const ray::Vec2 uv = { (place.x - middle.x) / size + 0.5f, (place.z - middle.z) / size + 0.5f };
+    const float wanted = middle.y + floats.height + heights.Sample(uv) * floats.lift;
+    place.y = ray::Lerp(place.y, wanted, ray::Clamp01(floats.smoothing * ray::Time::Delta()));
+    self.SetWorldPosition(place);
+}
+</code></pre>
+<p>The boat has no Rigidbody here (it is moved by the code). One walker for each pool: the shader has one
+Poke. For more, give the shader more Poke settings and loop over them.</p>
 <h3 id="code-animate-a-character-by-how-it-moves">Animate a character by how it moves</h3>
 <p>A character that stands, walks and runs as it moves, and falls when in the air: the blend follows its
 speed, so walking slowly shows mostly the walk, and speeding up mixes in the run with the feet kept
@@ -6453,7 +6551,7 @@ are read only while playing (the engine makes them when Play starts): a change i
 Console says so once. A Rigidbody's mass, friction, bounciness and damping change while playing.</li>
 <li><strong>Values are checked as the Inspector checks them</strong>: out of range is clamped to it; a value it
 can't take (not a number) is ignored, the Console saying so once.</li>
-<li><strong>A shader's own settings</strong> (a Sky, Clouds, Water, Particle Emitter or Surface Effect shader's, which depend on the
+<li><strong>A shader's own settings</strong> (a Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass shader's, which depend on the
 shader chosen, so the code can't know them when it compiles) are set by name:
 <code>self.SetShaderValue(&quot;Water&quot;, &quot;Haze&quot;, 0.3f)</code>, <code>self.ShaderValue(&quot;Water&quot;, &quot;Haze&quot;)</code>; a name the
 shader doesn't have is refused, the Console saying so. A Surface Effect's is how code changes every
@@ -6752,7 +6850,7 @@ so call it once and keep the result.</li>
 <code>ray::Vignette</code>, <code>ray::DirectionalLight</code>, <code>ray::Water</code>, <code>ray::Camera</code>, ...), its fields as in files,
 each with the Inspector's tooltip and range above it; choices as enums named after the field. Made by
 the engine from its own components (a test keeps it current). <code>ray::Rigidbody</code>, <code>ray::Character</code>,
-<code>ray::Animator</code> and <code>ray::ParticleEmitter</code> are the same with calls added (their own headers). See
+<code>ray::Animator</code>, <code>ray::ParticleEmitter</code> and <code>ray::ComputePass</code> are the same with calls added (their own headers). See
 <a href="#code-the-engines-components">The engine's components</a>.</p>
 <table>
 <thead>
@@ -6780,7 +6878,7 @@ the engine from its own components (a test keeps it current). <code>ray::Rigidbo
 </tr>
 <tr>
 <td><code>self.SetShaderValue(component, property, value)</code>, <code>ShaderValue(...)</code></td>
-<td>a Sky's, Clouds', Water's, Particle Emitter's or Surface Effect's shader setting, by name (<code>SetShaderColor</code>, <code>ShaderColor</code>: a colour one)</td>
+<td>a Sky's, Clouds', Water's, Particle Emitter's, Surface Effect's or Compute Pass's shader setting, by name (<code>SetShaderColor</code>, <code>ShaderColor</code>: a colour one)</td>
 </tr>
 </tbody>
 </table>
@@ -6845,7 +6943,7 @@ name in the Hierarchy. A handle to an object that's gone isn't <code>Valid()</co
 </tr>
 <tr>
 <td><code>SetShaderValue(component, property, value)</code>, <code>ShaderValue(component, property)</code></td>
-<td>a setting of the shader its Sky, Clouds, Water, Particle Emitter or Surface Effect uses, by name (<code>&quot;Water&quot;</code>, <code>&quot;Haze&quot;</code>): a project's own shader's settings can't be known when the code compiles</td>
+<td>a setting of the shader its Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass uses, by name (<code>&quot;Water&quot;</code>, <code>&quot;Haze&quot;</code>): a project's own shader's settings can't be known when the code compiles</td>
 </tr>
 <tr>
 <td><code>Has&lt;Type&gt;()</code></td>
@@ -7130,6 +7228,49 @@ RAY_SYSTEM(BurstWhenPressed, ray::Phase::Gameplay, (ray::Object self, BurstOnKey
 }
 </code></pre>
 <p>Bursts given off where the emitter isn't simulated (beyond its Max Distance from the camera) are lost.</p>
+<h3 id="code-compute-pass-computepassh">Compute Pass (<code>ComputePass.h</code>)</h3>
+<p>A <code>ray::ComputePass</code> (a system's <code>const ray::ComputePass&amp;</code>, or <code>self.Get&lt;ray::ComputePass&gt;()</code>) is the
+object's Compute Pass: a shader of the project's own that runs on the graphics card every frame (the
+shader guide, &quot;Compute shaders&quot;). <code>enabled</code> and <code>when</code> are fields; its calls:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SetValue(property, value)</code>, <code>Value(property)</code></td>
+<td>a number setting of its shader (<code>[Property] float</code>), by its name there; its kernels see it this frame. False if there is no such setting</td>
+</tr>
+<tr>
+<td><code>SetColor(property, colour)</code></td>
+<td>a colour setting, linear</td>
+</tr>
+<tr>
+<td><code>Restart()</code></td>
+<td>clears its textures and buffers and runs its <code>once</code> kernels again. Play and Stop do it to every pass</td>
+</tr>
+<tr>
+<td><code>ReadBack(resource)</code></td>
+<td>what its kernels wrote into the texture or buffer of that name, as a <code>ray::ComputeRead</code></td>
+</tr>
+</tbody>
+</table>
+<p>A <code>ray::ComputeRead</code> is false until something has arrived; then it has <code>width</code>, <code>height</code>, <code>channels</code>,
+<code>At(x, y, channel)</code>, <code>Sample(uv, channel)</code> (smoothed between texels) and <code>WholeAt</code> (whole numbers,
+exactly). It is good for this frame only.</p>
+<ul>
+<li><strong>It is late, never slow</strong>: the copy arrives usually two or three frames after the kernels wrote it, and
+the picture never waits for it. Call <code>ReadBack</code> every frame you want fresh numbers; stop calling and
+nothing is copied.</li>
+<li><strong>It costs a copy</strong> of the whole resource each time, on the graphics card and again on the CPU: 256 KB for a
+256 x 256 <code>rg16f</code>. At most 16 MB. For one number out of a big picture, have a kernel gather it into a
+small <code>[Buffer]</code>.</li>
+<li><strong>Setting values doesn't start a simulation over</strong>: <code>once</code> kernels don't run again for it while playing.</li>
+<li>What the code sets lasts until Stop.</li>
+</ul>
 <h3 id="code-the-scene-sceneh">The scene (<code>Scene.h</code>)</h3>
 <ul>
 <li><p><code>ray::Scene::Load(door.scene)</code> does the same for a <code>ray::SceneRef</code> field (false if none is chosen).</p>
@@ -7565,7 +7706,7 @@ or <code>Free</code> (free as play starts; see Play mode), <code>ray::Input::Get
 the pointer is over the game's picture, pixels from its top-left; { -1, -1 } while it's elsewhere or
 the cursor is locked). Keys are named by what's printed on them:
 <code>A</code> to <code>Z</code>, <code>Num0</code> to <code>Num9</code>, <code>Space</code>, <code>Enter</code>, <code>Escape</code> (in the editor, with the cursor locked, it also frees the mouse; the game gets the press all the same, so a pause menu opens on it), <code>Tab</code>, <code>Backspace</code>,
-<code>LeftShift</code>, <code>RightShift</code>, <code>LeftCtrl</code>, <code>RightCtrl</code>, <code>LeftAlt</code>, <code>RightAlt</code>, the arrows <code>Up</code>, <code>Down</code>,
+<code>LeftShift</code>, <code>RightShift</code>, <code>LeftCtrl</code>, <code>RightCtrl</code> (on a Mac too, the Control keys, not Cmd), <code>LeftAlt</code>, <code>RightAlt</code>, the arrows <code>Up</code>, <code>Down</code>,
 <code>Left</code>, <code>Right</code>, <code>F1</code> to <code>F12</code>, <code>PageUp</code>, <code>PageDown</code>, <code>Home</code>, <code>End</code>. <code>ray::Input::Back()</code>: Esc or a controller's B pressed this frame, for
 closing a menu (the game decides what Back does).</p>
 <p><strong>Game controllers</strong> need nothing set up: plug one in (Xbox, PlayStation, Switch Pro and most others;
@@ -7618,6 +7759,21 @@ rumble, and changing which button does what (a game's settings menu, later).</p>
 <code>Quat::Euler(degrees)</code> as the Inspector's rotation, <code>*</code> to combine, <code>Rotate(v)</code>), <code>ray::Vec2</code>,
 <code>ray::Color</code>. Y is up; objects, cameras and lights face +Z (decision 0017), so an object's right is
 -X (<code>Vec3::Right()</code>); a positive X tilt turns the front down; distances are metres, angles degrees.</p>
+<h2 id="code-giving-your-game-to-others">Giving your game to others</h2>
+<p><strong>File &gt; Build Game</strong> makes the game for the system the editor runs on: a folder on Windows and Linux, one app on a Mac.
+Copy it whole; it needs nothing installed.</p>
+<p>Built games are <strong>unsigned</strong>: nothing in them proves to the player's system who made them.</p>
+<ul>
+<li><strong>On Windows</strong>, a downloaded game may bring up a warning the first time; the player chooses to run it anyway.</li>
+<li><strong>On a Mac</strong>, a downloaded game is stopped the first time. The player opens <strong>System Settings &gt; Privacy &amp; Security</strong>, scrolls
+down to the message about the game, presses <strong>Open Anyway</strong> and confirms, once. Tell them so where they download it, and
+that it needs an M3 chip or newer and macOS 26 or later. The game has a seal that it is whole (an &quot;ad hoc&quot; signature), so
+don't change anything inside the app after building it: macOS then says it's damaged. Zip it with Finder's Compress.</li>
+</ul>
+<p>If you sell a game for the Mac you may want your own Apple developer account (paid, yearly): with it you sign the game and
+have Apple check it (&quot;notarize&quot;), and players aren't stopped. The engine doesn't do that for you. Leave
+<code>libmetalirconverter.dylib</code> in the app's <code>Frameworks</code> folder exactly as it is: it is Apple's own, under Apple's licence
+(in the game's <code>licenses</code> folder: read it before you sell a game with it).</p>
 <h2 id="code-limits-and-what-comes-next">Limits, and what comes next</h2>
 <ul>
 <li>Saving code while playing stops play (above): changing code in a running game comes later, if
@@ -7923,8 +8079,8 @@ frame only: keep the Object, not the pointer, and ask again next frame.</p>
 then what hangs under it): a character's Animator on its model, a torch's flame's Particle
 Emitter. Null if none.</p>
 </div>
-<div class="decl"><pre><code>bool SetShaderValue(const char* component, const char* property, float value) const;</code></pre><p>A setting of the shader its Sky, Clouds, Water, Particle Emitter or Surface Effect uses (<code>component</code>
-&quot;Sky&quot;, &quot;Clouds&quot;, &quot;Water&quot;, &quot;ParticleEmitter&quot; or &quot;SurfaceEffect&quot;;
+<div class="decl"><pre><code>bool SetShaderValue(const char* component, const char* property, float value) const;</code></pre><p>A setting of the shader its Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass
+uses (<code>component</code> &quot;Sky&quot;, &quot;Clouds&quot;, &quot;Water&quot;, &quot;ParticleEmitter&quot;, &quot;SurfaceEffect&quot; or &quot;ComputePass&quot;;
 <code>property</code> as the shader names it: &quot;Haze&quot;), a number: a project's own shader's settings can't
 be known when the code compiles, so they're named. False (the Console says why, once) if it has
 no such component or setting. Lasts until Stop.</p>
@@ -8704,6 +8860,60 @@ as long as it lives.</p>
 </div>
 <div class="decl"><pre><code>static_assert(sizeof(ParticleEmitter) == sizeof(detail::ParticleEmitterFields), &quot;a Particle Emitter is its fields, and calls&quot;);</code></pre><p>(Checked: nothing added to its fields but calls.)</p>
 </div>
+<h2 id="api-computepassh"><code>ComputePass.h</code></h2>
+<p>Compute Pass while playing: GPU work of the project's own (the shader guide's &quot;Compute
+shaders&quot;) that the game's code steers, setting its shader's settings (where the player stepped in the
+water), and reads: what its kernels wrote into a texture or a buffer, a few frames later (how high the
+water is under a boat). Get it as any component: <code>self.Get&lt;ray::ComputePass&gt;()</code>, or a system's
+<code>const ray::ComputePass&amp;</code> parameter; the object needs a Compute Pass component in the Inspector.</p>
+<h3 id="api-raycomputeread"><code>ray::ComputeRead</code></h3>
+<p>What a Compute Pass wrote into one of its textures or buffers, as ComputePass::ReadBack gives it. Use
+it as a true or false: false while nothing has arrived. Good for this frame only: ask again each
+frame rather than keeping it.</p>
+<div class="decl"><pre><code>int width = 0;</code></pre><p>How many texels across (a buffer: how many elements).</p>
+</div>
+<div class="decl"><pre><code>int height = 0;</code></pre><p>How many texels down (a buffer: 1).</p>
+</div>
+<div class="decl"><pre><code>int channels = 0;</code></pre><p>How many numbers each texel or element holds, 1 to 4 (rg16f: 2, a float3 buffer: 3).</p>
+</div>
+<div class="decl"><pre><code>explicit operator bool() const;</code></pre><p>Whether something has arrived.</p>
+</div>
+<div class="decl"><pre><code>float At(int x, int y = 0, int channel = 0) const;</code></pre><p>The number at texel <code>x</code>, <code>y</code> (a buffer: element <code>x</code>), <code>channel</code> 0 to 3 (red, green, blue, alpha; or
+x, y, z, w). 0 outside it.</p>
+</div>
+<div class="decl"><pre><code>int64_t WholeAt(int x, int y = 0, int channel = 0) const;</code></pre><p>As At, for whole numbers (an r32ui texture, a uint or int buffer: a count, a score), exactly; a
+texture or buffer of other numbers gives them rounded down.</p>
+</div>
+<div class="decl"><pre><code>float Sample(const Vec2&amp; uv, int channel = 0) const;</code></pre><p>The texture at <code>uv</code> (0, 0 its first texel's corner to 1, 1 its last's), smoothed between its
+texels; past the edges, the edge's.</p>
+</div>
+<h3 id="api-raycomputepass"><code>ray::ComputePass</code></h3>
+<p>A Compute Pass component: <code>enabled</code> and <code>when</code> are fields, and these calls set its shader's settings,
+start it afresh, and read back what it wrote.</p>
+<div class="decl"><pre><code>bool SetValue(const char* property, float value) const;</code></pre><p>Sets a number setting of its shader (a <code>[Property] float</code>), by the name the shader gives it: the
+kernels see it this frame. Kept within the setting's range, if it has one. False (the Console says
+why, once) if the shader has no such setting. Lasts until Stop.</p>
+</div>
+<div class="decl"><pre><code>float Value(const char* property) const;</code></pre><p>That setting's value now (0 if there's no such setting).</p>
+</div>
+<div class="decl"><pre><code>bool SetColor(const char* property, const Color&amp; colour) const;</code></pre><p>Sets a colour setting of its shader (a <code>[Property] color</code>), linear. False if it has no such
+setting. Lasts until Stop.</p>
+</div>
+<div class="decl"><pre><code>void Restart() const;</code></pre><p>Starts it afresh, before its kernels next run: its textures and buffers cleared to zero, its
+<code>once</code> kernels run again. (Play and Stop do this to every pass. Setting its values while playing
+doesn't: what it made carries on.)</p>
+</div>
+<div class="decl"><pre><code>ComputeRead ReadBack(const char* resource) const;</code></pre><p>What its kernels wrote into the texture or buffer named <code>resource</code> in its shader. Reading takes a
+few frames, so the picture never waits for it: the first calls give nothing (test the result),
+and later ones the newest that has arrived, usually two or three frames old. Call it every
+frame you want it: each call asks for the next. Costs a copy of the whole resource (256 x 256
+of rg16f: 256 KB); at most 16 MB. To read a few numbers out of a big one, have a kernel gather
+them into a small buffer and read that.</p>
+</div>
+<div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(ComputePass*);</code></pre><p>(The engine's: what ComputePass is, for Get<ComputePass>, and that it is its fields' size.)</p>
+</div>
+<div class="decl"><pre><code>static_assert(sizeof(ComputePass) == sizeof(detail::ComputePassFields), &quot;a Compute Pass is its fields, and calls&quot;);</code></pre><p>(Checked: nothing added to its fields but calls.)</p>
+</div>
 <h2 id="api-decalsh"><code>Decals.h</code></h2>
 <p>Ecals made while playing: a bullet hole, a scorch mark, a footprint, a splash of
 blood. Part of the project code API (docs/code.md).</p>
@@ -9384,7 +9594,7 @@ the background more. The view's width stays the camera's own field of view. (10 
 cinema, 1.85 : 1 most other films, 4 : 3 old television. A game draws only the picture, so a
 wide one is a little faster; the editor's Scene view shows the bars over the whole picture
 (dimmed while editing).
-One of: , 0 2.20 : 1 (70 mm), 1 2.39 : 1 (wide cinema), 2 1.85 : 1, 3 16 : 9, 4 4 : 3, 5
+One of: 0 2.20 : 1 (70 mm), 1 2.39 : 1 (wide cinema), 2 1.85 : 1, 3 16 : 9, 4 4 : 3, 5
 Custom.</p>
 </div>
 <div class="decl"><pre><code>float custom = 2.20000005f;</code></pre><p>Custom. Custom: the picture's width over its height. (0.5 to 4)</p>
@@ -9485,7 +9695,7 @@ water (the seabed, rocks under it): fewer is faster and darker in the bounce lig
 water, where the water dims it anyway. Global follows Edit &gt; Graphics Settings &gt; Bounces; a
 number is never more than that (higher ones are greyed out). With several Waters, the lowest
 set counts. Also counts for what's seen through solid glass.
-One of: , 0 Global, 1 1, 2 2, 3 3, 4 4.</p>
+One of: 0 Global, 1 1, 2 2, 3 3, 4 4.</p>
 </div>
 <div class="decl"><pre><code>uint64_t rayObject = 0;</code></pre><p>The engine's: which object these values are (set when it hands them out).</p>
 </div>
@@ -10014,6 +10224,14 @@ put it on the character. The first one that is on counts; with none, the camera 
 <table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
 <tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch the effect on or off.</td></tr>
 <tr><td>Shader</td><td><code>shader</code></td><td>shader (Post)</td><td>none</td><td></td><td>A full-screen effect of your own: a shader file in the project with `model Post`, run on every pixel of the finished picture (after exposure, bloom, tone mapping and grading; before the game's UI). The engine has none of its own; the shader guide has three to start from (pixellate, dither, a painterly blur). Its settings show below and belong to this component (decision 0006).</td></tr>
+</tbody></table>
+<h2 id="components-compute-pass">Compute Pass</h2>
+<p class="file">In files: <code>ComputePass</code></p>
+<p>GPU work of your own: a shader with <code>model Compute</code>, its kernels run every frame before anything is drawn, on textures and buffers the engine keeps for it; every shader reads its textures with ComputeTexture(Name). The shader guide's &quot;Compute shaders&quot; has a recipe (ripples on a pool).</p>
+<table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
+<tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch the pass on or off. Off, it runs nothing and keeps what it made; on again, its `once` kernels run again.</td></tr>
+<tr><td>When</td><td><code>when</code></td><td>one of: Before Rendering, Before Post, After Post</td><td>Before Rendering</td><td></td><td>Where in the frame its kernels run. Before Rendering (the default): before anything is drawn, so every shader reads what it makes this frame (a simulation). Before Post: after the picture is lit and cleaned of noise, before exposure, bloom and tone mapping: its kernels can read and change the light (ReadPicture, WritePicture) and see what each pixel shows (FrameSurfaceAt). After Post: the finished picture, before the project's Post shader and the interface. Every point can trace rays into the scene (TraceScene). The two after rendering run only in the final picture (not in the debug views), and Before Post not in the reference renderer.</td></tr>
+<tr><td>Shader</td><td><code>shader</code></td><td>shader (Compute)</td><td>none</td><td></td><td>GPU work of your own: a shader file in the project with `model Compute`. Its kernels run every frame at its When, on textures and buffers the engine keeps for this pass; every shader of the project can read its textures with ComputeTexture(Name). The shader guide's &quot;Compute shaders&quot; has complete ones to start from. Its settings show below and belong to this component.</td></tr>
 </tbody></table>
 <h2 id="components-surface-effect">Surface Effect</h2>
 <p class="file">In files: <code>SurfaceEffect</code></p>
@@ -13789,6 +14007,359 @@ float3 Post(PostInput input)
     return best;
 }
 </code></pre>
+<h2 id="shaders-compute-shaders-model-compute">Compute shaders (<code>model Compute</code>)</h2>
+<p><em>(2026-12-21; decision 0024.)</em> A <strong>Compute shader</strong> is GPU work of your own: a simulation that
+carries on from frame to frame (ripples on a pond, a heat map, a trail left on snow), a texture made
+fresh every frame, numbers worked out in bulk. It isn't called for a surface or a pixel: it lists its
+own <strong>kernels</strong>, functions the GPU runs once for every cell of a grid, and the <strong>textures and
+buffers</strong> they work on. The engine makes those, keeps them from frame to frame, and every other
+shader of the project can read its textures by name.</p>
+<p>A <strong>Compute Pass</strong> component runs it (Inspector &gt; Add Component &gt; Effects &gt; Compute Pass; pick the
+shader in its <strong>Shader</strong> dropdown, which lists the project's Compute shaders). Its settings show
+under it, built from the shader's [Property] lines, as a Post Shader's do. Every Compute Pass that is
+on runs every frame at its <strong>When</strong> (below; before anything is drawn unless you pick another), in the
+order they were added to the scene. A pass switched off runs nothing and keeps what it made.</p>
+<h3 id="shaders-a-recipe-ripples-on-a-pool">A recipe: ripples on a pool</h3>
+<p>Two shaders. The first is the simulation. <strong>Step</strong> works out the
+water's next height from the heights around each texel (Hugo Elias's well-known 2D water: half the
+neighbours' sum, less the height a frame ago), and drops a raindrop now and then (where, from Thomas
+Wang's integer hash); <strong>Settle</strong> keeps the new
+height and the one before it for the next frame. <strong>Place</strong> notes where the pool is (the Compute Pass's
+GameObject) and how big, for the pool's surface to read. The <strong>Poke</strong> settings are for the game's code:
+&quot;Ripples from the game, and something that floats&quot; in <code>docs/code.md</code> makes the player leave ripples.
+Copy it into a file ending <code>.surface.hlsl</code> in the
+project's <code>Assets</code> (Explorer &gt; right click &gt; Create &gt; Shader, then paste over what it holds):</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Ripples&quot; model Compute
+// [Texture] RippleHeight rg16f 256 256   // x: the water's height now; y: a frame ago
+// [Texture] RippleNext r16f 256 256      // the next height, made by Step
+// [Texture] RipplePlace rgba32f 1 1      // xyz: the pool's middle in the world; w: its size
+// [Kernel] Place over RipplePlace
+// [Kernel] Step over RippleNext
+// [Kernel] Settle over RippleHeight
+// [Property] float Damping = 0.985 range(0.9, 1) &quot;Damping&quot;
+// [Property] float DropsPerSecond = 3 range(0, 30) &quot;Drops per Second&quot;
+// [Property] float DropSize = 3 range(1, 10) &quot;Drop Size&quot;
+// [Property] float Size = 10 range(0.1, 1000) &quot;Pool Size (m)&quot;
+// [Property] float Poke = 0 range(0, 1) &quot;Poke&quot; &quot;Pushes the water down at Poke X, Poke Z every frame it isn't 0: for the game's code.&quot;
+// [Property] float PokeX = 0 &quot;Poke X (m from the middle)&quot;
+// [Property] float PokeZ = 0 &quot;Poke Z (m from the middle)&quot;
+// [Property] float PokeSize = 0.3 range(0.05, 10) &quot;Poke Size (m)&quot;
+
+// A number from 0 to 1 for each whole number: where the next drop falls.
+float RippleHash(uint n)
+{
+    n = (n ^ 61u) ^ (n &gt;&gt; 16);
+    n *= 9u;
+    n ^= n &gt;&gt; 4;
+    n *= 0x27d4eb2du;
+    n ^= n &gt;&gt; 15;
+    return float(n &amp; 0xFFFFFFu) / 16777216.0;
+}
+
+void Place(ComputeInput input)
+{
+    if (input.inside)
+        RipplePlace[input.id.xy] = float4(input.position, Size);
+}
+
+void Step(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const int2 p = int2(input.id.xy);
+    const int2 last = int2(input.size.xy) - 1;
+    const float2 here = RippleHeight[p];
+    const float around = RippleHeight[clamp(p + int2(1, 0), 0, last)].x + RippleHeight[clamp(p - int2(1, 0), 0, last)].x
+        + RippleHeight[clamp(p + int2(0, 1), 0, last)].x + RippleHeight[clamp(p - int2(0, 1), 0, last)].x;
+    float next = (around * 0.5 - here.y) * Damping;
+    // A drop each time the clock passes another 1 / DropsPerSecond seconds, somewhere new.
+    const uint drop = uint(input.time * DropsPerSecond);
+    if (DropsPerSecond &gt; 0.0 &amp;&amp; drop != uint(max(input.time - input.deltaTime, 0.0) * DropsPerSecond))
+    {
+        const float2 at = float2(RippleHash(drop * 2u), RippleHash(drop * 2u + 1u)) * float2(input.size.xy);
+        if (distance(float2(p) + 0.5, at) &lt; DropSize)
+            next -= 0.5;
+    }
+    // Something in the water, where the game's code says it is.
+    if (Poke &gt; 0.0 &amp;&amp; distance((input.uv - 0.5) * Size, float2(PokeX, PokeZ)) &lt; PokeSize)
+        next -= Poke;
+    RippleNext[p] = next;
+}
+
+void Settle(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    RippleHeight[input.id.xy] = float2(RippleNext[input.id.xy], RippleHeight[input.id.xy].x);
+}
+</code></pre>
+<p>The second is the pool's surface, a shader like any other, which reads the simulation's height with
+<code>ComputeTexture(RippleHeight)</code> and tilts its normal by the slope (put it on the pool's material). It
+finds its place on the simulation from where the pool is in the world, so any flat, level mesh will do:</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Rippled Pool&quot; model Standard
+// [Property] color Color = (0.02, 0.05, 0.06) &quot;Colour&quot;
+// [Property] float Strength = 4 range(0, 20) &quot;Ripple Strength&quot;
+
+void Surface(SurfaceInput input, inout SurfaceOutput o)
+{
+    // The heights a texel either side (the simulation's texture is 256 across).
+    const SurfaceTexture ripples = ComputeTexture(RippleHeight);
+    const float texel = 1.0 / 256.0;
+    // Where this is on the pool: 0 to 1 along the world's X and Z.
+    const float4 place = SampleTextureLevel(ComputeTexture(RipplePlace), float2(0.5, 0.5), 0.0);
+    const float2 at = (input.position.xz - place.xz) / max(place.w, 0.1) + 0.5;
+    if (all(at &gt; 0.0) &amp;&amp; all(at &lt; 1.0))
+    {
+        const float left = SampleTextureLevel(ripples, at - float2(texel, 0.0), 0.0).r;
+        const float right = SampleTextureLevel(ripples, at + float2(texel, 0.0), 0.0).r;
+        const float back = SampleTextureLevel(ripples, at - float2(0.0, texel), 0.0).r;
+        const float front = SampleTextureLevel(ripples, at + float2(0.0, texel), 0.0).r;
+        const float2 slope = float2(right - left, front - back) * Strength;
+        o.normal = normalize(input.normal - float3(slope.x, 0.0, slope.y));
+    }
+    o.baseColor = Color;
+    o.roughness = 0.03;
+    o.metallic = 0.0;
+}
+</code></pre>
+<p>Then: a plane for the pool with a material using <strong>Rippled Pool</strong>, and a Compute Pass with
+<strong>Ripples</strong> on the pool itself (<strong>Pool Size</strong> is how far across it is: 10 for the engine's plane at its
+own size). Drops fall at once; turn <strong>Damping</strong>
+down for thicker water, <strong>Drop Size</strong> up for bigger drops.</p>
+<h3 id="shaders-the-header-1">The header</h3>
+<table>
+<thead>
+<tr>
+<th>Line</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>// [Shader] name &quot;Name&quot; model Compute</code></td>
+<td>as every shader's</td>
+</tr>
+<tr>
+<td><code>// [Texture] Name format width height</code></td>
+<td>a texture the engine makes, keeps and clears to zero when made; <code>screen</code> in place of the sizes makes it the picture's size (made again, empty, when that changes). Formats: <code>r32f</code>, <code>rg32f</code>, <code>rgba32f</code>, <code>r16f</code>, <code>rg16f</code>, <code>rgba16f</code>, <code>rgba8</code> (0 to 1, 8 bits a channel), <code>r32ui</code> (whole numbers). A kernel reads and writes it by name: an <code>RWTexture2D&lt;float&gt;</code>, <code>&lt;float2&gt;</code> or <code>&lt;float4&gt;</code> by its channels (<code>&lt;uint&gt;</code> for r32ui)</td>
+</tr>
+<tr>
+<td><code>// [Buffer] Name type count</code></td>
+<td>a buffer of <code>count</code> numbers of <code>type</code> (<code>float</code>, <code>float2</code>, <code>float3</code>, <code>float4</code>, <code>uint</code>...<code>uint4</code>, <code>int</code>...<code>int4</code>), cleared to zero when made: an <code>RWStructuredBuffer</code> by name</td>
+</tr>
+<tr>
+<td><code>// [Kernel] Name over Grid [threads x [y [z]]] [once]</code></td>
+<td>a kernel: your function <code>void Name(ComputeInput input)</code>, run once for every cell of <code>Grid</code>: a texture (its texels), a buffer (its elements), <code>screen</code> (the picture's pixels), a count (<code>over 1024</code>) or a size (<code>over 256x256</code>)</td>
+</tr>
+<tr>
+<td><code>// [Property] ...</code></td>
+<td>settings, as every shader's: on the Compute Pass, read by name</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Kernels run in the order listed</strong>, each finished before the next starts (what Step wrote, Settle
+reads). Then the next pass.</li>
+<li><strong><code>once</code></strong>: the kernel runs only when the pass starts (the scene opened, the pass switched on, its
+shader saved) or its settings change: filling a texture with a starting state, say. While playing, a
+changed setting doesn't run it again (the game's code changes settings as it goes): Play, Stop and the
+code's <code>Restart()</code> do, clearing the textures and buffers first.</li>
+<li><strong><code>threads</code></strong>: how many threads go in a group (default 8 by 8 for a picture's grid, 64 for a
+line's; at most 1024 in all). Only matters with <code>groupshared</code> memory, which works as usual.</li>
+<li><strong>The edge is yours to keep.</strong> The last groups reach past the grid's edge: start a kernel with
+<code>if (!input.inside) return;</code> (unless it uses <code>groupshared</code> memory with barriers: then skip the
+writes, not the barriers).</li>
+<li>At most 8 textures, 8 buffers and 16 kernels a shader. The names of its textures, buffers and
+kernels can't start with <code>Ray</code> or <code>Compute</code>.</li>
+</ul>
+<p>What a kernel is given (<code>ComputeInput</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>this thread's cell in the grid (<code>uint3</code>; x and y for a texture)</td>
+</tr>
+<tr>
+<td><code>size</code></td>
+<td>the grid's size</td>
+</tr>
+<tr>
+<td><code>inside</code></td>
+<td>whether <code>id</code> is inside the grid</td>
+</tr>
+<tr>
+<td><code>uv</code></td>
+<td>the middle of the cell, 0 to 1 across the grid</td>
+</tr>
+<tr>
+<td><code>group</code>, <code>local</code>, <code>localIndex</code></td>
+<td>the thread's group, its place in it, and that place as one number (for <code>groupshared</code> memory)</td>
+</tr>
+<tr>
+<td><code>time</code>, <code>deltaTime</code></td>
+<td>seconds, the game's (as <code>SurfaceInput.time</code>), and since the last frame (0 while the game is paused)</td>
+</tr>
+<tr>
+<td><code>frame</code></td>
+<td>how many frames the pass has run (0 the first)</td>
+</tr>
+<tr>
+<td><code>position</code></td>
+<td>the place of the Compute Pass's GameObject in the world, metres</td>
+</tr>
+<tr>
+<td><code>camera</code></td>
+<td>the camera's place in the world, metres</td>
+</tr>
+</tbody>
+</table>
+<h3 id="shaders-when-it-runs-and-what-it-sees-of-the-frame">When it runs, and what it sees of the frame</h3>
+<p>The Compute Pass's <strong>When</strong> picks the point of the frame:</p>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>Where in the frame</th>
+<th>The picture (<code>ReadPicture</code>, <code>WritePicture</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Before Rendering</strong> (the default)</td>
+<td>before anything is drawn: every shader reads what it makes this frame</td>
+<td>none</td>
+</tr>
+<tr>
+<td><strong>Before Post</strong></td>
+<td>the picture lit and cleaned of noise, at its full size, before exposure, bloom, colour grading and tone mapping</td>
+<td>light: linear, any brightness (as lights and emission are set)</td>
+</tr>
+<tr>
+<td><strong>After Post</strong></td>
+<td>the finished picture, before the project's Post shader and the interface</td>
+<td>the colours as shown: 0 to 1, encoded for the screen</td>
+</tr>
+</tbody>
+</table>
+<p><code>screen</code> (a <code>[Kernel]</code>'s grid, a <code>[Texture]</code>'s size) means the picture's size at the two later
+points, and the size the frame is rendered at before rendering. The two later points run only in the
+final picture (not in the debug views); Before Post doesn't run in the reference renderer (its
+picture is a running average).</p>
+<p>What a kernel can call, besides its own textures and buffers:</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>What it gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>FrameSurface FrameSurfaceAt(float2 uv)</code></td>
+<td>what the camera sees at <code>uv</code> (0, 0 the picture's top left): <code>hit</code> (false for the sky, and always Before Rendering), <code>position</code> (world, metres), <code>normal</code>, <code>depth</code> (metres along the view), <code>roughness</code></td>
+</tr>
+<tr>
+<td><code>uint2 PictureSize()</code></td>
+<td>the picture's size in pixels (0 Before Rendering)</td>
+</tr>
+<tr>
+<td><code>float4 ReadPicture(uint2 pixel)</code></td>
+<td>a pixel of the picture (black Before Rendering and past the edges)</td>
+</tr>
+<tr>
+<td><code>void WritePicture(uint2 pixel, float4 color)</code></td>
+<td>writes one (nothing Before Rendering; a NaN or infinity is dropped; Before Post negative light becomes 0, After Post colours are kept to 0 to 1)</td>
+</tr>
+<tr>
+<td><code>SceneHit TraceScene(float3 origin, float3 direction, float maxDistance)</code></td>
+<td>a ray against the scene's meshes, at every point: <code>hit</code>, <code>distance</code> (metres), <code>position</code>, <code>normal</code> (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Read a pixel and write the same pixel in one kernel, as the recipe below does. A kernel that reads
+pixels other threads write (a blur) gets whichever came first: copy the picture into a texture of
+your own in one kernel, then read that in the next.</li>
+<li><code>FrameSurfaceAt</code> reads the frame at the size it is rendered at, which can be smaller than the
+picture: neighbouring pixels can share a surface.</li>
+<li>A ray costs about as much as one of the renderer's: thousands per frame are cheap, one per pixel at
+1920 x 1080 is about 2 million (measure: the pass's Stats row).</li>
+</ul>
+<h3 id="shaders-a-recipe-a-scanner-pulse">A recipe: a scanner pulse</h3>
+<p>A ring of light that sweeps out from a GameObject across everything it can see, then starts again.
+One kernel, over the picture, at <strong>Before Post</strong> (so the ring's light is exposed, bloomed and tone
+mapped with the rest). For each pixel it finds the surface the camera sees there, how far that is from
+the GameObject, and lights it on the ring, if a ray from the surface back to the GameObject meets
+nothing on the way:</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Scanner Pulse&quot; model Compute
+// [Kernel] Pulse over screen
+// [Property] color Color = (0.2, 0.8, 1.0) &quot;Colour&quot;
+// [Property] float Brightness = 4 range(0, 50) &quot;Brightness&quot;
+// [Property] float Speed = 10 range(0.1, 100) &quot;Speed (m/s)&quot;
+// [Property] float Reach = 40 range(1, 500) &quot;Reach (m)&quot;
+// [Property] float Width = 0.5 range(0.05, 5) &quot;Ring Width (m)&quot;
+
+void Pulse(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const FrameSurface surface = FrameSurfaceAt(input.uv);
+    if (!surface.hit)
+        return;
+    // The ring's distance from the GameObject now: out to Reach, then from the middle again.
+    const float ring = frac(input.time * Speed / Reach) * Reach;
+    const float away = distance(surface.position, input.position);
+    const float onRing = 1.0 - saturate(abs(away - ring) / Width);
+    if (onRing &lt;= 0.0)
+        return;
+    // Only what the GameObject can see: a ray from the surface (lifted off it a little) back to it.
+    const float3 from = surface.position + surface.normal * 0.02;
+    const float3 back = input.position - from;
+    if (TraceScene(from, back, length(back) - 0.05).hit)
+        return;
+    const float fade = 1.0 - ring / Reach;
+    WritePicture(input.id.xy, ReadPicture(input.id.xy) + float4(Color * Brightness * onRing * fade, 0.0));
+}
+</code></pre>
+<p>Then: an empty GameObject where the pulse starts (a mesh on it would block its own rays), with a
+Compute Pass using <strong>Scanner Pulse</strong> and <strong>When</strong> set to <strong>Before Post</strong>. The ring runs in the editor
+too. <strong>Brightness</strong> is light, so how bright it looks depends on the exposure.</p>
+<h3 id="shaders-reading-what-it-made-computetexturename">Reading what it made: <code>ComputeTexture(Name)</code></h3>
+<p>Any shader of the project (a surface shader, a decal's, a particles', a Post shader, another Compute
+shader) reads a Compute shader's texture with <code>ComputeTexture(Name)</code>: a texture, read as a texture
+property is (<code>SampleTexture(ComputeTexture(Name), input)</code> at the surface's own texture coordinates,
+or <code>SampleTextureLevel(ComputeTexture(Name), uv, 0)</code> anywhere). It is black until the pass has run.</p>
+<ul>
+<li>The name is the texture's own, so give each Compute shader's textures names no other one uses: two
+with the same name, the first shader's wins (the Console says so). An <code>r32ui</code> texture can't be read
+this way (whole numbers, not colours).</li>
+<li>A kernel reads its <strong>own</strong> textures by name, not with <code>ComputeTexture</code>.</li>
+<li>If two Compute Passes run the same shader, each has its own textures; <code>ComputeTexture</code> reads the
+first one's.</li>
+<li>A Sky or Clouds shader sees a change only when the sky is drawn again (every frame for an
+<code>animated</code> one).</li>
+</ul>
+<h3 id="shaders-cost-and-what-isnt-there-yet">Cost, and what isn't there yet</h3>
+<ul>
+<li><strong>Cost</strong>: what its kernels do, over how many cells. Each pass is a row of its own in the Stats
+panel, <code>Compute: &lt;shader's name&gt;</code>; View &gt; Debug &gt; Measurements &gt; <strong>No Compute Passes</strong> stops them
+all, to compare (what they made stays as it was). Its textures and buffers are in the Memory list,
+under Compute passes. A pass with nothing on runs nothing.</li>
+<li><strong>A kernel that never ends</strong> (a loop that doesn't stop) stalls the graphics card until its driver
+resets it, which can close the editor. Save often while writing loops.</li>
+<li>A save of any shader of the project compiles the kernels again (each kernel is a small program of
+its own); what a pass made carries on through it while its [Texture] and [Buffer] lines stay the
+same, and its <code>once</code> kernels run again.</li>
+<li><strong>From the game's code</strong>: <code>ray::ComputePass</code> sets a pass's settings, starts it afresh and reads its
+textures and buffers back (<code>docs/code.md</code>, &quot;Compute Pass&quot;).</li>
+<li><strong>Not yet</strong> (decision 0024's later phase): meshes made by a pass; the frame's motion (which way each pixel moved).</li>
+</ul>
 <h2 id="shaders-surface-effects-model-surfaceeffect">Surface effects (<code>model SurfaceEffect</code>)</h2>
 <p><em>(2026-11-26.)</em> A <strong>surface effect</strong> is a step after every surface's own shader. Each surface's
 shader (Standard, Terrain, Tree Bark, one of yours) works out its colour, roughness, normal and
@@ -15084,6 +15655,24 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-21</strong></p>
+<ul>
+<li><strong>Mac</strong>: RayEngine for Mac is now an app (still early). It needs an M3 chip or newer and macOS 26. macOS stops its first start: allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway (Getting Started says how).</li>
+<li><strong>Build Game</strong>: on a Mac, a built game is one app with its own icon and everything it needs inside. On another Mac its first start has to be allowed in the same way.</li>
+<li><strong>Project code</strong>: on a Mac, an editor opened from Finder finds CMake where Homebrew or CMake's own app put it, and says what to install when it isn't there.</li>
+<li><strong>Performance</strong>: on a Mac, bounce light is faster: 14 to 18% off its time in a large street scene on an M3 Max. The picture is the same.</li>
+<li><strong>Import Assistant</strong>: prefabs it made can be dragged into the scene as soon as it finishes. Sometimes they were refused (&quot;the scene doesn't know this prefab&quot;) until the scene was opened again.</li>
+<li><strong>Explorer</strong>: a prefab made with Create &gt; Prefab can be dragged into the scene at once. It was refused until the scene was opened again.</li>
+<li><strong>Editor</strong>: on a Mac, the engine's icon shows in the Dock, and Control+click in a playing game is a left click with Control held, not a right click.</li>
+<li><strong>Denoiser</strong>: on a Mac (still early, and only built from source), the picture is denoised by MetalFX, Apple's denoiser, which is part of macOS 26: nothing to install, on from the start in the editor and in games, at every Resolution.</li>
+<li><strong>Project code</strong>: <code>ray::ComputePass</code>: the game's code can set a compute shader's settings while playing (<code>SetValue</code>, <code>SetColor</code>), start it afresh (<code>Restart</code>) and read back what it wrote (<code>ReadBack</code>: a texture's or a buffer's numbers, a few frames later, without the picture ever waiting). A new recipe in the code guide: the player leaves ripples in the pool, and a boat floats on them. Projects' code is built again when they open.</li>
+<li><strong>Shaders</strong>: a compute pass now starts afresh at Play and Stop, and one switched off keeps what it made. A setting changed while playing no longer runs its <code>once</code> kernels again. The shader guide's ripples recipe works on any flat pool, whatever its mesh's texture coordinates (on the engine's plane it showed ten times over); copy both its shaders again.</li>
+<li><strong>Shaders</strong>: compute passes can run at three points of the frame (the Compute Pass's new <strong>When</strong>): before anything is drawn, before the post effects (the denoised light, which a pass can read and change) or after them (the finished picture). Kernels can see what the camera sees at each pixel (<code>FrameSurfaceAt</code>) and trace rays into the scene (<code>TraceScene</code>). The shader guide has a second recipe: a scanner pulse that sweeps out from an object, lighting only what it can see.</li>
+<li><strong>Shaders</strong>: compute shaders of your own. A shader file with <code>model Compute</code> lists kernels that run on the graphics card every frame before anything is drawn, on textures and buffers the engine makes and keeps for it, so a simulation carries on from frame to frame. A <strong>Compute Pass</strong> component runs it, and every other shader reads its textures with <code>ComputeTexture(Name)</code>. The shader guide's &quot;Compute shaders&quot; has a complete recipe: ripples on a pool. Each pass has its own Stats row, and View &gt; Debug &gt; Measurements &gt; <strong>No Compute Passes</strong> turns them off to compare.</li>
+<li><strong>Project code</strong>: in the engine's own components, the list of a setting's choices (&quot;One of: 0 Global, 1 1 ...&quot;) no longer starts with a stray comma.</li>
+<li><strong>Editor</strong>: on Linux, menus, tips and messages now say Trash, where deleted files go there, not Recycle Bin.</li>
+<li><strong>Editor</strong>: on a Mac (still early, and only built from source), deleted assets go to the Trash, shortcuts use Cmd, the system's folder panel opens, files open in their Mac programs and show in Finder, Stats shows memory, and a crash is written to the log.</li>
+</ul>
 <p><strong>2026-12-20</strong></p>
 <ul>
 <li><strong>Stats</strong>: a line at the top says what draws the picture: the graphics API (DirectX 12 or Vulkan) and the graphics card, maker and name (for example &quot;DirectX 12, NVIDIA GeForce RTX 4070 SUPER&quot;). Measurements' saved stats carry both too.</li>

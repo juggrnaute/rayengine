@@ -62,6 +62,7 @@ add_executable(RayEngineTests
     PostEffectTests.cpp
     ColliderSilhouetteTests.cpp
     SoundTests.cpp
+    ProgramFolderTests.cpp
     EngineLaunchTests.cpp
     BindlessTableTests.cpp
     ColourTemperatureTests.cpp
@@ -80,6 +81,7 @@ add_executable(RayEngineTests
     IconTests.cpp
     SoundSceneTests.cpp
     PostShaderTests.cpp
+    ComputeShaderTests.cpp
     SurfaceEffectTests.cpp
     SkyDetailTests.cpp
     GradingTests.cpp
@@ -156,6 +158,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/GamePack.cpp"
     "${CMAKE_SOURCE_DIR}/src/GameBuild.cpp"
     "${CMAKE_SOURCE_DIR}/src/GameIcon.cpp"
+    "${CMAKE_SOURCE_DIR}/src/MacApp.cpp"
     "${CMAKE_SOURCE_DIR}/src/BackgroundCommand.cpp"
     "${CMAKE_SOURCE_DIR}/src/PluginInstall.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/Sha256.cpp"
@@ -186,6 +189,8 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/render/RayDenoiserFile.cpp"
     RayDenoiserSupportTests.cpp
     RayDenoiserFileTests.cpp
+    "${CMAKE_SOURCE_DIR}/src/ProgramFolder.cpp"
+    "${CMAKE_SOURCE_DIR}/src/BuildPaths.cpp"
     "${CMAKE_SOURCE_DIR}/src/EngineLaunch.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/ColourTemperature.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/ScenePost.cpp"
@@ -375,6 +380,14 @@ target_compile_definitions(RayEngineTests PRIVATE RAY_CMAKE_COMMAND="${CMAKE_COM
 target_compile_definitions(RayEngineTests PRIVATE RAY_SHADERMAKE_PATH="$<TARGET_FILE:ShaderMake>" RAY_DXC_PATH="${SHADERMAKE_DXC_PATH}"
     RAY_PRECOMPILED_SHADERS="${CMAKE_BINARY_DIR}/bin/shaders/rayengine")
 add_dependencies(RayEngineTests ShaderMake)
+
+if (APPLE)
+    # The Mac's graphics layer, on a stand-in device: no GPU (src/render/mac).
+    target_sources(RayEngineTests PRIVATE MacGraphicsTests.cpp MacDesktopTests.cpp "${CMAKE_SOURCE_DIR}/src/project/TrashMac.mm"
+        "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/project/TrashMac.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(RayEngineTests PRIVATE RayMacGraphics NRI imgui "-framework Foundation" "-framework AppKit" "-framework Metal" "-weak_framework MetalFX")
+endif()
 
 add_test(NAME RayEngineTests COMMAND RayEngineTests)
 if (TARGET RayFsr)

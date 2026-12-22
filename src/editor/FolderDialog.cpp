@@ -1,6 +1,7 @@
 // RayEngine - the system's folder picker.
 // Copyright (c) 2026 RayEngine contributors.
 
+#ifndef __APPLE__   // (a Mac's: FolderDialogMac.mm)
 #include "editor/FolderDialog.h"
 #include "project/AssetMeta.h"
 
@@ -105,3 +106,4 @@ namespace ray
 #endif
     }
 }
+#endif

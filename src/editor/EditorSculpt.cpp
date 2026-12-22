@@ -6,6 +6,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
 
 #include "Viewer.h"
 #include "editor/EditorCamera.h"
@@ -127,13 +128,13 @@ namespace ray
             "Shape the ground: raise and lower, smooth, flatten, set a height (the tools below)");
         modeButton("Paint", m_sculpt.tool == SculptTool::Paint, SculptTool::Paint,
             "Paint a layer by hand on top of its rules: it shows under the brush even where a layer above would cover it. "
-            "Shift paints it away; Ctrl takes the painting back to the rules alone");
+            "Shift paints it away; " RAY_CTRL " takes the painting back to the rules alone");
         modeButton("Grass", m_sculpt.tool == SculptTool::PaintGrass, SculptTool::PaintGrass,
             "Paint a grass type by hand on top of its rules: more grass under the brush (up to its Density), Shift for "
-            "less (none at full strength); Ctrl takes the painting back to the rules alone");
+            "less (none at full strength); " RAY_CTRL " takes the painting back to the rules alone");
         modeButton("Trees", m_sculpt.tool == SculptTool::Trees, SculptTool::Trees,
             "Place trees of a type by hand, wherever its rules say or not, each at least most of its Spacing from the next; "
-            "Shift erases trees (the rules' trees stay gone whatever the rules do); Ctrl takes the brush's circle back to "
+            "Shift erases trees (the rules' trees stay gone whatever the rules do); " RAY_CTRL " takes the brush's circle back to "
             "the rules alone");
         if (on && sculptMode)
         {
@@ -298,7 +299,7 @@ namespace ray
             widgets::EndProperties();
         }
         const bool paintTool = m_sculpt.tool == SculptTool::Paint || m_sculpt.tool == SculptTool::PaintGrass;
-        ImGui::TextDisabled(m_sculpt.tool == SculptTool::Trees ? "Drag in the Scene to place trees (Shift erases, Ctrl restores the rules). A stroke is one undo step."
+        ImGui::TextDisabled(m_sculpt.tool == SculptTool::Trees ? "Drag in the Scene to place trees (Shift erases, " RAY_CTRL " restores the rules). A stroke is one undo step."
             : paintTool ? "Drag in the Scene to paint. A stroke is one undo step."
                         : "Drag in the Scene to sculpt. A stroke is one undo step.");
     }

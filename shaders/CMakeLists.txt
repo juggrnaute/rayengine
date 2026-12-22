@@ -2,6 +2,21 @@
 
 include("${CMAKE_SOURCE_DIR}/external/donut/compileshaders.cmake")
 
+if (APPLE)
+    # A Mac takes DirectX 12's shaders (DXIL), which Apple's converter turns into Metal's (docs/plans/mac.md). For this
+    # folder only: no DirectX code is built, and Vulkan's is but isn't used.
+    set(DONUT_WITH_DX12 ON)
+    set(DONUT_WITH_VULKAN OFF)
+    # Donut's own, which its build makes only for the graphics APIs it's built with.
+    donut_compile_shaders(
+        TARGET RayDonutShadersDxil
+        PROJECT_NAME "Donut"
+        CONFIG "${CMAKE_SOURCE_DIR}/external/donut/shaders/DonutShaders.cfg"
+        SOURCES "${CMAKE_SOURCE_DIR}/external/donut/shaders/DonutShaders.cfg"
+        FOLDER "RayEngine"
+        DXIL "${DONUT_SHADERS_OUTPUT_DIR}/dxil")
+endif()
+
 set(RAY_SHADER_SOURCES
     Shaders.cfg
     ShadersVulkan.cfg
@@ -126,6 +141,9 @@ set(_out "${CMAKE_BINARY_DIR}/bin/shaders/rayengine")
 # preview 6.9 shaders, refused by the runtime, stayed after the switch to 1.9). Checked when the
 # build is set up, which a branch with another compiler causes; costs nothing otherwise.
 set(_toolchain "DXC ${RAY_DXC_VERSION}, Shader Model ${RAY_SHADER_MODEL}")
+if (APPLE)
+    string(APPEND _toolchain ", for Metal")
+endif()
 set(_toolchainFile "${CMAKE_BINARY_DIR}/bin/shaders/toolchain.txt")
 set(_toolchainBefore "")
 if (EXISTS "${_toolchainFile}")
@@ -173,8 +191,7 @@ donut_compile_shaders(
     # (The project's generated file exists only when the editor compiles a project's shaders: S3.)
     IGNORE_INCLUDES "donut/core/math/math.h" "cstdint" "cmath" "cstring" "ProjectSurfaceShaders.generated.hlsli"
     SHADER_MODEL ${RAY_SHADER_MODEL}
-    # (16-bit types stay on: nothing of ours is known to need them, but turning them off is untested.)
-    SHADERMAKE_OPTIONS "--compilerOptions=-enable-16bit-types"
+    SHADERMAKE_OPTIONS "\"--compilerOptions=${RAY_SHADER_OPTIONS}\""
     ${_dxil}
     ${_spirv})
 
@@ -188,9 +205,13 @@ if (DONUT_WITH_VULKAN)
         INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}"
         IGNORE_INCLUDES "donut/core/math/math.h" "cstdint" "cmath" "cstring" "ProjectSurfaceShaders.generated.hlsli"
         SHADER_MODEL ${RAY_SHADER_MODEL}
-        SHADERMAKE_OPTIONS "--compilerOptions=-enable-16bit-types"
+        SHADERMAKE_OPTIONS "\"--compilerOptions=${RAY_SHADER_OPTIONS}\""
         ${_spirv})
     add_dependencies(RayEngineShaders RayEngineShadersVulkan)
+endif()
+
+if (APPLE)
+    add_dependencies(RayEngineShaders RayDonutShadersDxil)
 endif()
 
 # The engine's shader library, beside the compiled shaders: the engine reads its headers at run

@@ -72,6 +72,8 @@ namespace ray
     {
 #if defined(_WIN32)
         return "Code.dll";
+#elif defined(__APPLE__)
+        return "Code.dylib";
 #else
         return "Code.so";
 #endif

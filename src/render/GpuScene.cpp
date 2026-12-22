@@ -521,7 +521,9 @@ namespace ray
     {
         const bool refit = CanRefitTlas(m_tlasInstances.size());   // (deforming meshes only: their BLASes changed shape)
         GpuScope gpuTiming(profiler, commandList, refit ? "TLAS refit" : "TLAS build");
-        commandList->buildTopLevelAccelStruct(m_tlas, m_tlasInstances.data(), m_tlasInstances.size(), TlasFlags(refit));
+        // (Some have no mesh: an empty scene's one entry, and anything scaled to nothing.)
+        commandList->buildTopLevelAccelStruct(m_tlas, m_tlasInstances.data(), m_tlasInstances.size(),
+            TlasFlags(refit) | nvrhi::rt::AccelStructBuildFlags::AllowEmptyInstances);
         TlasBuilt(refit, m_tlasInstances.size());
     }
 

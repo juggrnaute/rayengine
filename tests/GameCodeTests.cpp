@@ -2784,3 +2784,97 @@ TEST_CASE("Project code: a build set up for another engine folder is set up agai
     CHECK_FALSE(CodeBuild::CacheMatchesEngine(build, moved));
     std::filesystem::remove_all(root);
 }
+
+TEST_CASE("Game code: ray::ComputePass asks the program for a pass's resources, restarts it, and sets its settings (decision 0024, Phase 3)")
+{
+    Scene s;
+    const Guid pool = Guid::Generate();
+    ComponentData compute{ "ComputePass#c0mp" };
+    s.document.SetPrefab(pool, "Pool.prefab", PrefabWith("Pool", { compute }));
+    const flecs::entity a = s.document.AddInstance(pool, float3(0.f));
+    const flecs::entity plain = s.document.AddInstance(kSpinner, float3(0.f));
+    GameRuntime runtime;
+    int restarts = 0;
+    const uint16_t halves[4] = { 0x3C00, 0xC000, 0x3800, 0x0000 };   // 1, -2, 0.5, 0
+    runtime.SetComputeHooks({ [&](flecs::entity entity, const char* resource, detail::ComputeReadData& out, std::string& error) {
+                                 CHECK(entity == a);
+                                 if (std::string(resource) == "Late")
+                                     return false;
+                                 if (std::string(resource) != "Height")
+                                 {
+                                     error = "no such thing";
+                                     return false;
+                                 }
+                                 out = { halves, 2, 1, 2, detail::kComputeHalf };
+                                 return true;
+                             },
+        [&](flecs::entity entity) { restarts += entity == a ? 1 : 100; } });
+    runtime.Begin(s.document, s.world, nullptr);
+    const detail::EngineApi* api = runtime.Api();
+    detail::ComputeReadData data;
+    CHECK(api->computeRead(api->engine, a.id(), "Height", &data) == 1);
+    CHECK(data.width == 2);
+    CHECK(data.channels == 2);
+    CHECK(data.data == halves);
+    CHECK(api->computeRead(api->engine, a.id(), "Late", &data) == 0);
+    CHECK(data.data == nullptr);
+    CHECK(api->computeRead(api->engine, a.id(), "Nothing", &data) == 0);
+    CHECK(api->computeRead(api->engine, plain.id(), "Height", &data) == 0);   // (no Compute Pass)
+    api->computeRestart(api->engine, a.id());
+    CHECK(restarts == 1);
+    float poke = 0.25f;
+    CHECK(api->shaderValue(api->engine, a.id(), "ComputePass", "Poke", &poke, 1) == 1);
+    poke = 0.f;
+    CHECK(api->shaderValue(api->engine, a.id(), "ComputePass", "Poke", &poke, 0) == 1);
+    CHECK(poke == doctest::Approx(0.25f));
+    runtime.End();
+}
+
+TEST_CASE("Project code: the guide's ripples recipe: a walker pokes the water where it moves, and something floats on what comes back")
+{
+    Scene s;
+    const Guid pool = Guid::Generate(), walker = Guid::Generate(), boat = Guid::Generate();
+    s.document.SetPrefab(walker, "Walker.prefab", PrefabWith("Walker", {}));
+    const flecs::entity w = s.document.AddInstance(walker, float3(4.f, 0.f, 1.f));
+    s.document.SetPrefab(pool, "Pool.prefab", PrefabWith("Pool", { ComponentData{ "ComputePass#c0mp" }, ComponentData{ "RippleWalker#w41k" } }));
+    const flecs::entity p = s.document.AddInstance(pool, float3(5.f, 0.f, 0.f));
+    s.document.SetPrefab(boat, "Boat.prefab", PrefabWith("Boat", { ComponentData{ "FloatOnRipples#b0a7" } }));
+    const flecs::entity b = s.document.AddInstance(boat, float3(5.f, 0.f, 0.f));
+    std::string error;
+    const std::string wid = s.document.AddressOf(w), pid = s.document.AddressOf(p);
+    INFO(error);
+    REQUIRE(s.document.SetOverride(p, "RippleWalker#w41k", "walker", Json::Value(wid), error));
+    REQUIRE(s.document.SetOverride(b, "FloatOnRipples#b0a7", "pool", Json::Value(pid), error));
+    s.world.UpdateTransforms();
+    const float height = 0.4f;
+    GameRuntime& runtime = TestCode().runtime;
+    runtime.SetComputeHooks({ [&](flecs::entity entity, const char* resource, detail::ComputeReadData& out, std::string&) {
+                                 CHECK(entity == p);
+                                 CHECK(std::string(resource) == "RippleHeight");
+                                 out = { &height, 1, 1, 1, detail::kComputeFloat };
+                                 return true;
+                             },
+        [](flecs::entity) {} });
+    runtime.Begin(s.document, s.world, &TestCode().code);
+    for (int i = 0; i < 60; ++i)
+    {
+        Transform t = w.get<Transform>();
+        t.position.x += 0.05f;
+        w.set<Transform>(t);
+        s.world.UpdateTransforms();
+        runtime.Tick(1.f / 60.f, PlayInput{});
+        s.world.UpdateTransforms();
+    }
+    const Json::Value settings = p.get<ComputePass>().settings;
+    INFO(settings.toStyledString());
+    CHECK(settings["Poke"].asFloat() > 0.f);
+    CHECK(settings["PokeX"].asFloat() == doctest::Approx(2.f).epsilon(0.05));
+    CHECK(settings["PokeZ"].asFloat() == doctest::Approx(1.f));
+    CHECK(b.get<WorldTransform>().value.m_translation.y == doctest::Approx(0.2f).epsilon(0.02));
+    // Standing still: no more pokes.
+    runtime.Tick(1.f / 60.f, PlayInput{});
+    runtime.Tick(1.f / 60.f, PlayInput{});
+    CHECK(p.get<ComputePass>().settings["Poke"].asFloat() == 0.f);
+    runtime.End();
+    runtime.SetComputeHooks({});
+}

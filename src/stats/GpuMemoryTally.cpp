@@ -102,7 +102,7 @@ namespace ray
     std::vector<GpuMemoryTally::Group> GpuMemoryTally::Sorted() const
     {
         static const char* const order[] = { memory::kTextures, memory::kMeshes, memory::kRayTracing, memory::kScene, memory::kRenderer,
-            memory::kDenoiser, memory::kFog, memory::kSky, memory::kWater, memory::kTerrain, memory::kParticles, memory::kPost, memory::kUi,
+            memory::kDenoiser, memory::kFog, memory::kSky, memory::kWater, memory::kTerrain, memory::kParticles, memory::kPost, memory::kCompute, memory::kUi,
             memory::kReference, memory::kEditor };
         std::vector<Group> groups;
         auto take = [&](const Group& group) {

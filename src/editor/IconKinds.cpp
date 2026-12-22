@@ -48,6 +48,7 @@ namespace ray
             { "SoundSource", Icon::Sound }, { "SoundListener", Icon::Listener },
             { "Character", Icon::Character }, { "NavAgent", Icon::Character },
             { "Animator", Icon::Animator }, { "Socket", Icon::Socket },
+            { "ComputePass", Icon::Shader },   // (GPU work of the project's own: its shader's icon)
         };
         const auto found = icons.find(type);
         if (found != icons.end())

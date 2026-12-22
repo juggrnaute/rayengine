@@ -30,6 +30,7 @@ where the editor can see it, save it and put it back on Stop.
 - [Physics](#physics)
 - [Play mode](#play-mode)
 - [Reference](#reference)
+- [Giving your game to others](#giving-your-game-to-others)
 - [Limits, and what comes next](#limits-and-what-comes-next)
 - [For agents](#for-agents)
 
@@ -1659,6 +1660,80 @@ minute of a change, by default): see the Stats' sky rows if a change of weather 
 the day and night recipe ("The engine's components"), both run side by side: this one doesn't touch
 the sun.
 
+### Ripples from the game, and something that floats
+
+The shader guide's pool (`docs/shaders.md`, "Compute shaders", "A recipe: ripples on a pool"), joined to
+the game: the player leaves ripples where it wades, and a toy boat rides them. The water runs on the
+graphics card; the code tells it where the player is (`SetValue`) and reads its height back (`ReadBack`,
+a few frames old, so nothing waits).
+
+1. Set up the pool as that recipe says: its Compute Pass (**Ripples**) on the pool.
+2. Add **RippleWalker** to the pool and drag the player into its **Walker**.
+3. Add **FloatOnRipples** to a boat lying on the pool and drag the pool into its **Pool**.
+
+```cpp
+#include <rayengine/RayEngine.h>
+
+// On the pool, beside its Compute Pass (the shader guide's Ripples): `walker` leaves ripples where it
+// moves through the water.
+struct RippleWalker
+{
+    ray::Object walker;                 // what makes the ripples: the player, dragged in
+    float depth = 0.05f;                // how hard it pushes the water down
+    float width = 0.3f;                 // metres
+    float reach = 1.f;                  // metres above or below the water it still touches it
+    ray::Vec3 last;                     // (from here on not listed: the system's own)
+};
+RAY_COMPONENT(RippleWalker, walker, depth, width, reach);
+
+RAY_SYSTEM(MakeRipples, ray::Phase::Gameplay, (ray::Object self, const ray::ComputePass& water, RippleWalker& ripples))
+{
+    // From the pool's middle to the walker, and how far it went since the last frame.
+    const ray::Vec3 at = ripples.walker.WorldPosition() - self.WorldPosition();
+    const bool moved = (at - ripples.last).Length() > 0.001f;
+    ripples.last = at;
+    const bool wading = ripples.walker.Valid() && moved && at.y < ripples.reach && at.y > -ripples.reach;
+    water.SetValue("Poke", wading ? ripples.depth : 0.f);
+    if (wading)
+    {
+        water.SetValue("PokeX", at.x);
+        water.SetValue("PokeZ", at.z);
+        water.SetValue("PokeSize", ripples.width);
+    }
+}
+
+// On anything that should float: it rides the ripples of `pool` up and down.
+struct FloatOnRipples
+{
+    ray::Object pool;                   // the object with the Compute Pass, dragged in
+    float height = 0.f;                 // metres above the still water
+    float lift = 0.5f;                  // metres up or down for a ripple 1 high
+    float smoothing = 8.f;              // higher follows quicker
+};
+RAY_COMPONENT(FloatOnRipples, pool, height, lift, smoothing);
+
+RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRipples& floats))
+{
+    const ray::ComputePass* water = floats.pool.Get<ray::ComputePass>();
+    if (!water)
+        return;
+    // The water's height where this is, as it was a few frames ago (nothing yet: the first frames).
+    const ray::ComputeRead heights = water->ReadBack("RippleHeight");
+    if (!heights)
+        return;
+    const ray::Vec3 middle = floats.pool.WorldPosition();
+    const float size = ray::Clamp(water->Value("Size"), 0.1f, 1000.f);
+    ray::Vec3 place = self.WorldPosition();
+    const ray::Vec2 uv = { (place.x - middle.x) / size + 0.5f, (place.z - middle.z) / size + 0.5f };
+    const float wanted = middle.y + floats.height + heights.Sample(uv) * floats.lift;
+    place.y = ray::Lerp(place.y, wanted, ray::Clamp01(floats.smoothing * ray::Time::Delta()));
+    self.SetWorldPosition(place);
+}
+```
+
+The boat has no Rigidbody here (it is moved by the code). One walker for each pool: the shader has one
+Poke. For more, give the shader more Poke settings and loop over them.
+
 ### Animate a character by how it moves
 
 A character that stands, walks and runs as it moves, and falls when in the air: the blend follows its
@@ -2570,7 +2645,7 @@ Day 1, Start Hour 16.
   Console says so once. A Rigidbody's mass, friction, bounciness and damping change while playing.
 - **Values are checked as the Inspector checks them**: out of range is clamped to it; a value it
   can't take (not a number) is ignored, the Console saying so once.
-- **A shader's own settings** (a Sky, Clouds, Water, Particle Emitter or Surface Effect shader's, which depend on the
+- **A shader's own settings** (a Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass shader's, which depend on the
   shader chosen, so the code can't know them when it compiles) are set by name:
   `self.SetShaderValue("Water", "Haze", 0.3f)`, `self.ShaderValue("Water", "Haze")`; a name the
   shader doesn't have is refused, the Console saying so. A Surface Effect's is how code changes every
@@ -2843,7 +2918,7 @@ Every engine settings component as a struct, named as in files (`ray::PointLight
 `ray::Vignette`, `ray::DirectionalLight`, `ray::Water`, `ray::Camera`, ...), its fields as in files,
 each with the Inspector's tooltip and range above it; choices as enums named after the field. Made by
 the engine from its own components (a test keeps it current). `ray::Rigidbody`, `ray::Character`,
-`ray::Animator` and `ray::ParticleEmitter` are the same with calls added (their own headers). See
+`ray::Animator`, `ray::ParticleEmitter` and `ray::ComputePass` are the same with calls added (their own headers). See
 [The engine's components](#the-engines-components).
 
 | Call | What it does |
@@ -2852,7 +2927,7 @@ the engine from its own components (a test keeps it current). `ray::Rigidbody`, 
 | `self.GetInChildren<ray::Animator>()` | its own, else the first on an object below it |
 | `ray::Find<ray::Vignette>()` | the first object in the scene with one (the Hierarchy's order) |
 | a system's `ray::PointLight&` | every object with one (and the system's other components) |
-| `self.SetShaderValue(component, property, value)`, `ShaderValue(...)` | a Sky's, Clouds', Water's, Particle Emitter's or Surface Effect's shader setting, by name (`SetShaderColor`, `ShaderColor`: a colour one) |
+| `self.SetShaderValue(component, property, value)`, `ShaderValue(...)` | a Sky's, Clouds', Water's, Particle Emitter's, Surface Effect's or Compute Pass's shader setting, by name (`SetShaderColor`, `ShaderColor`: a colour one) |
 
 ### Objects (`Object.h`)
 
@@ -2873,7 +2948,7 @@ name in the Hierarchy. A handle to an object that's gone isn't `Valid()`, and it
 | `Children()` | what hangs directly under it: its parts, then objects placed under it |
 | `Get<Type>()` | its component, to read or change (null if none; good for this frame only): one of the project's, or one of the engine's ([The engine's components](#the-engines-components-enginecomponentsgeneratedh)) |
 | `GetInChildren<Type>()` | its own component, else the first on an object below it (depth first): a character's Animator on its model, a torch's flame's Particle Emitter |
-| `SetShaderValue(component, property, value)`, `ShaderValue(component, property)` | a setting of the shader its Sky, Clouds, Water, Particle Emitter or Surface Effect uses, by name (`"Water"`, `"Haze"`): a project's own shader's settings can't be known when the code compiles |
+| `SetShaderValue(component, property, value)`, `ShaderValue(component, property)` | a setting of the shader its Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass uses, by name (`"Water"`, `"Haze"`): a project's own shader's settings can't be known when the code compiles |
 | `Has<Type>()` | whether it has the component |
 | `Add(value)`, `Remove<Type>()` | puts one of the project's components on it, or takes one off, from the next system on; Stop puts it back ([Stun enemies for a while](#stun-enemies-for-a-while-components-added-and-taken-off)) |
 | `Destroy()` | removes it and what's under it, after the running system; Stop brings it back. A part of an object (a wall's torch) can't be removed on its own |
@@ -3073,6 +3148,32 @@ RAY_SYSTEM(BurstWhenPressed, ray::Phase::Gameplay, (ray::Object self, BurstOnKey
 ```
 
 Bursts given off where the emitter isn't simulated (beyond its Max Distance from the camera) are lost.
+
+### Compute Pass (`ComputePass.h`)
+
+A `ray::ComputePass` (a system's `const ray::ComputePass&`, or `self.Get<ray::ComputePass>()`) is the
+object's Compute Pass: a shader of the project's own that runs on the graphics card every frame (the
+shader guide, "Compute shaders"). `enabled` and `when` are fields; its calls:
+
+| Call | What it does |
+|---|---|
+| `SetValue(property, value)`, `Value(property)` | a number setting of its shader (`[Property] float`), by its name there; its kernels see it this frame. False if there is no such setting |
+| `SetColor(property, colour)` | a colour setting, linear |
+| `Restart()` | clears its textures and buffers and runs its `once` kernels again. Play and Stop do it to every pass |
+| `ReadBack(resource)` | what its kernels wrote into the texture or buffer of that name, as a `ray::ComputeRead` |
+
+A `ray::ComputeRead` is false until something has arrived; then it has `width`, `height`, `channels`,
+`At(x, y, channel)`, `Sample(uv, channel)` (smoothed between texels) and `WholeAt` (whole numbers,
+exactly). It is good for this frame only.
+
+- **It is late, never slow**: the copy arrives usually two or three frames after the kernels wrote it, and
+  the picture never waits for it. Call `ReadBack` every frame you want fresh numbers; stop calling and
+  nothing is copied.
+- **It costs a copy** of the whole resource each time, on the graphics card and again on the CPU: 256 KB for a
+  256 x 256 `rg16f`. At most 16 MB. For one number out of a big picture, have a kernel gather it into a
+  small `[Buffer]`.
+- **Setting values doesn't start a simulation over**: `once` kernels don't run again for it while playing.
+- What the code sets lasts until Stop.
 
 ### The scene (`Scene.h`)
 
@@ -3439,7 +3540,7 @@ or `Free` (free as play starts; see Play mode), `ray::Input::GetCursor()`, and `
 the pointer is over the game's picture, pixels from its top-left; { -1, -1 } while it's elsewhere or
 the cursor is locked). Keys are named by what's printed on them:
 `A` to `Z`, `Num0` to `Num9`, `Space`, `Enter`, `Escape` (in the editor, with the cursor locked, it also frees the mouse; the game gets the press all the same, so a pause menu opens on it), `Tab`, `Backspace`,
-`LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl`, `LeftAlt`, `RightAlt`, the arrows `Up`, `Down`,
+`LeftShift`, `RightShift`, `LeftCtrl`, `RightCtrl` (on a Mac too, the Control keys, not Cmd), `LeftAlt`, `RightAlt`, the arrows `Up`, `Down`,
 `Left`, `Right`, `F1` to `F12`, `PageUp`, `PageDown`, `Home`, `End`. `ray::Input::Back()`: Esc or a controller's B pressed this frame, for
 closing a menu (the game decides what Back does).
 
@@ -3476,6 +3577,23 @@ rumble, and changing which button does what (a game's settings menu, later).
 `Quat::Euler(degrees)` as the Inspector's rotation, `*` to combine, `Rotate(v)`), `ray::Vec2`,
 `ray::Color`. Y is up; objects, cameras and lights face +Z (decision 0017), so an object's right is
 -X (`Vec3::Right()`); a positive X tilt turns the front down; distances are metres, angles degrees.
+
+## Giving your game to others
+
+**File > Build Game** makes the game for the system the editor runs on: a folder on Windows and Linux, one app on a Mac.
+Copy it whole; it needs nothing installed.
+
+Built games are **unsigned**: nothing in them proves to the player's system who made them.
+- **On Windows**, a downloaded game may bring up a warning the first time; the player chooses to run it anyway.
+- **On a Mac**, a downloaded game is stopped the first time. The player opens **System Settings > Privacy & Security**, scrolls
+  down to the message about the game, presses **Open Anyway** and confirms, once. Tell them so where they download it, and
+  that it needs an M3 chip or newer and macOS 26 or later. The game has a seal that it is whole (an "ad hoc" signature), so
+  don't change anything inside the app after building it: macOS then says it's damaged. Zip it with Finder's Compress.
+
+If you sell a game for the Mac you may want your own Apple developer account (paid, yearly): with it you sign the game and
+have Apple check it ("notarize"), and players aren't stopped. The engine doesn't do that for you. Leave
+`libmetalirconverter.dylib` in the app's `Frameworks` folder exactly as it is: it is Apple's own, under Apple's licence
+(in the game's `licenses` folder: read it before you sell a game with it).
 
 ## Limits, and what comes next
 

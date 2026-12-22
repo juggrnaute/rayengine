@@ -11,6 +11,7 @@
 //   instructions match one for one: DXC 1.9's optimizer leaves a shader that declares it alone, and what comes out is
 //   invalid, 2026-12-19. For other makers' cards: once a DXC knows it, 5281, 5279, 5260, 5264 and capability 5383
 //   become 5313, 5315, 5316, 5319 and 5388.)
+// - Metal (RAY_METAL, set by the build): has none, so rays are traced as before.
 // Copyright (c) 2026 RayEngine contributors.
 #ifndef RAY_LIGHTING_REORDER_HLSLI
 #define RAY_LIGHTING_REORDER_HLSLI
@@ -48,7 +49,7 @@ typedef vk::SpirvOpaqueType</* OpTypeHitObjectNV */ 5281> RayHitObject;
         payload = s_reorderPayload; \
     }
 
-#elif defined(__spirv__)
+#elif defined(__spirv__) || defined(RAY_METAL)
 
 #define RAY_REORDER_PAYLOAD(Payload)
 #define TRACE_RAY_REORDERED(bvh, flags, ray, payload, reorder) TraceRay(bvh, flags, 0xFF, 0, 1, 0, ray, payload)

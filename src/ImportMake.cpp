@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "ImportMake.h"
+#include "SystemWords.h"
 
 #define STB_IMAGE_WRITE_STATIC
 #define STBIW_WINDOWS_UTF8   // (paths given as UTF-8)
@@ -486,7 +487,7 @@ namespace ray
                     result.recycled.push_back(file);
                 }
             else
-                result.problems.push_back("Couldn't move Tidy's " + std::to_string(plan.recycle.size()) + " files to the Recycle Bin; they're kept.");
+                result.problems.push_back("Couldn't move Tidy's " + std::to_string(plan.recycle.size()) + " files to the " RAY_BIN "; they're kept.");
         }
         step();
 
@@ -581,7 +582,7 @@ namespace ray
                     for (const fs::path& folder : leftovers)
                         result.recycled.push_back(ToUtf8(fs::relative(folder, assetsFolder, ec)));
                 else
-                    result.problems.push_back("Couldn't move the pack's old folders to the Recycle Bin; they're kept.");
+                    result.problems.push_back("Couldn't move the pack's old folders to the " RAY_BIN "; they're kept.");
             }
         }
 
@@ -941,7 +942,7 @@ namespace ray
         {
             for (const auto& [file, temporary] : made)
                 fs::remove(temporary, ec);
-            problems.push_back("Couldn't move the " + std::to_string(made.size()) + " full-size textures to the Recycle Bin; kept as they were.");
+            problems.push_back("Couldn't move the " + std::to_string(made.size()) + " full-size textures to the " RAY_BIN "; kept as they were.");
             return problems;
         }
         for (const auto& [file, temporary] : made)
@@ -949,7 +950,7 @@ namespace ray
             fs::rename(temporary, file, ec);
             if (ec)
                 problems.push_back("Couldn't put the smaller " + ToUtf8(file.filename()) + " in place (" + ec.message()
-                    + "); the full-size one is in the Recycle Bin, the smaller beside where it was.");
+                    + "); the full-size one is in the " RAY_BIN ", the smaller beside where it was.");
         }
         return problems;
     }
@@ -1026,7 +1027,7 @@ namespace ray
                 fs::rename(MetaPathFor(m.png), MetaPathFor(m.original), ec);
                 fs::remove(m.temporary, ec);
             }
-            problems.push_back("Couldn't move the " + std::to_string(made.size()) + " TGA and BMP files to the Recycle Bin; kept as they were.");
+            problems.push_back("Couldn't move the " + std::to_string(made.size()) + " TGA and BMP files to the " RAY_BIN "; kept as they were.");
             return problems;
         }
         for (const Made& m : made)
@@ -1056,7 +1057,7 @@ namespace ray
                 paths.push_back(MetaPathFor(p));
         }
         if (!paths.empty() && !(recycle && recycle(paths)))
-            problems.push_back("Couldn't move the drafts to the Recycle Bin; they're kept.");
+            problems.push_back("Couldn't move the drafts to the " RAY_BIN "; they're kept.");
         for (const auto& [sidecar, text] : sidecarsBefore)
             if (!text.empty() && !WriteTextFile(assetsFolder / FromUtf8(sidecar), text))
                 problems.push_back("Couldn't put back " + sidecar + ".");

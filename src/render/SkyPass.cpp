@@ -322,6 +322,7 @@ namespace ray
             commandList->writeBuffer(m_properties, &noEffect, sizeof(noEffect), kSurfaceEffectOffset);
             const SurfaceBlock none = {};
             commandList->writeBuffer(m_properties, material ? material : &none, sizeof(SurfaceBlock), kSkyBlockOffset);
+            commandList->writeBuffer(m_properties, &m_computeBlock, sizeof(m_computeBlock), kComputeBlockOffset);
         }
         static_assert(ATMOSPHERE_GROUP_SIZE == SKY_GROUP_SIZE, "one group size for every sky pass");
         auto run = [&](nvrhi::IComputePipeline* pipeline, nvrhi::IBindingSet* set, uint32_t width, uint32_t height) {

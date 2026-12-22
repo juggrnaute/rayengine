@@ -418,8 +418,8 @@ TEST_CASE("Property blocks on the GPU: the engine's block (Time) first, then the
 {
     // SurfaceProperties.hlsli's SurfaceBlockOf and SurfaceTime read the same layout.
     // (The engine's block, the Surface Effect's, then the materials': tests/SurfaceEffectTests.cpp.)
-    CHECK(SurfaceBlockOffset(0) == 3 * sizeof(SurfaceBlock));   // (after the engine's, the Surface Effect's and the Sky's)
-    CHECK(SurfaceBlockOffset(3) == 6 * sizeof(SurfaceBlock));
+    CHECK(SurfaceBlockOffset(0) == 4 * sizeof(SurfaceBlock));   // (after the engine's, the Surface Effect's, the Sky's and the compute textures')
+    CHECK(SurfaceBlockOffset(3) == 7 * sizeof(SurfaceBlock));
     CHECK(sizeof(SurfaceBlock) == kSurfaceBlockWords * 4);
 }
 

@@ -2,15 +2,20 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "audio/SoundScene.h"
+#include "SystemWords.h"
+#include "BuildPaths.h"
+#include "ProgramFolder.h"
 #include "project/ThirdParty.h"
 #include "audio/SoundPrepare.h"
 #include "scene/SoundComponents.h"
 #include "scene/UiComponents.h"
 #include "Viewer.h"
+#include "WindowDevice.h"
 #include "project/AssetSource.h"
 #include "project/LicenseReport.h"
 #include <rayengine/Input.h>
 #include "render/PostShaderPass.h"
+#include "render/ComputePasses.h"
 #include "render/CausticsView.h"
 #include "render/BindlessTable.h"
 #include "play/PlayerQuality.h"
@@ -146,8 +151,8 @@ namespace ray
         // The editor's fonts. Development builds run from build/bin; the repository's assets folder is
         // known at compile time.
         std::filesystem::path candidates[] = {
-            app::GetDirectoryWithExecutable() / "assets",
-            std::filesystem::path(RAY_SOURCE_DIR) / "assets",
+            ResourceFolder() / "assets",
+            ThisBuild().source / "assets",
         };
         for (const auto& path : candidates)
             if (std::filesystem::exists(path / "fonts"))
@@ -170,6 +175,12 @@ namespace ray
         m_settings.lightCandidates = options.lightCandidates;
         m_settings.testNoMirrorPaths = options.testNoMirrorPaths;
         m_settings.testRandomFirstBounce = options.testRandomFirstBounce;
+        m_settings.testLeavesStopBounces = options.testLeavesStopBounces;
+        m_settings.testPlainBounces = options.testPlainBounces;
+        if (options.testBounceCompute || options.testBouncePipeline)
+            m_settings.ptPipeline = !options.testBounceCompute;
+        if (options.testCameraCompute)
+            m_settings.gbufferPipeline = false;
         if (!options.resolution.empty() && !ParseQualityResolution(options.resolution, m_resolution))
             log::warning("--resolution %s: native, quality, balanced or performance.", options.resolution.c_str());
         m_mode = options.player ? RenderMode::RealTime : options.mode;   // (a game: no reference path tracer)
@@ -279,7 +290,7 @@ namespace ray
         log::info("RayDenoiser: %s.", QueryRayDenoiserSupport(device).Describe().c_str());
 
         const char* shaderType = app::GetShaderTypeName(device->getGraphicsAPI());
-        const std::filesystem::path exeDir = app::GetDirectoryWithExecutable();
+        const std::filesystem::path exeDir = ResourceFolder();
         const std::filesystem::path assets = FindAssetsFolder();
         if (assets.empty())
         {
@@ -397,8 +408,8 @@ namespace ray
                 log::error("Failed to create the real-time renderer's pipelines (are the shaders built?).");
                 return false;
             }
-            // Bounce light's paths through a ray tracing pipeline (the default since 2026-10-30), else
-            // the compute versions.
+            // Bounce light's paths through a ray tracing pipeline (the default since 2026-10-30, but on a
+            // Mac: kBounceLightPipeline), else the compute versions.
             // (Their compute versions made only where these can't be: SetPathPipeline, SetCameraPipeline.)
             SetPathPipeline(m_settings.ptPipeline);
             SetCameraPipeline(m_settings.gbufferPipeline);
@@ -432,6 +443,9 @@ namespace ray
             m_postShader = std::make_unique<PostShaderPass>(device, m_shaderFactory, m_bindlessLayout);
             if (!m_postShader->CreatePipeline())
                 log::warning("The Post Shader pass's shader didn't load: Post Shader components do nothing.");
+            // A project's own compute passes (decision 0024): their kernels come with the project's shaders.
+            m_computePasses = std::make_unique<ComputePasses>(device, m_shaderFactory, m_bindlessLayout, m_descriptorTable);
+            m_computeBlock = NoComputeTexturesBlock();
             // The sky without clouds, for every pass that draws the clouds over it (lights and sky K4a).
             m_clearSkyDescriptor = m_descriptorTable->CreateDescriptorHandle(nvrhi::BindingSetItem::Texture_SRV(0, m_sky->ClearSky()));
             m_cloudShadowDescriptor = m_descriptorTable->CreateDescriptorHandle(nvrhi::BindingSetItem::Texture_SRV(0, m_sky->CloudShadows()));
@@ -547,7 +561,7 @@ namespace ray
                 // RayDenoiser's network (--raydenoiser, or raydenoiser.rdnn beside the program), where it can run. (Here, on the
                 // main thread: loading uploads its weights.)
                 const std::filesystem::path weights = m_options.rayDenoiser.empty()
-                    ? app::GetDirectoryWithExecutable() / "raydenoiser.rdnn" : std::filesystem::path(m_options.rayDenoiser);
+                    ? ResourceFolder() / "raydenoiser.rdnn" : std::filesystem::path(m_options.rayDenoiser);
                 m_rayDenoiser = std::make_unique<RayDenoiserStage>();
                 const std::string why = m_rayDenoiser->Load(GetDevice(), *m_shaderFactory, weights.string(), m_options.rayDenoiserHalf, m_options.rayDenoiserHalfLayers, m_options.rayDenoiserJoinedInput, m_options.rayDenoiserWatch, m_options.rayDenoiserExposureFloor, m_options.rayDenoiserInputDither);
                 if (why.empty())
@@ -1113,7 +1127,8 @@ namespace ray
             // (A drawn asset moved stays drawn, under its new path.)
             if (event.kind == AssetEvent::Kind::Renamed && m_contentSources.erase(event.oldPath))
                 m_contentSources.insert(event.path);
-            const AssetRefreshNeed need = RefreshForAssetEvent(event, type, m_contentSources.count(event.path) != 0, m_stageDocument != nullptr);
+            const bool unread = type == AssetType::Prefab && m_document && !m_document->Prefab(event.guid);
+            const AssetRefreshNeed need = RefreshForAssetEvent(event, type, m_contentSources.count(event.path) != 0, m_stageDocument != nullptr, unread);
             Refresh needed = Refresh(int(need.refresh));
             if (type == AssetType::Scene && !m_openScene.empty())
             {
@@ -1158,7 +1173,7 @@ namespace ray
             return false;
         if (m_unsaved)
         {
-            log::warning("Scene: %s changed on disk, but you have unsaved changes here, so it wasn't reloaded. Save (Ctrl+S) to "
+            log::warning("Scene: %s changed on disk, but you have unsaved changes here, so it wasn't reloaded. Save (" RAY_CTRL "+S) to "
                 "overwrite the file with yours, or right-click it in the Explorer > Reopen Scene > Don't Save to take the file's version.",
                 m_openScene.c_str());
             return false;
@@ -1948,6 +1963,7 @@ namespace ray
             const bool fitting = fits == "Sky" ? header.model == ShadingModel::Sky
                 : fits == "Clouds"             ? header.model == ShadingModel::Clouds
                 : fits == "Post"               ? header.model == ShadingModel::Post
+                : fits == "Compute"            ? header.model == ShadingModel::Compute
                 : fits == "SurfaceEffect"      ? header.model == ShadingModel::SurfaceEffect
                 : fits == "Particles"          ? header.model == ShadingModel::Particles
                 : fits == "Water"              ? header.model == ShadingModel::Transparent && header.deform
@@ -3353,10 +3369,16 @@ namespace ray
                 log::warning("Post Shader: its Shader isn't a post shader this project has (one with `model Post`); nothing drawn.");
             return look;
         }
+        FillShaderLook(look, shaderIndex, settings, "Post Shader");
+        return look;
+    }
+
+    void Viewer::FillShaderLook(PostShaderLook& look, int shaderIndex, const Json::Value& settings, const char* what)
+    {
         MaterialValues values;
         std::string error;
         if (settings.isObject() && !ReadMaterialValues(settings, values, error))
-            log::warning("Post Shader: its settings can't all be read (%s).", error.c_str());
+            log::warning("%s: its settings can't all be read (%s).", what, error.c_str());
         const ShaderHeader& header = m_surfaceShaders.Shaders()[size_t(shaderIndex)].header;
         look.shader = shaderIndex;
         look.block = FillSurfaceBlock(shaderIndex, header, values,
@@ -3372,12 +3394,102 @@ namespace ray
                     engine::TextureLoadOptions{ engine::SRGBModeFromBool(property.srgb) }, m_CommonPasses.get(), m_commandList);
                 if (!image || !image->texture)
                 {
-                    log::warning("Post Shader: couldn't load texture %s (PNG, TGA and JPG are supported).", record->path.c_str());
+                    log::warning("%s: couldn't load texture %s (PNG, TGA and JPG are supported).", what, record->path.c_str());
                     return -1;
                 }
                 return int(image->bindlessDescriptor.Get());
             });
-        return look;
+    }
+
+    void Viewer::RunComputePasses(uint32_t renderWidth, uint32_t renderHeight, uint32_t outputWidth, uint32_t outputHeight,
+        const float3& camera, float time, float deltaTime, const SurfaceBlock& engine)
+    {
+        // Every Compute Pass that is on and drawn, lowest entity first (the order they were made in), with
+        // a Compute shader of the project's; each one's block made again only when its settings, the
+        // project's assets or its shaders changed.
+        std::vector<ComputeRun> runs;
+        std::vector<std::pair<flecs::entity_t, bool>> seen;
+        m_world.World().each([&](flecs::entity entity, const ComputePass& pass) {
+            if (!pass.present || !m_world.InCurrentStage(entity) || pass.shader.IsNull())
+                return;
+            PostShaderLook& look = m_computeLooks[entity.id()];
+            if (!look.made || look.shaderGuid != pass.shader || look.settings != pass.settings || look.assetsVersion != m_assetsVersion
+                || look.shadersVersion != m_shadersVersion)
+            {
+                const bool sameShader = look.made && look.shaderGuid == pass.shader;
+                look.made = true;
+                look.shaderGuid = pass.shader;
+                look.settings = pass.settings;
+                look.assetsVersion = m_assetsVersion;
+                look.shadersVersion = m_shadersVersion;
+                look.shader = -1;
+                look.block = {};
+                const int index = m_surfaceShaders.IndexOf(pass.shader);
+                if (index < 0 || m_surfaceShaders.Shaders()[size_t(index)].header.model != ShadingModel::Compute)
+                {
+                    if (!sameShader && !m_shaderBuild.Running())
+                        log::warning("Compute Pass: its Shader isn't a compute shader this project has (one with `model Compute`); nothing runs.");
+                }
+                else
+                    FillShaderLook(look, index, pass.settings, "Compute Pass");
+            }
+            if (look.shader < 0)
+                return;
+            ComputeRun run;
+            run.key = entity.id();
+            run.on = pass.enabled && SceneWorld::ActiveInHierarchy(entity);   // (off: what it made is kept)
+            run.keepOnSettings = Playing();
+            run.shader = look.shader;
+            run.settings = look.block;
+            run.stage = pass.when == ComputePass::When::BeforePost ? ComputeStage::BeforePost
+                : pass.when == ComputePass::When::AfterPost        ? ComputeStage::AfterPost
+                                                                   : ComputeStage::BeforeRendering;
+            if (const WorldTransform* world = entity.try_get<WorldTransform>())
+                run.position = world->value.m_translation;
+            runs.push_back(run);
+        });
+        std::sort(runs.begin(), runs.end(), [](const ComputeRun& a, const ComputeRun& b) { return a.key < b.key; });
+        for (auto it = m_computeLooks.begin(); it != m_computeLooks.end();)
+        {
+            const bool named = std::any_of(runs.begin(), runs.end(), [&](const ComputeRun& r) { return r.key == it->first; });
+            it = named || it->second.shader < 0 ? std::next(it) : m_computeLooks.erase(it);
+        }
+        m_computeRuns = runs;
+        m_computeTime = time;
+        m_computeDeltaTime = deltaTime;
+        m_computeEngine = engine;
+        if (!m_computePasses)
+            return;
+        const std::vector<SurfaceShader>& shaders = m_surfaceShaders.Shaders();
+        m_computePasses->Prepare(m_commandList, shaders, runs, renderWidth, renderHeight, outputWidth, outputHeight);
+        m_computeBlock = m_computePasses->ComputeBlock(shaders);
+        if (m_surfaces.buffer)
+            m_commandList->writeBuffer(m_surfaces.buffer, m_computeBlock.data(), sizeof(m_computeBlock), kComputeBlockOffset);
+        if (m_postShader)
+            m_postShader->SetComputeBlock(m_computeBlock);
+        if (m_sky)
+            m_sky->SetComputeBlock(m_computeBlock);
+        // (The scene as last frame built it: this frame's TLAS is built after.)
+        ComputeFrame frame;
+        frame.stage = ComputeStage::BeforeRendering;
+        frame.camera = camera;
+        frame.screenWidth = renderWidth;
+        frame.screenHeight = renderHeight;
+        RunComputeStage(frame);
+    }
+
+    void Viewer::RunComputeStage(ComputeFrame frame)
+    {
+        if (!m_computePasses || m_settings.testNoComputePasses || !ComputePasses::AnyAt(m_computeRuns, frame.stage))
+            return;
+        if (m_gpuScene && m_scene)
+        {
+            frame.tlas = m_gpuScene->GetTlas();
+            frame.instances = m_gpuScene->GetInstanceBuffer();
+            frame.geometry = m_scene->GetGeometryBuffer();
+        }
+        m_computePasses->Run(m_commandList, m_surfaceShaders.Shaders(), m_computeRuns, frame, m_computeTime, m_computeDeltaTime,
+            m_computeEngine, m_computeBlock, m_descriptorTable->GetDescriptorTable(), m_profiler.get());
     }
 
     const Viewer::PostShaderLook& Viewer::ResolveSurfaceEffect()
@@ -4079,6 +4191,9 @@ namespace ray
         mark("the ray tracing pipelines");
         if (m_postShader && !m_postShader->CreatePipeline())
             log::warning("The Post Shader pass's shader didn't load: Post Shader components do nothing.");
+        if (m_computePasses)
+            m_computePasses->ShadersChanged();
+        m_computeLooks.clear();
         if (!m_sky->CreatePipelines())
             log::error("Shaders: the sky's pass didn't load (see above); the sky is black until the next compile.");
         mark("the sky");
@@ -4903,7 +5018,9 @@ namespace ray
 #else
         const char* program = "RayEngine";
 #endif
-        return ray::WriteAgentGuide(m_project->Root(), std::filesystem::path(RAY_SOURCE_DIR), app::GetDirectoryWithExecutable() / program,
+        // (A Mac package knows no repository: its own folder holds the docs and the headers.)
+        const std::filesystem::path& source = ThisBuild().source;
+        return ray::WriteAgentGuide(m_project->Root(), source.empty() ? ResourceFolder() : source, ProgramFolder() / program,
             create, error);
     }
 
@@ -5279,6 +5396,20 @@ namespace ray
         m_gameRuntime->SetSoundHooks(std::move(sounds));
         // (A shader's settings by name, for SetShaderValue: the Inspector's list, so a misspelt name is refused.)
         m_gameRuntime->SetShaderFields([this](const std::string& type, const Guid& shader) { return ShaderSettingsOf(type, shader); });
+        GameRuntime::ComputeHooks compute;
+        compute.read = [this](flecs::entity entity, const char* resource, detail::ComputeReadData& out, std::string& error) {
+            const ComputePass* pass = entity.try_get<ComputePass>();
+            const SurfaceShader* shader = pass ? m_surfaceShaders.Find(pass->shader) : nullptr;
+            return m_computePasses && shader && shader->header.model == ShadingModel::Compute
+                && m_computePasses->Read(entity.id(), shader->header, resource, out, error);
+        };
+        compute.restart = [this](flecs::entity entity) {
+            if (m_computePasses)
+                m_computePasses->Restart(entity.id());
+        };
+        m_gameRuntime->SetComputeHooks(std::move(compute));
+        if (m_computePasses)
+            m_computePasses->RestartAll();   // (a simulation starts with the game, as its objects do)
         // The project's mixing (its own buses, compressors, ducking, the limiter), then the scene's sounds.
         Sound().SetMixing(AudioSettings());
         m_soundScene.SetMusicCrossfade(AudioSettings().musicCrossfade);
@@ -5920,6 +6051,8 @@ namespace ray
             SaveVolumes();   // (a volume changed just before Stop)
         m_soundScene.End(Sound());   // (the scene's sounds stop with the game)
         m_gameRuntime->End();
+        if (m_computePasses)
+            m_computePasses->RestartAll();
         m_playSceneLoad = false;
         // In another of the game's scenes: the scene Play was pressed in opens again (now, if a
         // rebuild is under way, else before the next frame).
@@ -6109,9 +6242,7 @@ namespace ray
         m_stats.renderer = renderer;
         if (m_stats.gpu.empty())   // (the same all session)
         {
-            const nvrhi::GraphicsAPI api = GetDevice()->getGraphicsAPI();
-            m_stats.graphicsApi = api == nvrhi::GraphicsAPI::D3D12 ? "DirectX 12" : api == nvrhi::GraphicsAPI::VULKAN ? "Vulkan"
-                                : api == nvrhi::GraphicsAPI::D3D11 ? "DirectX 11" : "Metal";
+            m_stats.graphicsApi = GraphicsApiName(GetDevice()->getGraphicsAPI());
             m_stats.gpu = GraphicsCardName(GetDeviceManager()->GetRendererString());
         }
         m_stats.bounces = m_settings.maxBounces;
@@ -6504,6 +6635,10 @@ namespace ray
                     m_pathTrace->ResetAccumulation();
             }
         }
+        // The project's own compute passes (decision 0024): before anything is drawn or moved, so every
+        // shader this frame reads what they made (ComputeTexture).
+        RunComputePasses(m_stats.renderWidth, m_stats.renderHeight, width, height, camera.position, engineBlock.time,
+            std::max(0.f, engineBlock.time - engineBlock.previousTime), engineAndClouds);
         // This frame's waves, before anything moves vertices by them (the deform pass) or reads them.
         if (engineBlock.oceanCascades != 0)
         {
@@ -6849,6 +6984,20 @@ namespace ray
             if (findBadPixels)
                 m_badValues->Check(m_commandList, m_mode != RenderMode::Reference ? m_lighting->GetOutput() : m_pathTrace->GetOutput(),
                     m_mode != RenderMode::Reference ? "Real-time image (before bloom)" : "Reference image (before bloom)");
+            // The project's compute passes that work on the light (decision 0024): the real-time picture
+            // only (the reference renderer's is its running average), not a debug view's values.
+            if (m_mode != RenderMode::Reference && m_settings.debugView == uint32_t(DebugView::Final))
+            {
+                ComputeFrame frame;
+                frame.stage = ComputeStage::BeforePost;
+                frame.position = m_lighting->GetGBufferPosition();
+                frame.normal = m_lighting->GetGBufferNormal();
+                frame.picture = m_lighting->GetOutput();
+                frame.camera = camera.position;
+                frame.screenWidth = frame.picture->getDesc().width;
+                frame.screenHeight = frame.picture->getDesc().height;
+                RunComputeStage(frame);
+            }
             // Exposure, bloom, grading, lens effects and tone mapping, the same for both (PostPass).
             UpdatePostAssets();
             PostPass::Frame postFrame;
@@ -6870,7 +7019,23 @@ namespace ray
                 postFrame.depth = nullptr;   // (no depth of field or heat haze: they'd read the camera as far away)
             m_post->Render(m_commandList, m_mode != RenderMode::Reference ? m_lighting->GetOutput() : m_pathTrace->GetOutput(),
                 width, height, m_postSettings, postFrame, m_profiler.get());
-            // The project's own full-screen effect over that (not over a debug view's values).
+            // The project's compute passes on the finished picture (decision 0024), then its own
+            // full-screen effect over that (neither over a debug view's values).
+            if (m_settings.debugView == uint32_t(DebugView::Final))
+            {
+                ComputeFrame frame;
+                frame.stage = ComputeStage::AfterPost;
+                if (m_mode != RenderMode::Reference)
+                {
+                    frame.position = m_lighting->GetGBufferPosition();
+                    frame.normal = m_lighting->GetGBufferNormal();
+                }
+                frame.picture = m_post->GetOutput();
+                frame.camera = camera.position;
+                frame.screenWidth = width;
+                frame.screenHeight = height;
+                RunComputeStage(frame);
+            }
             m_postShaderDrawn = false;
             if (m_postShader && m_settings.debugView == uint32_t(DebugView::Final) && !m_settings.testNoPostShader)
             {
@@ -6959,6 +7124,8 @@ namespace ray
             m_badValues->AfterSubmit();
         ReportFogSpike();
         ReportBadPixels();
+        if (m_computePasses)
+            m_computePasses->Submitted();
         if (m_pick)
             m_pick->Submitted();
         if (m_surfacePick)
@@ -7980,6 +8147,8 @@ namespace ray
                 }
                 const Stopwatch tick;
                 m_gameRuntime->SetNavigationFocus(DetailPosition());   // (navigation's tiles nearest the camera first)
+                if (m_computePasses)
+                    m_computePasses->Poll();   // (what the game's code reads back this frame)
                 m_gameRuntime->Tick(elapsedSeconds, m_playInput);
                 if (m_profiler)
                 {

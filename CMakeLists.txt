@@ -5,6 +5,10 @@ cmake_minimum_required(VERSION 3.20)
 project(RayEngine LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
+if (APPLE)
+    enable_language(OBJC OBJCXX)   # (the Mac's window, and GLFW's. Before any library turns one on for its own folder only.)
+    set(CMAKE_OBJCXX_STANDARD 20)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 
@@ -17,6 +21,17 @@ endforeach()
 # Donut's half-float code needs F16C on x86-64 GCC/Clang (MSVC enables it implicitly).
 if (NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
     string(APPEND CMAKE_CXX_FLAGS " -mf16c")
+endif()
+if (APPLE)
+    # Clang on ARM otherwise joins a multiply and an add into one step that rounds once, not twice, and simulations
+    # (AI agents, physics) then come out differently from a PC's.
+    string(APPEND CMAKE_C_FLAGS " -ffp-contract=off")
+    string(APPEND CMAKE_CXX_FLAGS " -ffp-contract=off")
+    # Source files named from the repository's top, not from this Mac's folders: libraries put their files' names in
+    # error messages, and a downloaded app would carry its builder's account name (cmake/PackageMac.cmake checks).
+    foreach(language C CXX OBJC OBJCXX)
+        string(APPEND CMAKE_${language}_FLAGS " \"-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=\" \"-ffile-prefix-map=${CMAKE_BINARY_DIR}/=\"")
+    endforeach()
 endif()
 
 # ---- Shader compiler (DXC), downloaded once into external/dxc -----------------
@@ -190,7 +205,16 @@ if (WIN32)
         message(FATAL_ERROR "The D3D12 Agility SDK couldn't be set up (downloaded from ${DONUT_D3D_AGILITY_SDK_URL}).")
     endif()
 endif()
+if (APPLE)
+    # Donut asks for this library by name; a Mac's standard library has it built in.
+    add_library(stdc++fs INTERFACE)
+endif()
 add_subdirectory(external/donut)
+if (APPLE)
+    foreach(_target donut_core donut_engine donut_app)
+        target_compile_options(${_target} PRIVATE -include "${CMAKE_SOURCE_DIR}/cmake/MacDonut.h")
+    endforeach()
+endif()
 
 # ---- flecs (MIT) -----------------------------------------------------------------
 set(FLECS_SHARED OFF CACHE BOOL "" FORCE)
@@ -267,6 +291,13 @@ set_target_properties(harfbuzz PROPERTIES FOLDER "Third Party")
 # ---- RayEngine ------------------------------------------------------------------
 # Every shader's model (decision 0011: 6.9, for opacity micromaps), the engine's and a project's.
 set(RAY_SHADER_MODEL 6_9)
+# (16-bit types stay on: nothing of ours is known to need them, but turning them off is untested.)
+set(RAY_SHADER_OPTIONS "-enable-16bit-types")
+if (APPLE)
+    # Metal has neither opacity micromaps nor ray reordering, and Apple's converter refuses a shader that asks for them.
+    string(APPEND RAY_SHADER_OPTIONS " -DRAY_METAL -DRAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS=RAYQUERY_FLAG_NONE")
+    include(cmake/MacNri.cmake)   # (the Mac's graphics layer: decision 0023)
+endif()
 add_subdirectory(shaders)
 add_subdirectory(src)
 if (RAYENGINE_BUNDLE_DLSS_PLUGIN)
@@ -276,6 +307,9 @@ endif()
 # ---- Tests (no GPU needed) ---------------------------------------------------------
 enable_testing()
 add_subdirectory(tests)
+if (APPLE)
+    add_subdirectory(tools/nritrial)   # (built only when asked for)
+endif()
 
 set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT RayEngine)
 

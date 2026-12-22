@@ -11,6 +11,7 @@
 #include <donut/app/DeviceManager.h>
 #include <donut/core/log.h>
 #include "ClosingSteps.h"
+#include "ProgramFolder.h"
 #include <nvrhi/utils.h>
 
 #include <GLFW/glfw3.h>
@@ -25,6 +26,7 @@
 
 #include "ConsoleWindow.h"
 #include "CrashHandler.h"
+#include "WindowDevice.h"
 #include "WindowErrors.h"
 #include "LogFile.h"
 #include "Version.h"
@@ -81,6 +83,13 @@ namespace
             {
                 const std::string_view api = argv[++i];
                 apiGiven = true;
+#ifdef __APPLE__
+                if (api != "metal")
+                {
+                    log::error("--api %s: a Mac has only metal.", argv[i]);
+                    return false;
+                }
+#else
                 if (api == "dx12")
                     options.api = nvrhi::GraphicsAPI::D3D12;
                 else if (api == "vulkan")
@@ -90,6 +99,7 @@ namespace
                     log::error("Unknown API '%s' (dx12 or vulkan).", argv[i]);
                     return false;
                 }
+#endif
             }
             else if (arg == "--quality" && next)
                 options.playerQuality = argv[++i];
@@ -107,7 +117,7 @@ namespace
         {
             // A built game started by itself (File > Build Game): its pack beside the program.
             std::error_code ec;
-            const std::filesystem::path pack = app::GetDirectoryWithExecutable() / ray::kGamePackName;
+            const std::filesystem::path pack = ray::ResourceFolder() / ray::kGamePackName;
             if (!std::filesystem::exists(pack, ec))
             {
                 log::error("RayPlayer plays a project or a built game: RayPlayer --project <folder> (the folder with Project.json), "
@@ -127,26 +137,28 @@ namespace
         bool fallBack)
     {
         std::vector<nvrhi::GraphicsAPI> tries = { api };
+#ifndef __APPLE__   // (a Mac has only Metal)
         if (fallBack && api == nvrhi::GraphicsAPI::D3D12)
             tries.push_back(nvrhi::GraphicsAPI::VULKAN);
+#endif
         for (size_t i = 0; i < tries.size(); ++i)
         {
             const bool last = i + 1 == tries.size();
-            const char* name = nvrhi::utils::GraphicsAPIToString(tries[i]);
+            const char* name = ray::GraphicsApiName(tries[i]);
             // (A try that may fail quietly: its errors go to the log, not to a box on screen.)
             log::EnableOutputToMessageBox(false);
             // (A denoiser plugin, if the game ships one, started before each try's device: render/DenoiserPlugin.h.)
-            ray::StartDenoiserPlugin(app::GetDirectoryWithExecutable() / "plugins", tries[i], true, false, 0);
+            ray::StartDenoiserPlugin(ray::ResourceFolder() / "plugins", tries[i], true, false, 0);
             app::DeviceCreationParameters tryParams = params;
 #if DONUT_WITH_VULKAN
             // (Vulkan: the extensions the plugin asks for, turned on where the driver has them.)
             ray::AddDenoiserPluginVulkanExtensions(tryParams.optionalVulkanInstanceExtensions, tryParams.optionalVulkanDeviceExtensions);
 #endif
-            app::DeviceManager* manager = app::DeviceManager::Create(tries[i]);
+            app::DeviceManager* manager = ray::CreateDeviceManager(tries[i]);
             std::string problem;
             if (!manager)
                 problem = std::string("This build has no ") + name + ".";
-            else if (!manager->CreateWindowDeviceAndSwapChain(tryParams, title.c_str()))
+            else if (!ray::OpenWindow(*manager, tryParams, title.c_str()))
                 problem = std::string("Couldn't create the graphics device (") + name + ").";
             else
                 problem = ray::DeviceProblem(manager->GetDevice());
@@ -171,7 +183,7 @@ namespace
                 log::error("%s", problem.c_str());
                 return nullptr;
             }
-            log::warning("%s Trying %s.", problem.c_str(), nvrhi::utils::GraphicsAPIToString(tries[i + 1]));
+            log::warning("%s Trying %s.", problem.c_str(), ray::GraphicsApiName(tries[i + 1]));
         }
         return nullptr;
     }
@@ -184,7 +196,7 @@ int main(int argc, char** argv)
     ray::InstallCrashHandler();
 
     ray::Options options;
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__APPLE__)   // (a Mac's Metal goes by D3D12's name: WindowDevice.h)
     options.api = nvrhi::GraphicsAPI::VULKAN;
 #endif
     options.player = true;
@@ -321,7 +333,7 @@ int main(int argc, char** argv)
             {
                 deviceManager->AddRenderPassToBack(&viewer);
                 deviceManager->AddRenderPassToBack(&player);
-                deviceManager->RunMessageLoop();
+                ray::RunWindow(*deviceManager);
                 // The window goes at once: what's left (a background shader load the driver is still
                 // finishing, up to a minute; 2026-11-04: Alt+F4 then left it not responding for
                 // 10 to 20 s) finishes out of sight.

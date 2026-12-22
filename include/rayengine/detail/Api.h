@@ -13,7 +13,7 @@
 
 namespace ray::detail
 {
-    inline constexpr uint32_t kApiVersion = 48;   // 48: lightPicking in GraphicsData. 47: shaderColour (Object::SetShaderColor). 46: GraphicsData without bounceLight (Bounces 0 is that). 2: Vec3 and prefab fields; spawning, destroying, finding (gameplay G3). 3: physics (PH4). 4: the Character (PH5). 5: loading scenes (game builds GB1). 6: text and scene fields, game data. 7: graphics settings, quitting (GB5). 8: the Animator, clip fields (animation A3). 9: the Animator's layers (A6). 10: animation events (A6b). 11: root motion (A6c). 12: 2D blends, blend value smoothing (A6d). 13: Smoke Detail, Fog Quality followed rather than a cap (particles P3). 14: Particle Emitters (particles P5). 15: no Smoke Detail (the smoke always at its finest; 2026-11-02). 16: bounce light's reuse in the graphics settings (2026-11-05). 17: and out again (a debug switch; 2026-11-07). 18: the engine's components as structs (Get<ray::PointLight>), Find, GetInChildren, shader values; the Rigidbody, Character, Animator and Particle Emitter handles become them 19: game controllers (ray::GamepadButton, the sticks and triggers, Input::Move). 20: Resolution Scale in the graphics settings. 21: the game's cursor (ray::Input::SetCursor, Pointer) and UI controls (ray::Button, Toggle, Slider: UI U3a). 22: object fields (ray::Object and ray::Ref<T> in RAY_COMPONENT), Object::SetActive, a control's focus (UI U3b). 23: the game's time scale (ray::Time::SetScale: a pause menu, UI U4c). 41: the picture (ray::Picture: a ray from a pixel, a point to a pixel, the picture's size) and debug drawing (ray::Debug). 42: saving and loading (RAY_SAVED, ray::Save, the Saved component). 43: an object's scene ID (Object::SceneId, FindBySceneId). 44: navigation (N2). 45: Nav Agents (N3).
+    inline constexpr uint32_t kApiVersion = 49;   // 49: ray::ComputePass (computeRead, computeRestart). 48: lightPicking in GraphicsData. 47: shaderColour (Object::SetShaderColor). 46: GraphicsData without bounceLight (Bounces 0 is that). 2: Vec3 and prefab fields; spawning, destroying, finding (gameplay G3). 3: physics (PH4). 4: the Character (PH5). 5: loading scenes (game builds GB1). 6: text and scene fields, game data. 7: graphics settings, quitting (GB5). 8: the Animator, clip fields (animation A3). 9: the Animator's layers (A6). 10: animation events (A6b). 11: root motion (A6c). 12: 2D blends, blend value smoothing (A6d). 13: Smoke Detail, Fog Quality followed rather than a cap (particles P3). 14: Particle Emitters (particles P5). 15: no Smoke Detail (the smoke always at its finest; 2026-11-02). 16: bounce light's reuse in the graphics settings (2026-11-05). 17: and out again (a debug switch; 2026-11-07). 18: the engine's components as structs (Get<ray::PointLight>), Find, GetInChildren, shader values; the Rigidbody, Character, Animator and Particle Emitter handles become them 19: game controllers (ray::GamepadButton, the sticks and triggers, Input::Move). 20: Resolution Scale in the graphics settings. 21: the game's cursor (ray::Input::SetCursor, Pointer) and UI controls (ray::Button, Toggle, Slider: UI U3a). 22: object fields (ray::Object and ray::Ref<T> in RAY_COMPONENT), Object::SetActive, a control's focus (UI U3b). 23: the game's time scale (ray::Time::SetScale: a pause menu, UI U4c). 41: the picture (ray::Picture: a ray from a pixel, a point to a pixel, the picture's size) and debug drawing (ray::Debug). 42: saving and loading (RAY_SAVED, ray::Save, the Saved component). 43: an object's scene ID (Object::SceneId, FindBySceneId). 44: navigation (N2). 45: Nav Agents (N3).
 
     // A component field's type.
     enum class FieldType : uint32_t
@@ -67,6 +67,26 @@ namespace ray::detail
     {
         char name[64];              // zero-ended
         int64_t written;            // seconds since 1970 (UTC)
+    };
+
+    // Version 49: what a Compute Pass wrote, arrived on the CPU (ray::ComputeRead): `height` rows of
+    // `width` texels of `channels` numbers of `kind`, with nothing between them. `data` good until the
+    // frame is drawn.
+    enum ComputeKind : uint32_t
+    {
+        kComputeFloat = 0,
+        kComputeHalf = 1,           // 16-bit floats
+        kComputeByte = 2,           // 8 bits for 0 to 1
+        kComputeUint = 3,
+        kComputeInt = 4,
+    };
+    struct ComputeReadData
+    {
+        const void* data = nullptr;
+        uint32_t width = 0;
+        uint32_t height = 0;
+        uint32_t channels = 0;
+        uint32_t kind = 0;
     };
 
     // What a system asks for, one entry per parameter.
@@ -389,6 +409,11 @@ namespace ray::detail
         // Version 47. shaderColour: as shaderValue, for a colour setting of the component's shader:
         // `rgb` three numbers (linear), read into or set from. 0: no such component or colour setting.
         int (*shaderColour)(void* engine, uint64_t object, const char* component, const char* property, float* rgb, int write);
+        // Version 49 (decision 0024, Phase 3): an object's Compute Pass. computeRead: its texture or buffer
+        // `resource` asked for this frame, and the newest copy that has arrived put in `out` (1; 0: none yet,
+        // or no such thing). computeRestart: cleared and started afresh before it next runs.
+        int (*computeRead)(void* engine, uint64_t object, const char* resource, ComputeReadData* out);
+        void (*computeRestart)(void* engine, uint64_t object);
     };
 
     // What RayCodeLoad returns.

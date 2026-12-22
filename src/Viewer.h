@@ -43,6 +43,7 @@
 #include "audio/LoudnessQueue.h"
 #include "project/GameScenes.h"
 #include "project/Project.h"
+#include "render/ComputePasses.h"
 #include "render/GpuScene.h"
 #include "render/MeshLibrary.h"
 #include "editor/EditorCamera.h"
@@ -1596,6 +1597,22 @@ namespace ray
         };
         PostShaderLook m_postShaderLook;
         const PostShaderLook& ResolvePostShader();
+        // A shader's settings as its property block (its textures loaded): a Post Shader's, a Compute Pass's.
+        // `what` names the component in warnings.
+        void FillShaderLook(PostShaderLook& look, int shaderIndex, const Json::Value& settings, const char* what);
+        // The project's own compute passes (decision 0024): every Compute Pass component on, run before
+        // anything is drawn; each one's shader and settings worked out again only when they change.
+        std::unique_ptr<class ComputePasses> m_computePasses;
+        std::unordered_map<flecs::entity_t, PostShaderLook> m_computeLooks;
+        SurfaceBlock m_computeBlock{};      // this frame's compute block (kComputeBlockOffset): what every shader's ComputeTexture reads
+        std::vector<ComputeRun> m_computeRuns;  // this frame's (RunComputePasses), for the later points too
+        float m_computeTime = 0.f, m_computeDeltaTime = 0.f;
+        SurfaceBlock m_computeEngine{};
+        // Before anything is drawn: works out this frame's passes, makes what they need, runs those
+        // that run then. RunComputeStage runs the later points' (decision 0024).
+        void RunComputePasses(uint32_t renderWidth, uint32_t renderHeight, uint32_t outputWidth, uint32_t outputHeight,
+            const donut::math::float3& camera, float time, float deltaTime, const SurfaceBlock& engine);
+        void RunComputeStage(ComputeFrame frame);
         // The scene's Surface Effect (surface effects, 2026-11-26): the first Surface Effect component
         // that is on, its shader's number and settings as the block every pass that shades surfaces
         // reads after the engine's (kSurfaceEffectOffset); no effect: NoSurfaceEffectBlock.

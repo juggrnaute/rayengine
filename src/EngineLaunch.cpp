@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "EngineLaunch.h"
+#include "ProgramFolder.h"
 #include "project/AssetMeta.h"
 
 #include <cstdlib>
@@ -78,26 +79,13 @@ namespace ray
 
     bool LaunchEngine(const std::vector<std::string>& arguments, std::string& error)
     {
-#ifdef _WIN32
-        std::wstring exe(32768, L'\0');
-        const DWORD length = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
-        if (length == 0 || length >= exe.size())
-        {
-            error = "couldn't find the engine's executable";
-            return false;
-        }
-        exe.resize(length);
-        return LaunchProgram(std::filesystem::path(exe), arguments, error);
-#else
-        std::error_code ec;
-        const std::filesystem::path exe = std::filesystem::read_symlink("/proc/self/exe", ec);
-        if (ec)
+        const std::filesystem::path exe = ProgramPath();
+        if (exe.empty())
         {
             error = "couldn't find the engine's executable";
             return false;
         }
         return LaunchProgram(exe, arguments, error);
-#endif
     }
 
     bool LaunchProgram(const std::filesystem::path& program, const std::vector<std::string>& arguments, std::string& error)

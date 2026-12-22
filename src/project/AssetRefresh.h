@@ -19,13 +19,14 @@ namespace ray
     };
 
     // For one event of an asset of `type`. `drawn`: the asset is among what's drawn now (a mesh,
-    // material or texture). `prefabMode`: a prefab is open in prefab edit mode. The open scene's own
-    // file is the viewer's to judge.
+    // material or texture). `prefabMode`: a prefab is open in prefab edit mode. `unread`: a prefab the
+    // open scene doesn't know. The open scene's own file is the viewer's to judge.
     // - Moved or renamed: nothing (everything refers to assets by GUID, and what's on the GPU stays
-    //   right), but a prefab followed in prefab edit mode.
+    //   right), but a prefab followed in prefab edit mode, or one the scene couldn't read before (looked
+    //   for at its old path: the Import Assistant's Finish names the pack's folder as the scene opens).
     // - A mesh, material or texture removed, changed or with its sidecar changed: the meshes again if
     //   it's drawn; else nothing (a changed texture is still read again at the next rebuild).
     // - Added: the meshes again (it may be one a scene was missing: a deletion undone).
     // - A prefab: read again; removed, the scene again.
-    AssetRefreshNeed RefreshForAssetEvent(const AssetEvent& event, AssetType type, bool drawn, bool prefabMode);
+    AssetRefreshNeed RefreshForAssetEvent(const AssetEvent& event, AssetType type, bool drawn, bool prefabMode, bool unread = false);
 }

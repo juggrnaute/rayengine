@@ -49,3 +49,6 @@
 [submodule "external/recastnavigation"]
 	path = external/recastnavigation
 	url = https://github.com/recastnavigation/recastnavigation.git
+[submodule "external/nri"]
+	path = external/nri
+	url = https://github.com/NVIDIA-RTX/NRI.git

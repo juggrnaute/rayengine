@@ -195,8 +195,8 @@ namespace ray
             const uint64_t found = detail::g_api->inChildren(detail::g_api->engine, m_id, detail::ComponentName<T>());
             return found ? Object(found).Get<T>() : nullptr;
         }
-        // A setting of the shader its Sky, Clouds, Water, Particle Emitter or Surface Effect uses (`component`
-        // "Sky", "Clouds", "Water", "ParticleEmitter" or "SurfaceEffect";
+        // A setting of the shader its Sky, Clouds, Water, Particle Emitter, Surface Effect or Compute Pass
+        // uses (`component` "Sky", "Clouds", "Water", "ParticleEmitter", "SurfaceEffect" or "ComputePass";
         // `property` as the shader names it: "Haze"), a number: a project's own shader's settings can't
         // be known when the code compiles, so they're named. False (the Console says why, once) if it has
         // no such component or setting. Lasts until Stop.

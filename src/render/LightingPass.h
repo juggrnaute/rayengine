@@ -155,6 +155,8 @@ namespace ray
         // The last frame rendered's G-buffer positions (xyz: the surface each pixel shows, where it
         // really is, in a mirror too; w its apparent depth): with GetViewZ, where a mirror is.
         [[nodiscard]] nvrhi::ITexture* GetGBufferPosition() const { return m_gbuffers[1 - m_parity].position; }
+        // And its normal (length 1 + the lift) and roughness: a project's compute passes read both (decision 0024).
+        [[nodiscard]] nvrhi::ITexture* GetGBufferNormal() const { return m_gbuffers[1 - m_parity].normal; }
         // Where a mirror shows the sky: the way out, and how far along the pixel's ray the mirror is (w).
         [[nodiscard]] nvrhi::ITexture* GetSkyRay() const { return m_skyRay; }
         // What the camera's pass saw itself (emission, sky, what's seen in mirrors and through water,

@@ -697,6 +697,9 @@ namespace ray
                                    "surface's own shader, on everything but water, glass and materials that ignore it." },
                 { "PostShader", "A full-screen effect of your own: a shader with `model Post`, run on every pixel of the finished "
                                 "picture, with its settings. The engine has none of its own (the shader guide has samples)." },
+                { "ComputePass", "GPU work of your own: a shader with `model Compute`, its kernels run every frame before anything is "
+                                 "drawn, on textures and buffers the engine keeps for it; every shader reads its textures with "
+                                 "ComputeTexture(Name). The shader guide's \"Compute shaders\" has a recipe (ripples on a pool)." },
                 { "WhiteBalance", "Warmer or cooler, greener or more magenta: the light's colour evened out or pushed." },
                 { "ColourAdjustments", "Contrast, a colour filter, hue shift and saturation." },
                 { "ChannelMixer", "How much of the light's red, green and blue makes each colour shown." },

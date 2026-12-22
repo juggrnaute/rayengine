@@ -44,7 +44,8 @@ static float4 s_OceanFootprintAxes = 0.0;
 // Measurements > Water Ripples Smoothed x2, x4.
 float OceanFootprintTestScale()
 {
-    return ((s_OceanSkip & OCEAN_SMOOTH_2) != 0u ? 2.0 : 1.0) * ((s_OceanSkip & OCEAN_SMOOTH_4) != 0u ? 4.0 : 1.0);
+    // (The "f"s matter: two choices between plain numbers, multiplied, are worked out in 64 bits, which a Mac's GPU can't do.)
+    return ((s_OceanSkip & OCEAN_SMOOTH_2) != 0u ? 2.0f : 1.0f) * ((s_OceanSkip & OCEAN_SMOOTH_4) != 0u ? 4.0f : 1.0f);
 }
 
 // How many of the output's pixels a rendered pixel covers down the screen, for the camera's view (2 at

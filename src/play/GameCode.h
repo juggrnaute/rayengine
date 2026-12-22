@@ -51,7 +51,7 @@ namespace ray
         // The components' names, in the order written.
         [[nodiscard]] const std::vector<std::string>& Components() const { return m_components; }
 
-        // The library's file name for this platform: "Code.dll" or "Code.so".
+        // The library's file name for this platform: "Code.dll", "Code.dylib" or "Code.so".
         static const char* LibraryFileName();
 
     private:

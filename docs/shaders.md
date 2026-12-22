@@ -1387,6 +1387,281 @@ float3 Post(PostInput input)
 }
 ```
 
+## Compute shaders (`model Compute`)
+*(2026-12-21; decision 0024.)* A **Compute shader** is GPU work of your own: a simulation that
+carries on from frame to frame (ripples on a pond, a heat map, a trail left on snow), a texture made
+fresh every frame, numbers worked out in bulk. It isn't called for a surface or a pixel: it lists its
+own **kernels**, functions the GPU runs once for every cell of a grid, and the **textures and
+buffers** they work on. The engine makes those, keeps them from frame to frame, and every other
+shader of the project can read its textures by name.
+
+A **Compute Pass** component runs it (Inspector > Add Component > Effects > Compute Pass; pick the
+shader in its **Shader** dropdown, which lists the project's Compute shaders). Its settings show
+under it, built from the shader's [Property] lines, as a Post Shader's do. Every Compute Pass that is
+on runs every frame at its **When** (below; before anything is drawn unless you pick another), in the
+order they were added to the scene. A pass switched off runs nothing and keeps what it made.
+
+### A recipe: ripples on a pool
+
+Two shaders. The first is the simulation. **Step** works out the
+water's next height from the heights around each texel (Hugo Elias's well-known 2D water: half the
+neighbours' sum, less the height a frame ago), and drops a raindrop now and then (where, from Thomas
+Wang's integer hash); **Settle** keeps the new
+height and the one before it for the next frame. **Place** notes where the pool is (the Compute Pass's
+GameObject) and how big, for the pool's surface to read. The **Poke** settings are for the game's code:
+"Ripples from the game, and something that floats" in `docs/code.md` makes the player leave ripples.
+Copy it into a file ending `.surface.hlsl` in the
+project's `Assets` (Explorer > right click > Create > Shader, then paste over what it holds):
+
+```hlsl
+// [Shader] name "Ripples" model Compute
+// [Texture] RippleHeight rg16f 256 256   // x: the water's height now; y: a frame ago
+// [Texture] RippleNext r16f 256 256      // the next height, made by Step
+// [Texture] RipplePlace rgba32f 1 1      // xyz: the pool's middle in the world; w: its size
+// [Kernel] Place over RipplePlace
+// [Kernel] Step over RippleNext
+// [Kernel] Settle over RippleHeight
+// [Property] float Damping = 0.985 range(0.9, 1) "Damping"
+// [Property] float DropsPerSecond = 3 range(0, 30) "Drops per Second"
+// [Property] float DropSize = 3 range(1, 10) "Drop Size"
+// [Property] float Size = 10 range(0.1, 1000) "Pool Size (m)"
+// [Property] float Poke = 0 range(0, 1) "Poke" "Pushes the water down at Poke X, Poke Z every frame it isn't 0: for the game's code."
+// [Property] float PokeX = 0 "Poke X (m from the middle)"
+// [Property] float PokeZ = 0 "Poke Z (m from the middle)"
+// [Property] float PokeSize = 0.3 range(0.05, 10) "Poke Size (m)"
+
+// A number from 0 to 1 for each whole number: where the next drop falls.
+float RippleHash(uint n)
+{
+    n = (n ^ 61u) ^ (n >> 16);
+    n *= 9u;
+    n ^= n >> 4;
+    n *= 0x27d4eb2du;
+    n ^= n >> 15;
+    return float(n & 0xFFFFFFu) / 16777216.0;
+}
+
+void Place(ComputeInput input)
+{
+    if (input.inside)
+        RipplePlace[input.id.xy] = float4(input.position, Size);
+}
+
+void Step(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const int2 p = int2(input.id.xy);
+    const int2 last = int2(input.size.xy) - 1;
+    const float2 here = RippleHeight[p];
+    const float around = RippleHeight[clamp(p + int2(1, 0), 0, last)].x + RippleHeight[clamp(p - int2(1, 0), 0, last)].x
+        + RippleHeight[clamp(p + int2(0, 1), 0, last)].x + RippleHeight[clamp(p - int2(0, 1), 0, last)].x;
+    float next = (around * 0.5 - here.y) * Damping;
+    // A drop each time the clock passes another 1 / DropsPerSecond seconds, somewhere new.
+    const uint drop = uint(input.time * DropsPerSecond);
+    if (DropsPerSecond > 0.0 && drop != uint(max(input.time - input.deltaTime, 0.0) * DropsPerSecond))
+    {
+        const float2 at = float2(RippleHash(drop * 2u), RippleHash(drop * 2u + 1u)) * float2(input.size.xy);
+        if (distance(float2(p) + 0.5, at) < DropSize)
+            next -= 0.5;
+    }
+    // Something in the water, where the game's code says it is.
+    if (Poke > 0.0 && distance((input.uv - 0.5) * Size, float2(PokeX, PokeZ)) < PokeSize)
+        next -= Poke;
+    RippleNext[p] = next;
+}
+
+void Settle(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    RippleHeight[input.id.xy] = float2(RippleNext[input.id.xy], RippleHeight[input.id.xy].x);
+}
+```
+
+The second is the pool's surface, a shader like any other, which reads the simulation's height with
+`ComputeTexture(RippleHeight)` and tilts its normal by the slope (put it on the pool's material). It
+finds its place on the simulation from where the pool is in the world, so any flat, level mesh will do:
+
+```hlsl
+// [Shader] name "Rippled Pool" model Standard
+// [Property] color Color = (0.02, 0.05, 0.06) "Colour"
+// [Property] float Strength = 4 range(0, 20) "Ripple Strength"
+
+void Surface(SurfaceInput input, inout SurfaceOutput o)
+{
+    // The heights a texel either side (the simulation's texture is 256 across).
+    const SurfaceTexture ripples = ComputeTexture(RippleHeight);
+    const float texel = 1.0 / 256.0;
+    // Where this is on the pool: 0 to 1 along the world's X and Z.
+    const float4 place = SampleTextureLevel(ComputeTexture(RipplePlace), float2(0.5, 0.5), 0.0);
+    const float2 at = (input.position.xz - place.xz) / max(place.w, 0.1) + 0.5;
+    if (all(at > 0.0) && all(at < 1.0))
+    {
+        const float left = SampleTextureLevel(ripples, at - float2(texel, 0.0), 0.0).r;
+        const float right = SampleTextureLevel(ripples, at + float2(texel, 0.0), 0.0).r;
+        const float back = SampleTextureLevel(ripples, at - float2(0.0, texel), 0.0).r;
+        const float front = SampleTextureLevel(ripples, at + float2(0.0, texel), 0.0).r;
+        const float2 slope = float2(right - left, front - back) * Strength;
+        o.normal = normalize(input.normal - float3(slope.x, 0.0, slope.y));
+    }
+    o.baseColor = Color;
+    o.roughness = 0.03;
+    o.metallic = 0.0;
+}
+```
+
+Then: a plane for the pool with a material using **Rippled Pool**, and a Compute Pass with
+**Ripples** on the pool itself (**Pool Size** is how far across it is: 10 for the engine's plane at its
+own size). Drops fall at once; turn **Damping**
+down for thicker water, **Drop Size** up for bigger drops.
+
+### The header
+
+| Line | What it does |
+| --- | --- |
+| `// [Shader] name "Name" model Compute` | as every shader's |
+| `// [Texture] Name format width height` | a texture the engine makes, keeps and clears to zero when made; `screen` in place of the sizes makes it the picture's size (made again, empty, when that changes). Formats: `r32f`, `rg32f`, `rgba32f`, `r16f`, `rg16f`, `rgba16f`, `rgba8` (0 to 1, 8 bits a channel), `r32ui` (whole numbers). A kernel reads and writes it by name: an `RWTexture2D<float>`, `<float2>` or `<float4>` by its channels (`<uint>` for r32ui) |
+| `// [Buffer] Name type count` | a buffer of `count` numbers of `type` (`float`, `float2`, `float3`, `float4`, `uint`...`uint4`, `int`...`int4`), cleared to zero when made: an `RWStructuredBuffer` by name |
+| `// [Kernel] Name over Grid [threads x [y [z]]] [once]` | a kernel: your function `void Name(ComputeInput input)`, run once for every cell of `Grid`: a texture (its texels), a buffer (its elements), `screen` (the picture's pixels), a count (`over 1024`) or a size (`over 256x256`) |
+| `// [Property] ...` | settings, as every shader's: on the Compute Pass, read by name |
+
+- **Kernels run in the order listed**, each finished before the next starts (what Step wrote, Settle
+  reads). Then the next pass.
+- **`once`**: the kernel runs only when the pass starts (the scene opened, the pass switched on, its
+  shader saved) or its settings change: filling a texture with a starting state, say. While playing, a
+  changed setting doesn't run it again (the game's code changes settings as it goes): Play, Stop and the
+  code's `Restart()` do, clearing the textures and buffers first.
+- **`threads`**: how many threads go in a group (default 8 by 8 for a picture's grid, 64 for a
+  line's; at most 1024 in all). Only matters with `groupshared` memory, which works as usual.
+- **The edge is yours to keep.** The last groups reach past the grid's edge: start a kernel with
+  `if (!input.inside) return;` (unless it uses `groupshared` memory with barriers: then skip the
+  writes, not the barriers).
+- At most 8 textures, 8 buffers and 16 kernels a shader. The names of its textures, buffers and
+  kernels can't start with `Ray` or `Compute`.
+
+What a kernel is given (`ComputeInput`):
+
+| Field | What it is |
+| --- | --- |
+| `id` | this thread's cell in the grid (`uint3`; x and y for a texture) |
+| `size` | the grid's size |
+| `inside` | whether `id` is inside the grid |
+| `uv` | the middle of the cell, 0 to 1 across the grid |
+| `group`, `local`, `localIndex` | the thread's group, its place in it, and that place as one number (for `groupshared` memory) |
+| `time`, `deltaTime` | seconds, the game's (as `SurfaceInput.time`), and since the last frame (0 while the game is paused) |
+| `frame` | how many frames the pass has run (0 the first) |
+| `position` | the place of the Compute Pass's GameObject in the world, metres |
+| `camera` | the camera's place in the world, metres |
+
+### When it runs, and what it sees of the frame
+
+The Compute Pass's **When** picks the point of the frame:
+
+| When | Where in the frame | The picture (`ReadPicture`, `WritePicture`) |
+| --- | --- | --- |
+| **Before Rendering** (the default) | before anything is drawn: every shader reads what it makes this frame | none |
+| **Before Post** | the picture lit and cleaned of noise, at its full size, before exposure, bloom, colour grading and tone mapping | light: linear, any brightness (as lights and emission are set) |
+| **After Post** | the finished picture, before the project's Post shader and the interface | the colours as shown: 0 to 1, encoded for the screen |
+
+`screen` (a `[Kernel]`'s grid, a `[Texture]`'s size) means the picture's size at the two later
+points, and the size the frame is rendered at before rendering. The two later points run only in the
+final picture (not in the debug views); Before Post doesn't run in the reference renderer (its
+picture is a running average).
+
+What a kernel can call, besides its own textures and buffers:
+
+| Call | What it gives |
+| --- | --- |
+| `FrameSurface FrameSurfaceAt(float2 uv)` | what the camera sees at `uv` (0, 0 the picture's top left): `hit` (false for the sky, and always Before Rendering), `position` (world, metres), `normal`, `depth` (metres along the view), `roughness` |
+| `uint2 PictureSize()` | the picture's size in pixels (0 Before Rendering) |
+| `float4 ReadPicture(uint2 pixel)` | a pixel of the picture (black Before Rendering and past the edges) |
+| `void WritePicture(uint2 pixel, float4 color)` | writes one (nothing Before Rendering; a NaN or infinity is dropped; Before Post negative light becomes 0, After Post colours are kept to 0 to 1) |
+| `SceneHit TraceScene(float3 origin, float3 direction, float maxDistance)` | a ray against the scene's meshes, at every point: `hit`, `distance` (metres), `position`, `normal` (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles |
+
+- Read a pixel and write the same pixel in one kernel, as the recipe below does. A kernel that reads
+  pixels other threads write (a blur) gets whichever came first: copy the picture into a texture of
+  your own in one kernel, then read that in the next.
+- `FrameSurfaceAt` reads the frame at the size it is rendered at, which can be smaller than the
+  picture: neighbouring pixels can share a surface.
+- A ray costs about as much as one of the renderer's: thousands per frame are cheap, one per pixel at
+  1920 x 1080 is about 2 million (measure: the pass's Stats row).
+
+### A recipe: a scanner pulse
+
+A ring of light that sweeps out from a GameObject across everything it can see, then starts again.
+One kernel, over the picture, at **Before Post** (so the ring's light is exposed, bloomed and tone
+mapped with the rest). For each pixel it finds the surface the camera sees there, how far that is from
+the GameObject, and lights it on the ring, if a ray from the surface back to the GameObject meets
+nothing on the way:
+
+```hlsl
+// [Shader] name "Scanner Pulse" model Compute
+// [Kernel] Pulse over screen
+// [Property] color Color = (0.2, 0.8, 1.0) "Colour"
+// [Property] float Brightness = 4 range(0, 50) "Brightness"
+// [Property] float Speed = 10 range(0.1, 100) "Speed (m/s)"
+// [Property] float Reach = 40 range(1, 500) "Reach (m)"
+// [Property] float Width = 0.5 range(0.05, 5) "Ring Width (m)"
+
+void Pulse(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const FrameSurface surface = FrameSurfaceAt(input.uv);
+    if (!surface.hit)
+        return;
+    // The ring's distance from the GameObject now: out to Reach, then from the middle again.
+    const float ring = frac(input.time * Speed / Reach) * Reach;
+    const float away = distance(surface.position, input.position);
+    const float onRing = 1.0 - saturate(abs(away - ring) / Width);
+    if (onRing <= 0.0)
+        return;
+    // Only what the GameObject can see: a ray from the surface (lifted off it a little) back to it.
+    const float3 from = surface.position + surface.normal * 0.02;
+    const float3 back = input.position - from;
+    if (TraceScene(from, back, length(back) - 0.05).hit)
+        return;
+    const float fade = 1.0 - ring / Reach;
+    WritePicture(input.id.xy, ReadPicture(input.id.xy) + float4(Color * Brightness * onRing * fade, 0.0));
+}
+```
+
+Then: an empty GameObject where the pulse starts (a mesh on it would block its own rays), with a
+Compute Pass using **Scanner Pulse** and **When** set to **Before Post**. The ring runs in the editor
+too. **Brightness** is light, so how bright it looks depends on the exposure.
+
+### Reading what it made: `ComputeTexture(Name)`
+
+Any shader of the project (a surface shader, a decal's, a particles', a Post shader, another Compute
+shader) reads a Compute shader's texture with `ComputeTexture(Name)`: a texture, read as a texture
+property is (`SampleTexture(ComputeTexture(Name), input)` at the surface's own texture coordinates,
+or `SampleTextureLevel(ComputeTexture(Name), uv, 0)` anywhere). It is black until the pass has run.
+
+- The name is the texture's own, so give each Compute shader's textures names no other one uses: two
+  with the same name, the first shader's wins (the Console says so). An `r32ui` texture can't be read
+  this way (whole numbers, not colours).
+- A kernel reads its **own** textures by name, not with `ComputeTexture`.
+- If two Compute Passes run the same shader, each has its own textures; `ComputeTexture` reads the
+  first one's.
+- A Sky or Clouds shader sees a change only when the sky is drawn again (every frame for an
+  `animated` one).
+
+### Cost, and what isn't there yet
+
+- **Cost**: what its kernels do, over how many cells. Each pass is a row of its own in the Stats
+  panel, `Compute: <shader's name>`; View > Debug > Measurements > **No Compute Passes** stops them
+  all, to compare (what they made stays as it was). Its textures and buffers are in the Memory list,
+  under Compute passes. A pass with nothing on runs nothing.
+- **A kernel that never ends** (a loop that doesn't stop) stalls the graphics card until its driver
+  resets it, which can close the editor. Save often while writing loops.
+- A save of any shader of the project compiles the kernels again (each kernel is a small program of
+  its own); what a pass made carries on through it while its [Texture] and [Buffer] lines stay the
+  same, and its `once` kernels run again.
+- **From the game's code**: `ray::ComputePass` sets a pass's settings, starts it afresh and reads its
+  textures and buffers back (`docs/code.md`, "Compute Pass").
+- **Not yet** (decision 0024's later phase): meshes made by a pass; the frame's motion (which way each pixel moved).
+
 ## Surface effects (`model SurfaceEffect`)
 *(2026-11-26.)* A **surface effect** is a step after every surface's own shader. Each surface's
 shader (Standard, Terrain, Tree Bark, one of yours) works out its colour, roughness, normal and

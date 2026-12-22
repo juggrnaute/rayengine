@@ -1,12 +1,15 @@
 # Third-party components
 
-RayEngine's own code has no license yet (the choice is pending). Everything below lives under
+RayEngine's own code is under the Apache License 2.0 (`LICENSE`). Everything below lives under
 `external/` as git submodules (or is downloaded at configure time), fetched from its
 original repository and never modified or committed into this repository.
 
 | Component | Path | Source | License |
 | --- | --- | --- | --- |
 | Donut (with NVRHI, ShaderMake, GLFW, ImGui, stb, cgltf) | `external/donut` | github.com/NVIDIA-RTX/Donut | MIT (bundled libraries keep their own permissive licenses) |
+| NRI (NVIDIA's open-source Render Interface; Mac builds only: the graphics layer's link to Metal) | `external/nri` | github.com/NVIDIA-RTX/NRI (commit b44e83e, 2026-12-21) | MIT |
+| metal-cpp (Mac builds only: Apple's C++ headers for Metal, compiled into NRI; fetched by NRI's build) | downloaded into the build folder | Apple's metal-cpp | Apache 2.0 |
+| Metal Shader Converter (Mac builds only: Apple's library that turns the shaders into Metal's, `libmetalirconverter.dylib`, version 4.0 beta 4, shipped exactly as Apple made and signed it) | not in the repository: from Apple's installer, `/usr/local/lib` | developer.apple.com/metal/shader-converter | Apple's own licence, not open source: section 2.B allows passing the library on, for shader conversion only (`licenses/Apple-Metal-Shader-Converter-LICENSE.rtf`, with Apple's acknowledgements beside it) |
 | doctest (tests only, not shipped) | `external/doctest` | github.com/doctest/doctest (v2.5.3) | MIT |
 | cpp-httplib (the editor's MCP server: HTTP on this machine) | `external/cpp-httplib` | github.com/yhirose/cpp-httplib (v0.58.0) | MIT |
 | md4c (Markdown to HTML for the reference page; tests only, not shipped) | `external/md4c` | github.com/mity/md4c (release-0.5.3) | MIT |

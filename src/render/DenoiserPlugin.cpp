@@ -4,6 +4,9 @@
 #include "render/DenoiserPlugin.h"
 
 #include "DenoiserParameters.h"
+#ifdef __APPLE__
+#include "render/mac/MetalFx.h"
+#endif
 
 #include "LogFile.h"
 
@@ -167,6 +170,8 @@ namespace ray
         std::error_code ec;
 #if defined(_WIN32)
         const char* extension = ".dll";
+#elif defined(__APPLE__)
+        const char* extension = ".dylib";
 #else
         const char* extension = ".so";
 #endif
@@ -341,7 +346,7 @@ namespace ray
         if (mode == m_askedMode && all(m_askedOutput == uint2(outputWidth, outputHeight)))
             return m_answer;
         uint2 size = ScaledRenderSize(mode, outputWidth, outputHeight);
-        if (m_available && m_plugin->RenderSize)
+        if (m_available && m_plugin && m_plugin->RenderSize)
         {
             uint32_t width = 0, height = 0;
             // (Within the output and above nothing: anything else, the engine's scale.)
@@ -400,6 +405,10 @@ namespace ray
     {
         g_plugin.reset();
         g_offered.reset();
+#ifdef __APPLE__
+        (void)folder, (void)api, (void)windowed, (void)verbose, (void)preset;
+        g_plugin = mac::MakeMetalFx();
+#else
         for (const std::filesystem::path& path : DenoiserPlugin::Find(folder))
         {
             std::string said;
@@ -423,6 +432,7 @@ namespace ray
             g_plugin = std::move(plugin);
             return;   // (one at most)
         }
+#endif
     }
 
     DenoiserPlugin* LoadedDenoiserPlugin()

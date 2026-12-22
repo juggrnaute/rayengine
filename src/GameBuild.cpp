@@ -5,6 +5,7 @@
 
 #include "GameIcon.h"
 #include "GamePack.h"
+#include "MacApp.h"
 #include "render/DenoiserPlugin.h"
 #include "play/CodeBuild.h"
 #include "play/GameCode.h"
@@ -60,6 +61,43 @@ namespace ray
                     files.push_back({ it->path(), to / it->path().lexically_relative(from) });
         }
 
+        // A game built here before: its pack in the folder, or on a Mac inside an app in it.
+        bool HasBuiltGame(const fs::path& output)
+        {
+            std::error_code ec;
+#ifdef __APPLE__
+            for (const auto& entry : fs::directory_iterator(output, ec))
+                if (entry.path().extension() == ".app" && fs::exists(entry.path() / "Contents" / "Resources" / kGamePackName, ec))
+                    return true;
+            return false;
+#else
+            return fs::exists(output / kGamePackName, ec);
+#endif
+        }
+
+        // Nothing in it (but the file Finder leaves in every folder it shows).
+        bool IsEmptyFolder(const fs::path& folder)
+        {
+            std::error_code ec;
+            for (const auto& entry : fs::directory_iterator(folder, ec))
+                if (entry.path().filename() != ".DS_Store")
+                    return false;
+            return !ec;
+        }
+
+        // An engine's program or library: beside its resources in a build folder, in its app's MacOS and Frameworks otherwise.
+        fs::path EngineBinary(const fs::path& engineFolder, const std::string& name)
+        {
+            std::error_code ec;
+#ifdef __APPLE__
+            for (const char* folder : { "MacOS", "Frameworks" })
+                if (const fs::path inApp = engineFolder.parent_path() / folder / name;
+                    engineFolder.filename() == "Resources" && fs::is_regular_file(inApp, ec))
+                    return inApp;
+#endif
+            return engineFolder / name;
+        }
+
         double Megabytes(uintmax_t bytes) { return double(bytes) / (1024.0 * 1024.0); }
     }
 
@@ -113,10 +151,21 @@ namespace ray
             error = ToUtf8(output) + " is a file, not a folder.";
             return false;
         }
-        if (fs::is_empty(output, ec) || fs::exists(output / kGamePackName, ec))
+        if (IsEmptyFolder(output) || HasBuiltGame(output))
             return true;
         error = ToUtf8(output) + " has other files in it. Build into an empty or new folder (or one a game was built into before).";
         return false;
+    }
+
+    GameLayout GameLayoutFor(const fs::path& output, const std::string& programName)
+    {
+#ifdef __APPLE__
+        const fs::path app = output / (programName + ".app");
+        return { app, app / MacAppPath(programName, programName), app / "Contents" / "Resources" };
+#else
+        const fs::path program = output / (programName + kProgramSuffix);
+        return { program, program, output };
+#endif
     }
 
     bool GameNeedsEngineFile(const fs::path& to)
@@ -134,6 +183,9 @@ namespace ray
                 || (file.size() >= 14 && file.compare(file.size() - 14, 14, "testplugin.dll") == 0))
                 return false;
         }
+        // The shader tool's notes on what it compiled: only for compiling again, and they name this computer's folders.
+        if (name.string().rfind(".shadermake", 0) == 0)
+            return false;
         // DirectX 12's debug layer: only for --debug, which a game's players don't use.
         if (path == "d3d12/d3d12sdklayers.dll")
             return false;
@@ -155,7 +207,7 @@ namespace ray
     {
         std::vector<GameFileCopy> files;
         std::error_code ec;
-        const fs::path player = engineFolder / (std::string("RayPlayer") + kProgramSuffix);
+        const fs::path player = EngineBinary(engineFolder, std::string("RayPlayer") + kProgramSuffix);
         if (fs::is_regular_file(player, ec))
             files.push_back({ player, programName + kProgramSuffix });
         else
@@ -169,6 +221,17 @@ namespace ray
             if (extension == ".dll" && entry.is_regular_file(ec) && entry.path().stem() != "TestCode")
                 files.push_back({ entry.path(), entry.path().filename() });
         }
+        // The Mac's graphics (cmake/MacNri.cmake): the player doesn't start without them.
+#ifdef __APPLE__
+        for (const char* library : { "libNRI.dylib", kAppleShaderConverter })
+        {
+            const fs::path from = EngineBinary(engineFolder, library);
+            if (fs::is_regular_file(from, ec))
+                files.push_back({ from, library });
+            else
+                missing.push_back("the graphics library (" + ToUtf8(from) + "): build the RayPlayer target");
+        }
+#endif
         // FSR 3.1 on Linux (cmake/FsrLinux.cmake): the one library of the engine's own there.
         if (fs::is_regular_file(engineFolder / "libray_fsr31.so", ec))
             files.push_back({ engineFolder / "libray_fsr31.so", "libray_fsr31.so" });
@@ -223,6 +286,7 @@ namespace ray
             return 1;
         }
         const std::string programName = GameProgramName(project->GameName());
+        const GameLayout layout = GameLayoutFor(output, programName);
         out << "Building " << project->GameName() << " into " << ToUtf8(output) << "\n";
         std::vector<std::string> missing, warnings;
         const std::vector<GameFileCopy> engineFiles = EngineFilesForGame(settings.engineFolder, settings.sourceFolder, programName, missing, warnings);
@@ -245,16 +309,16 @@ namespace ray
         // A denoiser plugin left in the game's folder by an earlier build, when none is installed now: removed, so
         // the game doesn't go on loading it and showing its maker's line (2026-12-08: a game built after the
         // plugin was taken out still had both).
-        if (!DenoiserPluginInstalled(settings.engineFolder / "plugins") && fs::is_directory(output / "plugins", ec))
+        if (!DenoiserPluginInstalled(settings.engineFolder / "plugins") && fs::is_directory(layout.data / "plugins", ec))
         {
-            fs::remove_all(output / "plugins", ec);
+            fs::remove_all(layout.data / "plugins", ec);
             out << "Removed the denoiser plugin an earlier build left in the game's folder (none is installed now).\n";
         }
 
         // The game's licenses folder made afresh: only the notices of what the engine holds now, not those an
         // earlier build of the game copied in for software since removed.
         if (fs::is_directory(settings.engineFolder / "licenses", ec))
-            fs::remove_all(output / "licenses", ec);
+            fs::remove_all(layout.data / "licenses", ec);
 
         // 1. The code, built for the game in a folder of its own (the editor's build, building on
         // save, isn't disturbed; and the game gets the code as it is now, not as last built).
@@ -299,6 +363,22 @@ namespace ray
             }
         }
 
+#ifdef __APPLE__
+        // (An app is made afresh: whatever an earlier build left in it would be signed as part of this one.)
+        if (fs::exists(layout.shown, ec) && !fs::exists(layout.data / kGamePackName, ec))
+        {
+            out << "The game wasn't built: " << ToUtf8(layout.shown) << " is there already, and isn't a game built here.\n";
+            return 1;
+        }
+        fs::remove_all(layout.shown, ec);
+        if (ec)
+        {
+            out << "The game wasn't built: couldn't replace " << ToUtf8(layout.shown) << " (" << ec.message() << ").\n";
+            return 1;
+        }
+#endif
+        fs::create_directories(layout.data, ec);
+
         // 3. The game's data.
         out << "Packing the game's data...\n";
         out.flush();
@@ -306,8 +386,11 @@ namespace ray
         packing.useOf = settings.textureUse;
         packing.packsOf = settings.texturePacks;
         packing.pluginNotice = InstalledDenoiserPluginNotice(settings.engineFolder / "plugins");   // (copied into the game above)
-        if (!WriteGamePack(project->Root(), output / kGamePackName, out, error, packing))
+        if (!WriteGamePack(project->Root(), layout.data / kGamePackName, out, error, packing))
         {
+#ifdef __APPLE__
+            fs::remove_all(layout.shown, ec);   // (half an app, without a pack, would stop the next build)
+#endif
             out << "The game wasn't built: " << error << "\n";
             return 1;
         }
@@ -318,7 +401,11 @@ namespace ray
         uintmax_t engineBytes = 0;
         for (const GameFileCopy& file : engineFiles)
         {
+#ifdef __APPLE__
+            const fs::path to = layout.shown / MacAppPath(file.to, programName);
+#else
             const fs::path to = output / file.to;
+#endif
             fs::create_directories(to.parent_path(), ec);
             if (!fs::copy_file(file.from, to, fs::copy_options::overwrite_existing, ec))
             {
@@ -333,14 +420,14 @@ namespace ray
         // (No EULA.txt: a game's terms are its maker's. The engine's parts in it are under RayEngine's licence, Apache 2.0,
         // whose text and notice are in licenses/ with the rest: 2026-12-13, decision 0022. An EULA.txt a build from
         // before then left in the folder is removed.)
-        fs::remove(output / "EULA.txt", ec);
+        fs::remove(layout.data / "EULA.txt", ec);
 
         // (Credits.txt, with the credits NVIDIA's licence asks for where there's no credits screen, its
         // supplement 7.1(c), was written with the pack: project/LicenseReport.h.)
 
         // 5. The code beside the pack, where the player looks for it; a game built before with code
         // that has none now loses it.
-        const fs::path codeInGame = output / GameCode::LibraryFileName();
+        const fs::path codeInGame = layout.data / GameCode::LibraryFileName();
         if (!library.empty())
         {
             if (!fs::copy_file(library, codeInGame, fs::copy_options::overwrite_existing, ec))
@@ -353,29 +440,70 @@ namespace ray
             fs::remove(codeInGame, ec);
 
         // 6. The icon (Build Settings), in place of the engine's.
-        const fs::path program = output / (programName + kProgramSuffix);
+        const fs::path& program = layout.program;
+#ifdef __APPLE__
+        bool hasIcon = fs::copy_file(settings.engineFolder / "RayEngine.icns", layout.data / "Game.icns", ec);
+#endif
         if (!project->GameIcon().IsNull())
         {
             AssetDatabase assets(project->AssetsFolder(), project->CacheFolder() / "AssetHashes.json");
             assets.Refresh();
             const AssetRecord* icon = assets.Find(project->GameIcon());
+#ifndef __APPLE__
             std::vector<IconImage> images;
+#endif
             if (!icon)
                 out << "Warning: the game's icon (Build Settings) isn't in the project any more: the engine's icon is used.\n";
+#ifdef __APPLE__
+            else if (const std::vector<uint8_t> bytes = LoadMacIcon(project->AssetsFolder() / FromUtf8(icon->path), error); bytes.empty())
+                out << "Warning: " << error << ": the engine's icon is used.\n";
+            else
+            {
+                std::ofstream file(layout.data / "Game.icns", std::ios::binary | std::ios::trunc);
+                file.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+                hasIcon = bool(file);
+                out << "Icon: " << icon->path << ".\n";
+            }
+#else
             else if ((images = LoadIconImages(project->AssetsFolder() / FromUtf8(icon->path), error)).empty())
                 out << "Warning: " << error << ": the engine's icon is used.\n";
             else if (!SetProgramIcon(program, images, error))
                 out << "Warning: " << error << ": the engine's icon is used.\n";
             else
                 out << "Icon: " << icon->path << ".\n";
+#endif
         }
+
+#ifdef __APPLE__
+        // 7. What makes the folder an app, then its signature, last: nothing in it may change afterwards.
+        {
+            std::ofstream plist(layout.shown / "Contents" / "Info.plist", std::ios::binary | std::ios::trunc);
+            plist << MacGameInfoPlist(project->GameName(), programName, hasIcon);
+            plist.close();
+            if (!plist)
+            {
+                out << "The game wasn't built: couldn't write its Info.plist.\n";
+                return 1;
+            }
+        }
+        if (settings.signApp)
+        {
+            if (!settings.signApp(layout.shown, error))
+            {
+                out << "The game wasn't built: " << error << ".\n";
+                return 1;
+            }
+            out << "Signed on this Mac, without an Apple developer account: on another Mac, the first start has to be allowed in "
+                   "System Settings > Privacy & Security.\n";
+        }
+#endif
 
         uintmax_t total = 0;
         for (auto it = fs::recursive_directory_iterator(output, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
             if (it->is_regular_file(ec))
                 total += it->file_size(ec);
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-        out << "Built " << project->GameName() << " in " << int(seconds + 0.5) << " s: " << ToUtf8(program) << " ("
+        out << "Built " << project->GameName() << " in " << int(seconds + 0.5) << " s: " << ToUtf8(layout.shown) << " ("
             << int(Megabytes(total) + 0.5) << " MB in all).\n";
         return 0;
     }

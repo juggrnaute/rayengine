@@ -8,7 +8,7 @@
 
 namespace ray
 {
-    // Whether this system has one: Windows; Linux with zenity or kdialog installed (FolderPickerProgram.h).
+    // Whether this system has one: Windows and the Mac; Linux with zenity or kdialog installed (FolderPickerProgram.h).
     // Without one the editor asks for the path as text.
     bool HasFolderDialog();
     // The folder chosen, or nothing (cancelled, or no picker here). `start`: where it opens.

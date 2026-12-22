@@ -108,6 +108,7 @@ namespace ray
         m_world.component<ToneMapping>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<Bloom>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<PostShader>().add(flecs::OnInstantiate, flecs::Inherit);
+        m_world.component<ComputePass>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<SurfaceEffect>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<SoundSource>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<SoundListener>().add(flecs::OnInstantiate, flecs::Inherit);

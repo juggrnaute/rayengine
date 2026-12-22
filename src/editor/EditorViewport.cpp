@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/ScenePost.h"
+#include "SystemWords.h"
 #include "editor/Editor.h"
 #include "project/AssetMeta.h"
 #include "scene/UiComponents.h"
@@ -92,14 +93,14 @@ namespace ray
         if (button("View", !brush && m_tool == GizmoTool::View, "View tool (Q): no gizmo, just look around"))
             tool(GizmoTool::View);
         if (button("Move", !brush && m_tool == GizmoTool::Move,
-                "Move tool (W). Hold Ctrl to snap to steps; Ctrl+Shift while dragging the handle puts the pivot on the surface under the cursor"))
+                "Move tool (W). Hold " RAY_CTRL " to snap to steps; " RAY_CTRL "+Shift while dragging the handle puts the pivot on the surface under the cursor"))
             tool(GizmoTool::Move);
-        if (button("Rotate", !brush && m_tool == GizmoTool::Rotate, "Rotate tool (E). Hold Ctrl to snap"))
+        if (button("Rotate", !brush && m_tool == GizmoTool::Rotate, "Rotate tool (E). Hold " RAY_CTRL " to snap"))
             tool(GizmoTool::Rotate);
-        if (button("Scale", !brush && m_tool == GizmoTool::Scale, "Scale tool (R). Hold Ctrl to snap"))
+        if (button("Scale", !brush && m_tool == GizmoTool::Scale, "Scale tool (R). Hold " RAY_CTRL " to snap"))
             tool(GizmoTool::Scale);
         if (button("Fly", m_flyTool,
-                "Fly tool (G): fly the camera through the scene. Mouse looks, WASD moves, Space/E up, Ctrl/Q down, Shift faster, "
+                "Fly tool (G): fly the camera through the scene. Mouse looks, WASD moves, Space/E up, " RAY_CTRL "/Q down, Shift faster, "
                 "scroll sets the speed. Esc or G stops flying (the camera stays there)"))
             SetFlyTool(true);
         if (button("Scatter", m_scatterTool, "Scatter brush (B): paint prefabs onto surfaces; Shift erases. Its settings are in the Scatter panel"))
@@ -131,9 +132,9 @@ namespace ray
             if (accent)
                 ImGui::PopStyleColor();
             ImGui::EndDisabled();
-            ImGui::SetItemTooltip(m_playing ? "Stop playing (Ctrl+P): everything the game changed goes back as it was. Click the Scene to "
+            ImGui::SetItemTooltip(m_playing ? "Stop playing (" RAY_CTRL "+P): everything the game changed goes back as it was. Click the Scene to "
                                               "give the game the mouse and keys; Esc frees them."
-                : CanPlay() ? "Play (Ctrl+P): run the project's code (its systems) on the scene; Stop puts everything back. "
+                : CanPlay() ? "Play (" RAY_CTRL "+P): run the project's code (its systems) on the scene; Stop puts everything back. "
                               "Click the Scene to give the game the mouse and keys; Esc frees them."
                 : "Open a scene to play it (not in prefab mode)");
             // Mute, beside Play: the editor silent (the game's sounds and the Inspector's preview).

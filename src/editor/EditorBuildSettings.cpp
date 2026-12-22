@@ -6,6 +6,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/DenoiserPlugin.h"
+#include "ProgramFolder.h"
 #include "editor/Editor.h"
 
 #include "EngineLaunch.h"
@@ -483,7 +484,7 @@ namespace ray
         else if (m_viewer.GameScenes().empty())
             blocked = "Add the game's scenes first (the Scenes tab).";
         else
-            CheckGameFolder(FromUtf8(m_gameBuildFolder), project, donut::app::GetDirectoryWithExecutable(), blocked);
+            CheckGameFolder(FromUtf8(m_gameBuildFolder), project, ResourceFolder(), blocked);
         if (std::exchange(m_buildGameAsked, false) && blocked.empty() && !running)
             StartGameBuild();
         ImGui::PushTextWrapPos(0.f);
@@ -516,7 +517,7 @@ namespace ray
                 if (ImGui::Button("Show in Explorer"))
                 {
                     std::string error;
-                    if (!RevealInFileBrowser(m_gameBuildProgram, error))
+                    if (!RevealInFileBrowser(m_gameBuildShown, error))
                         donut::log::error("Couldn't show the game: %s", error.c_str());
                 }
             }
@@ -548,7 +549,7 @@ namespace ray
             return;
         const std::string folder = m_gameBuildFolder;
         std::string error;
-        if (!CheckGameFolder(FromUtf8(folder), project, donut::app::GetDirectoryWithExecutable(), error))
+        if (!CheckGameFolder(FromUtf8(folder), project, ResourceFolder(), error))
         {
             donut::log::error("%s", error.c_str());
             return;
@@ -557,11 +558,9 @@ namespace ray
             file << folder << "\n";
         m_gameBuildLog.clear();
         m_gameBuildResult.reset();
-        m_gameBuildProgram = FromUtf8(folder) / (GameProgramName(m_viewer.GameName())
-#ifdef _WIN32
-            + ".exe"
-#endif
-        );
+        const GameLayout layout = GameLayoutFor(FromUtf8(folder), GameProgramName(m_viewer.GameName()));
+        m_gameBuildProgram = layout.program;
+        m_gameBuildShown = layout.shown;
         donut::log::info("Building the game into %s", folder.c_str());
         m_gameBuild.Start(BackgroundCommand::ThisProgram(), { "--project", ToUtf8(project), "--build-game", folder });
     }

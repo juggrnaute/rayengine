@@ -51,6 +51,9 @@ namespace ray
                         // that shader worked out (surface effects, 2026-11-26: weather without copies of
                         // the library's shaders); a `void SurfaceEffect(SurfaceInput input, inout SurfaceOutput o)`
                         // function, used by a Surface Effect component
+        Compute,        // not a surface: GPU work of the project's own (decision 0024): kernels it lists,
+                        // each a `void Name(ComputeInput input)` function run over a grid, on textures and
+                        // buffers the engine keeps for it; used by a Compute Pass component
     };
 
     // How many 32-bit words a Clouds shader's block may take (its number, a spare word, then its
@@ -61,7 +64,8 @@ namespace ray
     inline bool IsSurfaceModel(ShadingModel model)
     {
         return model != ShadingModel::Sky && model != ShadingModel::Clouds && model != ShadingModel::Particles
-            && model != ShadingModel::Decal && model != ShadingModel::Post && model != ShadingModel::SurfaceEffect;
+            && model != ShadingModel::Decal && model != ShadingModel::Post && model != ShadingModel::SurfaceEffect
+            && model != ShadingModel::Compute;
     }
 
     // A [Preset] name for a field of the component a Particles shader sits on rather than one of the
@@ -168,6 +172,48 @@ namespace ray
         std::vector<std::pair<std::string, donut::math::float3>> values;
     };
 
+    // ---- A Compute shader's own lines (decision 0024) ----
+    // A texture the engine makes for a Compute shader and keeps from frame to frame:
+    //   // [Texture] Height rg16f 512 512       (or `screen` for the picture's size)
+    // Its kernels read and write it by name (an RWTexture2D); every shader of the project reads it with
+    // ComputeTexture(Height) (not an r32ui one: it holds whole numbers, not something to sample).
+    enum class ComputeFormat { R32F, RG32F, RGBA32F, R16F, RG16F, RGBA16F, RGBA8, R32UI };
+    struct ComputeTexture
+    {
+        std::string name;
+        ComputeFormat format = ComputeFormat::RGBA16F;
+        bool screen = false;                // the picture's size (made again when it changes)
+        uint32_t width = 0, height = 0;     // else this
+    };
+    // A buffer of numbers, the same way: // [Buffer] Points float4 4096   (an RWStructuredBuffer)
+    enum class ComputeElement { Float, Float2, Float3, Float4, Uint, Uint2, Uint3, Uint4, Int, Int2, Int3, Int4 };
+    struct ComputeBuffer
+    {
+        std::string name;
+        ComputeElement element = ComputeElement::Float4;
+        uint32_t count = 0;
+    };
+    // A kernel: // [Kernel] Step over Height [threads 8 8] [once]
+    // run over a resource's texels or elements, `screen` (the picture's pixels), a count (`over 1024`)
+    // or a size (`over 256x256`). In the order listed, each finished before the next starts. `once`:
+    // only when the pass starts or its settings change.
+    struct ComputeKernel
+    {
+        std::string name;
+        std::string over;                   // a resource's name, or "screen"; empty: the size below
+        uint32_t sizeX = 0, sizeY = 1;      // `over 1024` / `over 256x256`
+        uint32_t threads[3] = { 0, 0, 0 };  // 0: the default (64 for a line, 8 by 8 for a picture)
+        bool once = false;
+    };
+    // How many of each a Compute shader may have (its textures and buffers are bound to it in slots).
+    inline constexpr size_t kMaxComputeTextures = 8;
+    inline constexpr size_t kMaxComputeBuffers = 8;
+    inline constexpr size_t kMaxComputeKernels = 16;
+    const char* ComputeFormatName(ComputeFormat format);     // "rg16f": the header's word (and Vulkan's)
+    uint32_t ComputeFormatChannels(ComputeFormat format);
+    const char* ComputeElementName(ComputeElement element);  // "float4": the header's word (and HLSL's)
+    uint32_t ComputeElementBytes(ComputeElement element);
+
     struct ShaderHeader
     {
         std::string name;               // "Standard"
@@ -224,6 +270,16 @@ namespace ray
         bool terrain = false;
         std::vector<ShaderProperty> properties;
         std::vector<ShaderPreset> presets;
+        // A Compute shader's (model Compute; decision 0024).
+        std::vector<ComputeTexture> computeTextures;
+        std::vector<ComputeBuffer> computeBuffers;
+        std::vector<ComputeKernel> kernels;
+        [[nodiscard]] const ComputeTexture* FindComputeTexture(std::string_view name) const;
+        [[nodiscard]] const ComputeBuffer* FindComputeBuffer(std::string_view name) const;
+        // A kernel's grid size and thread group (its `over`, `threads` and the resources' sizes; a
+        // `screen` one: `screenWidth` x `screenHeight`).
+        void KernelGrid(const ComputeKernel& kernel, uint32_t screenWidth, uint32_t screenHeight, uint32_t grid[3]) const;
+        void KernelThreads(const ComputeKernel& kernel, uint32_t threads[3]) const;
 
         [[nodiscard]] const ShaderProperty* Find(std::string_view property) const;
         // Whether a property is a section's switch (shown in its heading, not as a row of its own).

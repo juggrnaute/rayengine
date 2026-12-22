@@ -170,25 +170,68 @@ namespace ray
         return images;
     }
 
-    std::vector<IconImage> LoadIconImages(const std::filesystem::path& picture, std::string& error)
+    std::vector<uint8_t> MacIconBytes(const uint8_t* rgba, int width, int height)
+    {
+        if (!rgba || width <= 0 || height <= 0)
+            return {};
+        // Each size's name in the file (those that take PNGs), and the file's: its own size included, highest byte first.
+        static constexpr struct { char name[5]; int size; } kSizes[] = { { "icp4", 16 }, { "icp5", 32 }, { "icp6", 64 }, { "ic07", 128 },
+            { "ic08", 256 }, { "ic09", 512 }, { "ic10", 1024 } };
+        const auto put = [](std::vector<uint8_t>& out, uint32_t value) {
+            for (int shift = 24; shift >= 0; shift -= 8)
+                out.push_back(uint8_t(value >> shift));
+        };
+        std::vector<uint8_t> images;
+        for (const auto& [name, size] : kSizes)
+        {
+            if (size > 256 && size > std::max(width, height))
+                break;
+            const std::vector<uint8_t> png = EncodePng(FitSquare(rgba, width, height, size), size);
+            images.insert(images.end(), name, name + 4);
+            put(images, uint32_t(png.size() + 8));
+            images.insert(images.end(), png.begin(), png.end());
+        }
+        std::vector<uint8_t> out = { 'i', 'c', 'n', 's' };
+        put(out, uint32_t(images.size() + 8));
+        out.insert(out.end(), images.begin(), images.end());
+        return out;
+    }
+
+    // The picture's pixels handed to `make`; false, with `error` saying why, if it can't be read.
+    template <typename Make>
+    static bool WithPicture(const std::filesystem::path& picture, std::string& error, Make make)
     {
         std::ifstream file(picture, std::ios::binary);
         const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
         if (bytes.empty())
         {
             error = "couldn't read " + ToUtf8(picture);
-            return {};
+            return false;
         }
         int width = 0, height = 0, channels = 0;
         stbi_uc* pixels = stbi_load_from_memory(bytes.data(), int(bytes.size()), &width, &height, &channels, 4);
         if (!pixels)
         {
             error = ToUtf8(picture.filename()) + " isn't a picture an icon can be made from (PNG, JPG, TGA or BMP)";
-            return {};
+            return false;
         }
-        std::vector<IconImage> images = MakeIconImages(pixels, width, height);
+        make(pixels, width, height);
         stbi_image_free(pixels);
+        return true;
+    }
+
+    std::vector<IconImage> LoadIconImages(const std::filesystem::path& picture, std::string& error)
+    {
+        std::vector<IconImage> images;
+        WithPicture(picture, error, [&](const uint8_t* rgba, int width, int height) { images = MakeIconImages(rgba, width, height); });
         return images;
+    }
+
+    std::vector<uint8_t> LoadMacIcon(const std::filesystem::path& picture, std::string& error)
+    {
+        std::vector<uint8_t> icon;
+        WithPicture(picture, error, [&](const uint8_t* rgba, int width, int height) { icon = MacIconBytes(rgba, width, height); });
+        return icon;
     }
 
     std::vector<uint8_t> IconFileBytes(const std::vector<IconImage>& images)

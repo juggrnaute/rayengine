@@ -3,6 +3,7 @@
 
 #include "BackgroundCommand.h"
 
+#include "ProgramFolder.h"
 #include "project/AssetMeta.h"
 
 #include <cstdio>
@@ -35,15 +36,7 @@ namespace ray
 
     std::filesystem::path BackgroundCommand::ThisProgram()
     {
-#ifdef _WIN32
-        std::wstring exe(32768, L'\0');
-        const DWORD length = GetModuleFileNameW(nullptr, exe.data(), DWORD(exe.size()));
-        exe.resize(length < exe.size() ? length : 0);
-        return std::filesystem::path(exe);
-#else
-        std::error_code ec;
-        return std::filesystem::read_symlink("/proc/self/exe", ec);
-#endif
+        return ProgramPath();
     }
 
     void BackgroundCommand::Start(const std::filesystem::path& program, const std::vector<std::string>& arguments)

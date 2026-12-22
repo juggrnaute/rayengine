@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "CrashHandler.h"
+#include "ProgramFolder.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -295,9 +296,7 @@ namespace ray
         void WriteReport(void* const* frames, int count)
         {
             struct Frame { std::string module; uintptr_t offset = 0; bool own = false; const char* name = nullptr; };
-            char program[4096] = {};
-            if (readlink("/proc/self/exe", program, sizeof program - 1) < 0)
-                program[0] = 0;
+            const std::string program = ProgramPath().string();
             Dl_info self = {};
             dladdr(reinterpret_cast<void*>(&WriteReport), &self);
             std::vector<Frame> found;
@@ -321,7 +320,7 @@ namespace ray
                     own.push_back(frame.offset);
                 found.push_back(frame);
             }
-            const Symbols symbols(program);
+            const Symbols symbols(program.c_str());
             const std::vector<std::string> lines = SourceLines(program, own);
             size_t nextOwn = 0;
             for (const Frame& frame : found)
@@ -410,6 +409,93 @@ namespace ray
             pthread_sigmask(SIG_UNBLOCK, &only, nullptr);
             _exit(128 + signal);
         }
+    }
+
+    void InstallCrashHandler()
+    {
+        // (The first call loads a library: now, not in the middle of a crash.)
+        void* unused[2];
+        backtrace(unused, 2);
+
+        stack_t stack = {};
+        stack.ss_sp = g_stack;
+        stack.ss_size = sizeof g_stack;
+        sigaltstack(&stack, nullptr);   // (the main thread's; a worker's stack overflow goes unreported)
+        struct sigaction action = {};
+        action.sa_sigaction = OnCrash;
+        action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigemptyset(&action.sa_mask);
+        for (const int signal : kSignals)
+            sigaction(signal, &action, nullptr);
+    }
+}
+#elif defined(__APPLE__)
+#include "LogFile.h"
+
+#include <atomic>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <execinfo.h>
+#include <unistd.h>
+
+// macOS writes a full report of its own for every crash, with every function named, so this only puts what happened and
+// the stack into our log, with calls that are safe in the middle of a crash, and lets macOS do the rest.
+namespace ray
+{
+    namespace
+    {
+        constexpr int kSignals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP };
+        alignas(16) char g_stack[256 * 1024];   // the handler's own: after a stack overflow the program's has no room
+        std::atomic_flag g_crashing = ATOMIC_FLAG_INIT;
+
+        const char* SignalName(int signal)
+        {
+            switch (signal)
+            {
+            case SIGSEGV: return "access violation (a bad pointer, or the stack ran out)";
+            case SIGBUS: return "bus error (a bad address, or a file that shrank while it was read)";
+            case SIGILL: return "illegal instruction";
+            case SIGFPE: return "arithmetic error";
+            case SIGABRT: return "aborted (often an assertion or an unhandled C++ exception)";
+            case SIGTRAP: return "stopped itself (a check in the program or a library failed; the lines before this may say which)";
+            default: return "signal";
+            }
+        }
+
+        void Put(int file, const char* text)
+        {
+            const ssize_t written = write(file, text, std::strlen(text));
+            (void)written;
+        }
+
+        void OnCrash(int signal, siginfo_t*, void*)
+        {
+            if (g_crashing.test_and_set())
+                for (;;)
+                    pause();   // (another thread is reporting; it ends the program)
+            WriteCrashStack(signal, STDERR_FILENO);
+            if (std::FILE* log = LogFileHandle())
+                WriteCrashStack(signal, fileno(log));
+            // Crash as it would have without this, for macOS's own report.
+            std::signal(signal, SIG_DFL);
+            sigset_t only;
+            sigemptyset(&only);
+            sigaddset(&only, signal);
+            raise(signal);
+            pthread_sigmask(SIG_UNBLOCK, &only, nullptr);
+            _exit(128 + signal);
+        }
+    }
+
+    void WriteCrashStack(int signal, int file)
+    {
+        Put(file, "\nRayEngine crashed: ");
+        Put(file, SignalName(signal));
+        Put(file, ".\nWhere it happened (most recent first; the first few are this report's own):\n");
+        void* frames[48];
+        backtrace_symbols_fd(frames, backtrace(frames, 48), file);
+        Put(file, "(macOS's own report names more: Console > Crash Reports, or ~/Library/Logs/DiagnosticReports.)\n");
     }
 
     void InstallCrashHandler()

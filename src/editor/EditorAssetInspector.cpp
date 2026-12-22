@@ -6,6 +6,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "SystemWords.h"
 #include "project/AssetSource.h"
 #include "ImportMake.h"
 #include "editor/EditorIcons.h"
@@ -461,7 +462,7 @@ namespace ray
             ImGui::TextWrapped("A font. Set it as a Text component's Font to write in it; its letters are drawn sharp at any size, "
                                "made the first time each one shows.");
         else
-            ImGui::TextDisabled("Nothing to show for this kind of file. Double-click opens it in its Windows program.");
+            ImGui::TextDisabled("Nothing to show for this kind of file. Double-click opens it in its own program.");
 
         // A held field (a drag, the colour picker) is one undo step; it ends when nothing is held.
         if (m_assetGestureOpen && !ImGui::IsAnyItemActive())
@@ -1387,7 +1388,7 @@ namespace ray
             widgets::EndProperties();
         }
         ImGui::Spacing();
-        ImGui::TextDisabled("Changes are saved to the file at once; Ctrl+Z undoes them.");
+        ImGui::TextDisabled("Changes are saved to the file at once; " RAY_CTRL "+Z undoes them.");
     }
 
     // ---- Meshes ---------------------------------------------------------------------------------

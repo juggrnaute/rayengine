@@ -17,8 +17,8 @@ namespace ray
         // the engine fills its Text), a Material Preview (no fields: the editor's, to show a material), Saved (read when saving).
         const std::set<std::string> kLeftOut = { "Terrain", "Socket", "GameCredits", "MaterialPreview", "Saved" };
         // Components with calls of their own besides their fields (Rigidbody.h, Character.h,
-        // Animator.h, ParticleEmitter.h).
-        const std::set<std::string> kWithCalls = { "Rigidbody", "Character", "NavAgent", "Animator", "ParticleEmitter", "Button", "Toggle", "Slider", "TextField", "SoundSource" };
+        // Animator.h, ParticleEmitter.h, ComputePass.h).
+        const std::set<std::string> kWithCalls = { "Rigidbody", "Character", "NavAgent", "Animator", "ParticleEmitter", "ComputePass", "Button", "Toggle", "Slider", "TextField", "SoundSource" };
         // Fields left out: changing them makes the thing again (seconds of work) rather than
         // adjusting it.
         bool LeftOutField(const std::string& type, const std::string& field)
@@ -243,7 +243,11 @@ namespace ray
                         std::string choices;
                         int i = 0;
                         for (const std::string& c : ChoiceNames(field))
-                            choices += (i ? ", " : "") + std::to_string(i++) + " " + c;
+                            {
+                            // (One step each: in one expression, compilers differ in which `i` comes first.)
+                            choices += (i ? ", " : "") + std::to_string(i) + " " + c;
+                            ++i;
+                        }
                         h += Comment("One of: " + choices + ".", in + "        ");
                     }
                     h += in + "        int " + member + " = " + std::to_string(int(field.defaults[0])) + ";\n";
