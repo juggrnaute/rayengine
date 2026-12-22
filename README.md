@@ -5,9 +5,8 @@ ray-tracing GPUs. Its features are designed for path tracing from the start: sky
 with shores and wakes, glass, terrain, particles and weather are all lit, reflected and seen through by the same
 traced light.
 
-**The documentation** is one page: in the editor, **Help > Documentation**; in the repository, `docs/reference.html`
-(open it in a browser: GitHub shows the file's HTML, not the page). It starts with what the engine is and a first
-hour with it, then every guide, the API and every component.
+BEFORE YOU START: RAYENGINE REQUIRES AN UP TO DATE GPU DRIVER AND FOR NVIDIA USERS, RAYENGINE REQUIRES A DEVELOPER PREVIEW DRIVER.
+PLEASE REVIEW THE REQUIREMENTS BELOW, AND ENSURE YOUR GPU DRIVER IS COMPATIBLE. IF YOUR DRIVER IS OUT OF DATE, RAYENGINE MAY NOT START, OR FEATURES MAY NOT WORK PROPERLY.
 
 ## Requirements
 
@@ -109,6 +108,10 @@ build\bin\RayEngine.exe --project C:\Users\you\Games\MyGame --headless --frames 
 build\bin\RayEngine.exe --project C:\Users\you\Games\MyGame --mode reference   # start in the reference path tracer
 build\bin\RayEngine.exe --help
 ```
+
+**The documentation** is one page: in the editor, **Help > Documentation**; in the repository, `docs/reference.html`
+(open it in a browser: GitHub shows the file's HTML, not the page). It starts with what the engine is and a first
+hour with it, then every guide, the API and every component.
 
 ## Measuring against the reference
 
