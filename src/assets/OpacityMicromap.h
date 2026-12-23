@@ -38,7 +38,8 @@ namespace ray
     };
     // The alpha of a PNG, TGA, JPG or BMP file's bytes (as the texture loader reads them); empty if
     // it can't be read. A file without alpha reads as fully solid.
-    AlphaImage DecodeAlpha(const void* bytes, size_t size);
+    // `channel` (0 red .. 3 alpha), inverted if asked: an opacity map's, held in the same way.
+    AlphaImage DecodeAlpha(const void* bytes, size_t size, uint32_t channel = 3, bool invert = false);
 
     // The states of a 4-state micromap's micro-triangles.
     enum class MicroState : uint8_t { Transparent = 0, Opaque = 1, UnknownTransparent = 2, UnknownOpaque = 3 };
@@ -117,9 +118,10 @@ namespace ray
             : m_reader(std::move(reader)), m_content(std::move(content)), m_settings(settings) {}
 
         // The micromaps of `triangleCount` triangles of `indices` (into `uvs`) with texture `path`'s
-        // alpha against `alphaClip`: from the cache, or baked now. Null if the image can't be read.
+        // alpha (or an opacity map's `channel`, inverted if asked) against `alphaClip`: from the cache, or baked now. Null if the
+        // image can't be read.
         std::shared_ptr<const MicromapBake> Get(const std::vector<donut::math::float2>& uvs, const uint32_t* indices,
-            size_t triangleCount, const std::string& path, float alphaClip);
+            size_t triangleCount, const std::string& path, float alphaClip, uint32_t channel = 3, bool invert = false);
 
         // Where bakes are kept on disk (a project's Cache/Micromaps), so a scene bakes once, not every
         // time it opens; named by what they're made from (the texture file's bytes, not its name).

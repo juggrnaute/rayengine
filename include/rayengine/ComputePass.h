@@ -12,6 +12,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
+#include <vector>
 
 namespace ray
 {
@@ -119,6 +121,24 @@ namespace ray
         {
             float rgb[3] = { colour.r, colour.g, colour.b };
             return rayObject != 0 && detail::g_api && detail::g_api->shaderColour(detail::g_api->engine, rayObject, "ComputePass", property, rgb, 1) != 0;
+        }
+
+        // Puts `count` elements at the start of its shader's buffer `buffer` (a [Buffer] line) before its
+        // kernels run this frame: a list for them to work through (rays to trace, places to paint). T is
+        // plain values, as many bytes as the buffer's element: float for `float`, ray::Vec3 for `float3`, a
+        // struct of a ray::Vec3 and a uint32_t for `uint4`. The rest of the buffer stays as it was, and
+        // calling it again the same frame replaces what the first call put. False (the Console says why,
+        // once) if there's no such buffer or they don't fit.
+        template <typename T> bool Write(const char* buffer, const T* elements, int count) const
+        {
+            static_assert(std::is_trivially_copyable_v<T>, "ComputePass::Write: elements of plain values only (numbers, ray::Vec3, structs of them)");
+            return rayObject != 0 && detail::g_api && count >= 0
+                && detail::g_api->computeWrite(detail::g_api->engine, rayObject, buffer, elements, uint32_t(count), uint32_t(sizeof(T))) != 0;
+        }
+        // The same, all of a std::vector.
+        template <typename T> bool Write(const char* buffer, const std::vector<T>& elements) const
+        {
+            return Write(buffer, elements.data(), int(elements.size()));
         }
 
         // Starts it afresh, before its kernels next run: its textures and buffers cleared to zero, its

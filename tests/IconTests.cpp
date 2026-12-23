@@ -26,8 +26,8 @@ TEST_CASE("Icons: each kind of asset has its icon; files the engine doesn't impo
     CHECK(IconFor(AssetType::Shader, "Glow.surface.hlsl") == Icon::Shader);
     CHECK(IconFor(AssetType::Theme, "Menu.theme") == Icon::Theme);
     CHECK(IconFor(AssetType::Font, "Inter.ttf") == Icon::Font);
-    CHECK(IconFor(AssetType::Other, "Code/PlayerMove.cpp") == Icon::Script);
-    CHECK(IconFor(AssetType::Other, "Code/Player.H") == Icon::Script);
+    CHECK(IconFor(AssetType::Code, "Code/PlayerMove.cpp") == Icon::Script);
+    CHECK(IconFor(AssetType::Code, "Code/Player.H") == Icon::Script);
     CHECK(IconFor(AssetType::Other, "LICENSE.txt") == Icon::Text);
     CHECK(IconFor(AssetType::Other, "README.md") == Icon::Text);
     CHECK(IconFor(AssetType::Other, "LICENSE") == Icon::Text);
@@ -147,7 +147,7 @@ TEST_CASE("Explorer search: by text, by kind from the menu, or t:kind typed")
     CHECK(!AssetMatchesSearch("Props/Rock.fbx", AssetType::Mesh, "rock t:prefab", Icon::None));
     CHECK(AssetMatchesSearch("Props/Rock.fbx", AssetType::Mesh, "T:MESH", Icon::None));
     CHECK(AssetMatchesSearch("Audio/Wind.wav", AssetType::Sound, "t:sound", Icon::None));
-    CHECK(AssetMatchesSearch("Code/Move.cpp", AssetType::Other, "t:code", Icon::None));
+    CHECK(AssetMatchesSearch("Code/Move.cpp", AssetType::Code, "t:code", Icon::None));
     CHECK(AssetMatchesSearch("README.md", AssetType::Other, "t:text", Icon::None));
     CHECK(AssetMatchesSearch("Look.theme", AssetType::Theme, "t:themes", Icon::None));
     CHECK(!AssetMatchesSearch("Props/Rock.prefab", AssetType::Prefab, "t:nonsense", Icon::None));

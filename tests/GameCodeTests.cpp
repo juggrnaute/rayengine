@@ -1,6 +1,6 @@
 // RayEngine - a project's code (gameplay G2): the test library (tests/code/SampleCode.cpp) loaded,
 // its components registered as value components (files, overrides, the Inspector), its systems run
-// over a scene while playing, and everything put back on Stop; building a project's Code/ folder.
+// over a scene while playing, and everything put back on Stop; building a project's code.
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
@@ -773,7 +773,7 @@ TEST_CASE("Project code: the engine's Euler angles turn the way the public Quat:
     CHECK(forward.z == doctest::Approx(0.f).epsilon(1e-5));
 }
 
-TEST_CASE("Project code: a project's Code folder is made and built" * doctest::timeout(300))
+TEST_CASE("Project code: the code files in a project's Assets are built" * doctest::timeout(300))
 {
     const std::filesystem::path project = std::filesystem::temp_directory_path() / "RayEngineTests" / "CodeProject";
     std::error_code ec;
@@ -781,14 +781,19 @@ TEST_CASE("Project code: a project's Code folder is made and built" * doctest::t
     std::filesystem::create_directories(project, ec);
     CHECK_FALSE(CodeBuild::HasCode(project));
     std::string error;
-    REQUIRE(CodeBuild::CreateCodeFolder(project, error));
-    CHECK(CodeBuild::HasCode(project));
-    CHECK_FALSE(CodeBuild::CreateCodeFolder(project, error));   // (once)
     // A new component from the Explorer (Create > Component), in a folder of its own: built below.
-    const std::filesystem::path made = CodeBuild::CreateComponentFile(project / "Code" / "Gameplay", "Health", error);
+    const std::filesystem::path made = CodeBuild::CreateComponentFile(project / "Assets" / "Gameplay", "Health", error);
     REQUIRE_MESSAGE(!made.empty(), error);
     CHECK(made.filename() == "Health.cpp");
-    CHECK(CodeBuild::CreateComponentFile(project / "Code" / "Gameplay", "Health", error).empty());   // (exists already)
+    CHECK(CodeBuild::CreateComponentFile(project / "Assets" / "Gameplay", "Health", error).empty());   // (exists already)
+    CHECK(CodeBuild::HasCode(project));
+    // In the folders the engine ignores, it isn't built: these wouldn't compile. Nor is a Code folder beside Assets.
+    for (const char* ignored : { "Assets/Old~", "Assets/.hidden", "Code" })
+    {
+        std::filesystem::create_directories(project / ignored, ec);
+        std::ofstream(project / ignored / "Not.cpp") << "not C++";
+    }
+    CHECK(CodeBuild::CodeFiles(project) == std::vector<std::filesystem::path>{ made });
 
     CodeBuild build;
     build.Start(CodeBuild::ForProject(project));
@@ -803,7 +808,7 @@ TEST_CASE("Project code: a project's Code folder is made and built" * doctest::t
 
     // A mistake: the build fails and says where.
     {
-        std::ofstream bad(project / "Code" / "Broken.cpp");
+        std::ofstream bad(project / "Assets" / "Broken.cpp");
         bad << "int Broken() { return undeclaredThing; }\n";
     }
     build.Start(CodeBuild::ForProject(project));
@@ -828,10 +833,9 @@ TEST_CASE("Project code: rebuilt code swapped in while the editor runs keeps wha
     std::error_code ec;
     std::filesystem::remove_all(project, ec);
     std::string error;
-    REQUIRE(CodeBuild::CreateCodeFolder(project, error));
-    std::filesystem::remove(project / "Code" / "Spin.cpp", ec);   // (this project has no Spin)
+    std::filesystem::create_directories(project / "Assets" / "Code", ec);
     auto write = [&](const char* text) {
-        std::ofstream file(project / "Code" / "Reloaded.cpp", std::ios::binary);
+        std::ofstream file(project / "Assets" / "Code" / "Reloaded.cpp", std::ios::binary);
         file << text;
     };
     auto build = [&]() -> std::filesystem::path {
@@ -902,27 +906,6 @@ TEST_CASE("Project code: rebuilt code swapped in while the editor runs keeps wha
     CHECK_FALSE(FindValueType("Reloaded"));
     CHECK(FindValueType("Everything"));
     std::filesystem::remove_all(project, ec);
-}
-
-TEST_CASE("Project code: saving, adding or removing a code file changes the folder's signature")
-{
-    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "RayEngineTests" / "SignatureCode";
-    std::error_code ec;
-    std::filesystem::remove_all(folder, ec);
-    std::filesystem::create_directories(folder / "Sub", ec);
-    { std::ofstream(folder / "A.cpp") << "int a;"; }
-    const uint64_t first = CodeBuild::Signature(folder);
-    CHECK(first == CodeBuild::Signature(folder));                 // (the same when nothing changed)
-    { std::ofstream(folder / "notes.txt") << "not code"; }
-    CHECK(first == CodeBuild::Signature(folder));                 // (files the build doesn't read don't count)
-    { std::ofstream(folder / "Sub" / "B.h") << "int b;"; }
-    const uint64_t added = CodeBuild::Signature(folder);
-    CHECK(added != first);
-    { std::ofstream(folder / "A.cpp") << "int a = 1234;"; }       // (saved: a new size)
-    CHECK(CodeBuild::Signature(folder) != added);
-    std::filesystem::remove(folder / "Sub" / "B.h", ec);
-    CHECK(CodeBuild::Signature(folder) != added);
-    std::filesystem::remove_all(folder, ec);
 }
 
 TEST_CASE("Project code: position and prefab fields; spawning, destroying and finding while playing, all undone by Stop")
@@ -1578,10 +1561,7 @@ TEST_CASE("Project code: --build-code builds as the editor does and says what th
     std::ostringstream none;
     CHECK(BuildCodeForAgent(project, none) == 2);   // (no code)
     std::string error;
-    REQUIRE(CodeBuild::CreateCodeFolder(project, error));
-    // (Its own component, not the starter's Spin: the test library has a Spin of its own.)
-    std::filesystem::remove(project / "Code" / "Spin.cpp", ec);
-    REQUIRE(!CodeBuild::CreateComponentFile(project / "Code", "AgentCheckThing", error).empty());
+    REQUIRE(!CodeBuild::CreateComponentFile(project / "Assets" / "Code", "AgentCheckThing", error).empty());
 
     std::ostringstream built;
     CHECK_MESSAGE(BuildCodeForAgent(project, built) == 0, built.str());
@@ -1591,7 +1571,7 @@ TEST_CASE("Project code: --build-code builds as the editor does and says what th
     CHECK_FALSE(std::filesystem::exists(project / "Cache" / "Code" / "build"));   // (the editor's own build left alone)
 
     {
-        std::ofstream bad(project / "Code" / "Broken.cpp");
+        std::ofstream bad(project / "Assets" / "Broken.cpp");
         bad << "int Broken() { return undeclaredThing; }\n";
     }
     std::ostringstream failed;
@@ -2808,7 +2788,17 @@ TEST_CASE("Game code: ray::ComputePass asks the program for a pass's resources, 
                                  out = { halves, 2, 1, 2, detail::kComputeHalf };
                                  return true;
                              },
-        [&](flecs::entity entity) { restarts += entity == a ? 1 : 100; } });
+        [&](flecs::entity entity) { restarts += entity == a ? 1 : 100; },
+        [&](flecs::entity entity, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes, std::string& error) {
+            CHECK(entity == a);
+            if (std::string(buffer) != "Rays")
+            {
+                error = "no such buffer";
+                return false;
+            }
+            CHECK(data == halves);
+            return count == 1 && elementBytes == 8;
+        } });
     runtime.Begin(s.document, s.world, nullptr);
     const detail::EngineApi* api = runtime.Api();
     detail::ComputeReadData data;
@@ -2822,6 +2812,17 @@ TEST_CASE("Game code: ray::ComputePass asks the program for a pass's resources, 
     CHECK(api->computeRead(api->engine, plain.id(), "Height", &data) == 0);   // (no Compute Pass)
     api->computeRestart(api->engine, a.id());
     CHECK(restarts == 1);
+    CHECK(api->computeWrite(api->engine, a.id(), "Rays", halves, 1, 8) == 1);
+    CHECK(api->computeWrite(api->engine, a.id(), "Nothing", halves, 1, 8) == 0);
+    CHECK(api->computeWrite(api->engine, plain.id(), "Rays", halves, 1, 8) == 0);
+    // An object as a shader names it, and back; none for one that's gone.
+    const uint32_t named = api->shaderId(api->engine, a.id());
+    CHECK(named != 0);
+    CHECK(named != api->shaderId(api->engine, plain.id()));
+    CHECK(api->objectOfShaderId(api->engine, named) == a.id());
+    CHECK(api->shaderId(api->engine, 0) == 0);
+    CHECK(api->objectOfShaderId(api->engine, 0) == 0);
+    CHECK(api->objectOfShaderId(api->engine, 0x7FFFFFF0u) == 0);
     float poke = 0.25f;
     CHECK(api->shaderValue(api->engine, a.id(), "ComputePass", "Poke", &poke, 1) == 1);
     poke = 0.f;
@@ -2875,6 +2876,71 @@ TEST_CASE("Project code: the guide's ripples recipe: a walker pokes the water wh
     runtime.Tick(1.f / 60.f, PlayInput{});
     runtime.Tick(1.f / 60.f, PlayInput{});
     CHECK(p.get<ComputePass>().settings["Poke"].asFloat() == 0.f);
+    runtime.End();
+    runtime.SetComputeHooks({});
+}
+
+TEST_CASE("Project code: the guide's guards: each look is sent, the answers come back to who asked, and none out of range")
+{
+    struct Point { float at[3]; uint32_t object; };
+    Scene s;
+    const Guid eyes = Guid::Generate(), guard = Guid::Generate(), player = Guid::Generate();
+    s.document.SetPrefab(player, "Player.prefab", PrefabWith("Player", {}));
+    const flecs::entity p = s.document.AddInstance(player, float3(0.f, 0.f, 5.f));
+    s.document.SetPrefab(eyes, "Eyes.prefab", PrefabWith("Eyes", { ComponentData{ "ComputePass#c0mp" }, ComponentData{ "Sight#5163" } }));
+    const flecs::entity e = s.document.AddInstance(eyes, float3(0.f));
+    s.document.SetPrefab(guard, "Guard.prefab", PrefabWith("Guard", { ComponentData{ "Guard#64a2" } }));
+    const flecs::entity near = s.document.AddInstance(guard, float3(0.f)), far = s.document.AddInstance(guard, float3(0.f, 0.f, -100.f)),
+                        behind = s.document.AddInstance(guard, float3(0.f, 0.f, 9.f));
+    std::string error;
+    for (const flecs::entity g : { near, far, behind })
+    {
+        REQUIRE(s.document.SetOverride(g, "Guard#64a2", "sight", Json::Value(s.document.AddressOf(e)), error));
+        REQUIRE(s.document.SetOverride(g, "Guard#64a2", "target", Json::Value(s.document.AddressOf(p)), error));
+    }
+    s.world.UpdateTransforms();
+    std::vector<Point> from, to;
+    std::vector<uint32_t> seen;   // the pretend graphics card's answers
+    GameRuntime& runtime = TestCode().runtime;
+    runtime.SetComputeHooks({ [&](flecs::entity, const char* resource, detail::ComputeReadData& out, std::string&) {
+                                 CHECK(std::string(resource) == "Seen");
+                                 if (seen.empty())
+                                     return false;
+                                 out = { seen.data(), uint32_t(seen.size() / 2), 1, 2, detail::kComputeUint };
+                                 return true;
+                             },
+        [](flecs::entity) {},
+        [&](flecs::entity entity, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes, std::string&) {
+            CHECK(entity == e);
+            REQUIRE(elementBytes == sizeof(Point));
+            const Point* points = static_cast<const Point*>(data);
+            (std::string(buffer) == "LookFrom" ? from : to).assign(points, points + count);
+            return true;
+        } });
+    runtime.Begin(s.document, s.world, &TestCode().code);
+    runtime.Tick(1.f / 60.f, PlayInput{});
+    REQUIRE(from.size() == 64);
+    REQUIRE(to.size() == 64);
+    // Only the one near enough and facing the player asks.
+    CHECK(from[0].object == uint32_t(near.id()));
+    CHECK(from[0].at[1] == doctest::Approx(1.6f));
+    CHECK(to[0].object == uint32_t(p.id()));
+    CHECK(to[0].at[2] == doctest::Approx(5.f));
+    CHECK(from[1].object == 0);
+    auto sees = [&](flecs::entity g) {
+        // (Guard as compiled: two objects, three floats, then `sees`.)
+        const uint8_t* guardBytes = static_cast<const uint8_t*>(ComponentBytes(g, "Guard"));
+        return guardBytes && guardBytes[28] != 0;
+    };
+    // Its answer arrives; an answer to one that has moved out of range since doesn't count.
+    seen = { uint32_t(near.id()), 1u, uint32_t(far.id()), 1u, 0u, 0u, 0x7FFFFFF0u, 1u };
+    runtime.Tick(1.f / 60.f, PlayInput{});
+    CHECK(sees(near));
+    CHECK_FALSE(sees(far));
+    CHECK_FALSE(sees(behind));
+    seen[1] = 0;
+    runtime.Tick(1.f / 60.f, PlayInput{});
+    CHECK_FALSE(sees(near));
     runtime.End();
     runtime.SetComputeHooks({});
 }

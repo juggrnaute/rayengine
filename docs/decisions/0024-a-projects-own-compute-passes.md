@@ -132,6 +132,15 @@ change, the old form keeps working for a release with a Console warning naming t
    copies on their way, at most 16 MB each. `once` kernels don't run again for a setting changed while playing (they
    would wipe a simulation each time the game steered it); Play, Stop and `Restart` clear every resource. A pass switched
    off keeps its resources (as the docs said; Phase 1 dropped them). The recipe: a walker's ripples, and a boat on them.
+   **Custom ray passes** (2026-12-21; branch `ray-passes`, API version 50), what was missing for the game's code to
+   trace rays: `ComputePass::Write` (a list into a [Buffer]); `SceneHit.object`, `HitIs` and `SceneFilter` (an object to
+   ignore, see-through surfaces passed); `ComputeBuffer(Name, index)` in every shader. An object is its entity's low
+   32 bits, by instance in a buffer of its own (t11: each object and where the one it hangs under is, walked up in the shader, so a
+   character's model counts as the character however deep it is), made only for shaders that trace and again only when the instance list changes. Ignoring goes on from past
+   each surface met (32 at most) rather than asking a shader about every triangle. **Holes in leaves aren't traced**: working
+   them out needs every material's shader in every kernel, so rays take cut-outs as whole or not at all. Unity's inline ray
+   tracing in compute shaders with a delayed readback is the same shape. The recipe: guards' line of sight.
+   **Next, its own project**: ray traced sound (`docs/plans/sound.md`, S5). Not planned: users' own ray tracing pipelines.
 4. **Geometry**: a pass's buffers drawn as a mesh and in the acceleration structure (the author's public roadmap:
    "runtime generated geometry").
 

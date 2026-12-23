@@ -1,4 +1,4 @@
-// RayEngine - mesh file import: glTF (.gltf, .glb) and FBX (.fbx) into MeshData.
+// RayEngine - mesh file import: glTF (.gltf, .glb), FBX (.fbx) and strands of hair (.hair) into MeshData.
 // Each file becomes one mesh in the engine's convention (see MeshData.h).
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
@@ -26,4 +26,6 @@ namespace ray
     // The format-specific importers, used by ImportMeshFile.
     bool ImportGltf(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings);
     bool ImportFbx(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings);
+    // Hair as strands (Cem Yuksel's .hair files; decision 0029): each strand a thin tube of triangles.
+    bool ImportHair(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings);
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/PathTracePass.h"
+#include "VolumeBoxes.h"
 #include "stats/GpuMemoryTally.h"
 
 #include <chrono>
@@ -56,6 +57,11 @@ namespace ray
             nvrhi::BindingLayoutItem::Texture_SRV(34),
             nvrhi::BindingLayoutItem::RawBuffer_SRV(35),
             nvrhi::BindingLayoutItem::Sampler(2),
+            // The Volumes (decision 0025, step 2): their boxes, their texture, their glow's, each one's thickest cell.
+            nvrhi::BindingLayoutItem::StructuredBuffer_SRV(36),
+            nvrhi::BindingLayoutItem::Texture_SRV(37),
+            nvrhi::BindingLayoutItem::Texture_SRV(38),
+            nvrhi::BindingLayoutItem::RawBuffer_SRV(39),
         };
         m_bindingLayout = m_device->createBindingLayout(layoutDesc);
         // The ray tracing pipeline's: the same bindings, seen by its shaders.
@@ -84,6 +90,14 @@ namespace ray
         noLights.canHaveRawViews = true;
         noLights.debugName = "PathTraceNoParticleChunks";
         m_noParticleChunks = m_device->createBuffer(noLights);
+
+        nvrhi::BufferDesc noVolumes;
+        noVolumes.byteSize = sizeof(shader::VolumeBox);
+        noVolumes.structStride = sizeof(shader::VolumeBox);
+        noVolumes.initialState = nvrhi::ResourceStates::ShaderResource;
+        noVolumes.keepInitialState = true;
+        noVolumes.debugName = "PathTraceNoVolumes";
+        m_noVolumeBoxes = m_device->createBuffer(noVolumes);
 
         // No smoke: an empty volume of one cell.
         nvrhi::TextureDesc noSmoke;
@@ -286,6 +300,15 @@ namespace ray
         const bool smoke = settings.smokeVolume && settings.smokeMost && settings.particleSmoke && settings.particleSmokeCells > 0;
         nvrhi::ITexture* smokeVolume = smoke ? settings.smokeVolume : m_noSmoke.Get();
         nvrhi::IBuffer* smokeMost = smoke ? settings.smokeMost : m_noParticleChunks.Get();
+        // The Volumes: the same. (Bound whenever they're given, so the set isn't made again as they come and go.)
+        nvrhi::IBuffer* volumeBoxes = settings.volumeBoxes ? settings.volumeBoxes : m_noVolumeBoxes.Get();
+        nvrhi::ITexture* volumeShape = settings.volumeShape ? settings.volumeShape : m_noSmoke.Get();
+        nvrhi::ITexture* volumeGlow = settings.volumeGlow ? settings.volumeGlow : m_noSmoke.Get();
+        nvrhi::IBuffer* volumeMost = settings.volumeMost ? settings.volumeMost : m_noParticleChunks.Get();
+        const bool volumes = settings.volumeCount > 0 && settings.volumeBoxes && settings.volumeShape && settings.volumeGlow && settings.volumeMost;
+        if (settings.volumesVersion != m_lastVolumesVersion)
+            m_accumulatedFrames = 0;
+        m_lastVolumesVersion = settings.volumesVersion;
         if (smoke != m_lastSmoke || (smoke && (any(settings.particleSmokeOrigin != m_lastSmokeOrigin) || any(settings.particleSmokeCell != m_lastSmokeCell))))
             m_accumulatedFrames = 0;
         m_lastSmoke = smoke;
@@ -302,7 +325,7 @@ namespace ray
         if (!m_bindingSet || (m_rtPipeline && !m_rtBindingSet) || m_boundTlas != tlas || m_boundInstances != gpuScene.GetInstanceBuffer() || m_boundLights != lights
             || m_boundLightPower != lightPower || m_boundEnvironment != environment || m_boundParticleShapes != particleShapes
             || m_boundParticlePool != particlePool || m_boundParticleChunks != particleChunks || m_boundSmokeVolume != smokeVolume
-            || m_boundSmokeMost != smokeMost)
+            || m_boundSmokeMost != smokeMost || m_boundVolumeShape != volumeShape || m_boundVolumeGlow != volumeGlow)
         {
             nvrhi::BindingSetDesc setDesc;
             setDesc.bindings = {
@@ -325,6 +348,10 @@ namespace ray
                 nvrhi::BindingSetItem::Texture_SRV(34, smokeVolume),
                 nvrhi::BindingSetItem::RawBuffer_SRV(35, smokeMost),
                 nvrhi::BindingSetItem::Sampler(2, m_smokeSampler),
+                nvrhi::BindingSetItem::StructuredBuffer_SRV(36, volumeBoxes),
+                nvrhi::BindingSetItem::Texture_SRV(37, volumeShape),
+                nvrhi::BindingSetItem::Texture_SRV(38, volumeGlow),
+                nvrhi::BindingSetItem::RawBuffer_SRV(39, volumeMost),
             };
             m_bindingSet = m_device->createBindingSet(setDesc, m_bindingLayout);
             m_rtBindingSet = m_rtPipeline ? m_device->createBindingSet(setDesc, m_rtBindingLayout) : nullptr;
@@ -338,6 +365,8 @@ namespace ray
             m_boundParticleChunks = particleChunks;
             m_boundSmokeVolume = smokeVolume;
             m_boundSmokeMost = smokeMost;
+            m_boundVolumeShape = volumeShape;
+            m_boundVolumeGlow = volumeGlow;
             m_accumulatedFrames = 0;
         }
 
@@ -373,6 +402,7 @@ namespace ray
         sceneConstants.sun = settings.sun;
         sceneConstants.localLightCount = localLightCount <= lightCount ? localLightCount : 0;
         sceneConstants.particleShapes = particles ? 1u : 0u;
+        sceneConstants.volumeCount = volumes ? settings.volumeCount : 0u;
         sceneConstants.smokeOn = smoke ? 1u : 0u;
         sceneConstants.smokeOrigin = settings.particleSmokeOrigin;
         sceneConstants.smokeCell = max(settings.particleSmokeCell, float3(1e-3f));
@@ -411,6 +441,6 @@ namespace ray
     void PathTracePass::TallyMemory(GpuMemoryTally& tally) const
     {
         tally.AddAll(memory::kReference, m_accumulation, m_output, m_noLightPower, m_noEnvironment, m_fogConstants, m_noLights,
-            m_noParticles, m_noParticleChunks, m_noSmoke);
+            m_noParticles, m_noParticleChunks, m_noSmoke, m_noVolumeBoxes);
     }
 }

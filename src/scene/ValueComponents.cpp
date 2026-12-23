@@ -53,6 +53,8 @@ namespace ray
             fog.cellSize = WholeField(type, fields, "cellSize");
             fog.sliceCount = WholeField(type, fields, "sliceCount");
             fog.raysPerCell = WholeField(type, fields, "raysPerCell");
+            fog.shader = ShaderField(fields, "shader");
+            fog.settings = ShaderSettings(fields);
             fog.present = present;
             entity.set<HeightFog>(fog);
         }
@@ -107,6 +109,15 @@ namespace ray
                         "less grain, and moving or flickering lights settle faster; the lighting pass's frame time grows "
                         "with it (memory doesn't).",
                         "", "quality=Custom" },
+                    { "shader", "Shader", ValueKind::Shader, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "Gives the fog a shape of its own. None (the default): even fog, thinning with height. Mist, the "
+                        "engine's: drifting patches with clearer air between. Or a shader file of the project's with "
+                        "`model Volume` (the shader guide, \"Volume shaders\"), which says how thick the fog is at each point, "
+                        "its colour and its glow. Large, soft shapes: detail smaller than the fog's cells (Quality) blurs away. It "
+                        "shows up to Max Distance, in what the camera sees directly: beyond, and in mirrors, the fog is even. "
+                        "Its settings show below and belong to this component (decision 0006); code changes them while playing "
+                        "(SetShaderValue). Its cost is the Stats row \"Fog: its shader\".",
+                        "Volume" },
                 },
                 &SetHeightFog,
                 [](flecs::entity entity) { entity.remove<HeightFog>(); },
@@ -1446,6 +1457,64 @@ namespace ray
             return type;
         }
 
+        const ValueType& VolumeType();
+
+        void SetVolume(flecs::entity entity, const Json::Value& fields, bool present)
+        {
+            const ValueType& type = VolumeType();
+            Volume volume;
+            volume.enabled = ToggleField(type, fields, "enabled");
+            volume.shader = ShaderField(fields, "shader");
+            volume.settings = ShaderSettings(fields);
+            volume.color = ColourField(type, fields, "color");
+            volume.density = NumberField(type, fields, "density");
+            volume.edgeFade = NumberField(type, fields, "edgeFade");
+            static constexpr uint32_t kDetails[] = { 48, 96, 128 };
+            volume.detail = kDetails[std::clamp(ChoiceField(type, fields, "detail"), 0, 2)];
+            volume.maxDistance = NumberField(type, fields, "maxDistance");
+            volume.lightsScene = ToggleField(type, fields, "lightsScene");
+            volume.present = present;
+            entity.set<Volume>(volume);
+        }
+
+        const ValueType& VolumeType()
+        {
+            static const ValueType type = {
+                "Volume",
+                "Volume",
+                {
+                    { "enabled", "Enabled", ValueKind::Toggle, { 1.f }, 0.f, 1.f, 0.f, "", "Switch the volume on or off." },
+                    { "color", "Color", ValueKind::Colour, { 0.8f, 0.8f, 0.8f }, 0.f, 1.f, 0.f, "",
+                        "How much of each color of light it scatters: near white for mist and steam, dark grey for smoke." },
+                    { "density", "Density", ValueKind::Number, { 0.5f }, 0.f, 100.f, 0.005f, "%.3f /m",
+                        "How thick it is, per metre: at 0.5 you see about 2 m into it, at 0.1 about 10 m." },
+                    { "edgeFade", "Edge Fade", ValueKind::Number, { 0.5f }, 0.f, 100.f, 0.01f, "%.2f m",
+                        "How far in from each side of the box it thins away to nothing, in metres, so the box itself doesn't show. "
+                        "The inner box drawn in the Scene view is where it's at full strength. 0: it ends at the sides." },
+                    { "detail", "Detail", ValueKind::Choice, { 1.f }, 0.f, 0.f, 0.f, "",
+                        "How fine it is: cells along the box's longest side. Low: 48; Medium: 96; High: 128. Finer takes more frame "
+                        "time to fill and to draw, and more video memory: a cube takes about 1, 7 and 17 MB, twice that if its "
+                        "shader glows. A big box has big cells: at Medium, a 20 m one's are 20 cm.",
+                        "Low|Medium|High" },
+                    { "maxDistance", "Max Distance", ValueKind::Number, { 100.f }, 1.f, 1000.f, 0.5f, "%.0f m",
+                        "Further than this from the camera it isn't there, and costs nothing; it fades out over the last part of the way." },
+                    { "lightsScene", "Lights the Scene", ValueKind::Toggle, { 1.f }, 0.f, 1.f, 0.f, "",
+                        "Whether its glow, if its shader gives it one, lights what's round it, with shadows. Off: it's only seen. "
+                        "(The Reference renderer always lights with it.)" },
+                    { "shader", "Shader", ValueKind::Shader, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "What fills the box. None: even mist. Mist, the engine's: drifting patches with clearer air between. Or a "
+                        "shader file of the project's with `model Volume` (the shader guide, \"Volume shaders\"), which says how thick "
+                        "it is at each point, its color and its glow. Its settings show below and belong to this component; code "
+                        "changes them while playing (SetShaderValue). A glow lights what's round it (Lights the Scene).",
+                        "Volume" },
+                },
+                &SetVolume,
+                [](flecs::entity entity) { entity.remove<Volume>(); },
+                [](flecs::entity entity) { return entity.owns<Volume>(); },
+            };
+            return type;
+        }
+
         const ValueType& SavedType()
         {
             static const ValueType type = {
@@ -2312,6 +2381,7 @@ namespace ray
             { "SpotLight", [](flecs::world& w) { return w.component<SpotLight>().id(); } },
             { "Terrain", [](flecs::world& w) { return w.component<Terrain>().id(); } },
             { "ToneMapping", [](flecs::world& w) { return w.component<ToneMapping>().id(); } },
+            { "Volume", [](flecs::world& w) { return w.component<Volume>().id(); } },
             { "Vignette", [](flecs::world& w) { return w.component<Vignette>().id(); } },
             { "Water", [](flecs::world& w) { return w.component<Water>().id(); } },
             { "WhiteBalance", [](flecs::world& w) { return w.component<WhiteBalance>().id(); } },
@@ -2345,7 +2415,7 @@ namespace ray
                 CloudsType(), ExposureType(), ToneMappingType(), BloomType(), PostShaderType(), ComputePassType(), SurfaceEffectType(), WhiteBalanceType(), ColourAdjustmentsType(), ChannelMixerType(),
                 LiftGammaGainType(), ShadowsMidtonesHighlightsType(), SplitToningType(), ColourLookupType(), VignetteType(),
                 ChromaticAberrationType(), FilmGrainType(), LensDistortionType(), DepthOfFieldType(), AspectRatioType(), HeatHazeType(), LensFlareType(), WindType(),
-                WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),
+                WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), VolumeType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),
                 SocketType(), ScreenType(), UiRectType(), PanelType(), UiImageType(), LabelType(), ButtonType(), ToggleType(),
                 SliderType(), ProgressBarType(), ScrollViewType(), UiListType(), ListRowType(), UiFollowType(), TextFieldType(),
                 GameCreditsType(), SoundSourceType(), SoundListenerType() };

@@ -59,14 +59,14 @@ TEST_CASE("No shipped shader or user doc names another engine")
         for (const auto& item : std::filesystem::recursive_directory_iterator(root / folder))
             if (item.is_regular_file())
                 files.push_back(item.path());
-    // What a new Code folder starts with (written into projects).
+    // What Create > Component writes into projects.
     const std::filesystem::path project = std::filesystem::temp_directory_path() / "RayEngineTests" / "ShippedCode";
     std::error_code ec;
     std::filesystem::remove_all(project, ec);
     std::string error;
-    if (CodeBuild::CreateCodeFolder(project, error))
-        for (const auto& item : std::filesystem::directory_iterator(project / "Code"))
-            files.push_back(item.path());
+    const std::filesystem::path component = CodeBuild::CreateComponentFile(project / "Assets", "ShippedThing", error);
+    REQUIRE_MESSAGE(!component.empty(), error);
+    files.push_back(component);
     // A project's AGENTS.md (agents A1).
     if (WriteAgentGuide(project, root, root / "RayEngine", true, error))
         files.push_back(project / kAgentGuideFile);

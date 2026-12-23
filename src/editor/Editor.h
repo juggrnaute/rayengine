@@ -9,6 +9,7 @@
 
 #include "assets/MaterialAsset.h"
 #include "editor/Commands.h"
+#include "project/Addons.h"
 #include "project/AssetDatabase.h"
 #include "project/AssetMeta.h"
 #include "project/LicenseReport.h"
@@ -85,15 +86,6 @@ namespace ray
             std::string path;                   // Assets-relative
             bool folder = false;
             std::vector<AssetNode> children;
-        };
-
-        // The Explorer's Code folder (EditorCode.cpp): the project's code files as a tree.
-        struct CodeNode
-        {
-            std::string name;
-            std::filesystem::path path;
-            bool folder = false;
-            std::vector<CodeNode> children;
         };
 
         void Animate(float elapsedSeconds) override;
@@ -307,6 +299,11 @@ namespace ray
         // EditorColliders.cpp (physics PH2): colliders as green wireframes in the Scene panel, the
         // selection's, or every one (View > Debug > Show All Colliders; not remembered).
         void DrawColliders(const ImVec2& origin, const ImVec2& size);
+        // Every Volume's box in the Scene panel, faintly; a selected one's brighter, with an inner one where its Edge Fade ends
+        // (decision 0025, step 2). A click on an edge selects it (there's no surface to click): VolumeEdgeAt, the one under the mouse.
+        void DrawVolumes(const ImVec2& origin, const ImVec2& size);
+        [[nodiscard]] flecs::entity VolumeEdgeAt(const ImVec2& origin, const ImVec2& size, const ImVec2& mouse);
+        void SelectClicked(flecs::entity instance);   // (an ordinary click's, Shift's and Ctrl's rules; none: a click on nothing)
         void DrawGameDebug(const ImVec2& origin, const ImVec2& size);
         bool m_showAllColliders = false;
         // Invisible dense mesh colliders' silhouettes (editor/ColliderSilhouette.h), by mesh asset, and
@@ -397,20 +394,25 @@ namespace ray
         uint64_t m_pictureAskedFrame = 0;
         char m_mcpPortText[8] = {};
         std::string m_desktopAppNote;   // (Help > Connect an Agent: how adding to the desktop app went)
-        // EditorCode.cpp: the Explorer's Code folder, beside Assets and Engine (2026-10-20).
-        void DrawCodeFolder();
-        void DrawCodeNode(const CodeNode& node);
-        void DrawCodeFolderMenu(const std::filesystem::path& folder);
-        enum class CodeAction { None, Create, Rename, Delete };
-        void StartCodeAction(CodeAction action, const std::filesystem::path& path);
-        void DrawCodePrompt();
-        CodeNode m_codeTree;
-        double m_codeTreeAt = -100.0;               // when the folder was read last (ImGui time)
-        CodeAction m_codeAction = CodeAction::None;
-        std::filesystem::path m_codeActionPath;     // the folder to create in, or the file to rename or delete
-        char m_codeName[128] = {};
-        std::string m_codeError;
-        bool m_openCodePrompt = false;
+        // EditorCode.cpp: the project's code files, assets like the rest (2026-12-22).
+        void DrawCodeMenu();                        // Open in Visual Studio, Build Code
+        void DrawCodeInspector(const AssetRecord& record);
+        void CreateComponentIn(const std::string& parent);   // asks its name, then makes the file in this folder of Assets
+        void DrawComponentPrompt();
+        std::string m_componentFolder, m_componentError;
+        char m_componentName[128] = {};
+        bool m_openComponentPrompt = false;
+        // Add-ons (EditorAddons.cpp; project/Addons.h).
+        bool TakeDroppedAddon();                    // an add-on dropped on the window: reads it, opens its prompt
+        void DrawAddonPrompt();
+        void DrawAddonNote(const std::string& folder);   // the Inspector's, for a folder that is one
+        const std::vector<Addon>& Addons();         // the project's
+        std::vector<Addon> m_addons;
+        uint64_t m_addonsVersion = UINT64_MAX;
+        std::future<AddonPackage> m_addonReading;
+        AddonPackage m_addonPackage;
+        std::string m_addonSource;
+        bool m_openAddonPrompt = false;
         bool m_captured = false;                    // the mouse flies the camera (hidden, held still)
         bool m_captureRequested = false;            // take the mouse at the Scene panel's next frame
         bool m_gameLockedBefore = false;            // the game had the cursor locked last frame (ray::Input::SetCursor)
@@ -885,7 +887,6 @@ namespace ray
         // Explorer rows outside Assets, selected and inspected by these keys: an engine shader (its
         // include) and a file under Code (its full path). The Inspector shows them read-only.
         static constexpr const char* kEngineShaderSelection = "engine-shader:";
-        static constexpr const char* kCodeFileSelection = "code:";
         bool DrawOutsideAssetInspector();
         // The Inspector's last section, greyed, for an asset (or an instance's prefab): where it came
         // from (its Source.json, docs/assets.md), its license, and the pack's license file to open.
@@ -951,6 +952,7 @@ namespace ray
         void ImportDroppedFiles(const std::vector<std::filesystem::path>& files, const std::string& name);
         // Copies dropped files into `folder` as they are (Just Copy, or Add to a folder with a source).
         // The copies' Assets-relative paths (a dropped folder's, the folder).
+        static bool HoldsCode(const std::vector<std::filesystem::path>& files);   // a .cpp among them or in their folders
         std::vector<std::string> CopyDroppedFiles(const std::vector<std::filesystem::path>& files, const std::string& folder);
         // Drafts and the showroom (EditorImport.cpp): made after the Source page, looked at until Finish
         // or Cancel.

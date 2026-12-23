@@ -3,13 +3,14 @@
 // ORM or a Mask Map works as it comes; the engine packs them into one texture), light given off from a colour and a strength times a
 // texture. Coat puts a clear lacquer layer on top (car paint, varnished wood; 0 none, with its own
 // Coat Roughness). A Height Map makes it look carved (parallax: Height is how deep its black is, in
-// metres; the shape and shadows stay flat). A Cutout material (fences, leaf cards) has holes where the base colour map's
-// alpha is below its Alpha Clip. Part of the engine's read-only library (decision 0004): Duplicate it to make your own.
+// metres; the shape and shadows stay flat). A Cutout material (fences, leaf cards) has holes where its Opacity Map, or
+// without one the base colour map's alpha, is below its Alpha Clip. Part of the engine's read-only library (decision 0004): Duplicate it to make your own.
 // Copyright (c) 2026 RayEngine contributors.
 //
-// [Shader] name "Standard" id "a4ee46f5419c42d494a2393cafcc37ab" model Standard cutout from BaseColorMap
+// [Shader] name "Standard" id "a4ee46f5419c42d494a2393cafcc37ab" model Standard cutout from BaseColorMap or OpacityMap
 // [Property] texture BaseColorMap "Base Color Map" srgb white
 // [Property] color BaseColor = (1, 1, 1) "Base Color"
+// [Property] texture OpacityMap "Opacity Map" "Where a Cutout material is solid (white) and where it has holes (black). Without one: the Base Color Map's alpha." white channel
 // [Property] texture RoughnessMap "Roughness Map" white channel
 // [Property] float Roughness = 0.5 range(0, 1) "Roughness" ignoredWith(RoughnessMap)
 // [Property] texture MetallicMap "Metallic Map" white channel
@@ -44,5 +45,5 @@ void Surface(SurfaceInput input, inout SurfaceOutput o)
 // asks (shadows and bounces too), so keep it to a texture read.
 float Opacity(SurfaceInput input)
 {
-    return SampleTexture(BaseColorMap, input).a;
+    return SampleOpacity(BaseColorMap, OpacityMap, input);
 }

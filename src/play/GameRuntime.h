@@ -240,11 +240,13 @@ namespace ray
         void SetSoundHooks(SoundHooks hooks) { m_soundHooks = std::move(hooks); }
         // Compute Passes (decision 0024, Phase 3), answered by the program (Viewer), which runs them. `read`:
         // `resource` asked for, the newest copy arrived put in `out` (false: none yet, or, with `error`, no
-        // such thing). `restart`: cleared before it next runs.
+        // such thing). `restart`: cleared before it next runs. `write`: a buffer's first elements, before it
+        // next runs (false, with `error`: no such buffer, or they don't fit).
         struct ComputeHooks
         {
             std::function<bool(flecs::entity entity, const char* resource, detail::ComputeReadData& out, std::string& error)> read;
             std::function<void(flecs::entity entity)> restart;
+            std::function<bool(flecs::entity entity, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes, std::string& error)> write;
         };
         void SetComputeHooks(ComputeHooks hooks) { m_computeHooks = std::move(hooks); }
         // The settings a Sky, Clouds, Water or Particle Emitter shader has (the Inspector's), for code
@@ -445,6 +447,9 @@ namespace ray
         static int ApiShaderValue(void* engine, uint64_t object, const char* component, const char* property, float* value, int write);
         static int ApiComputeRead(void* engine, uint64_t object, const char* resource, detail::ComputeReadData* out);
         static void ApiComputeRestart(void* engine, uint64_t object);
+        static int ApiComputeWrite(void* engine, uint64_t object, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes);
+        static uint32_t ApiShaderId(void* engine, uint64_t object);
+        static uint64_t ApiObjectOfShaderId(void* engine, uint32_t id);
         static int ApiShaderColour(void* engine, uint64_t object, const char* component, const char* property, float* rgb, int write);
         static int ShaderSetting(void* engine, uint64_t object, const char* component, const char* property, float* value, int write, bool colour);
         // An Animator's playback (made from its component if it has none yet); null if no Animator.

@@ -16,7 +16,7 @@ namespace ray
     {
         if (!CodeBuild::HasCode(projectFolder))
         {
-            out << "No code to build: " << projectFolder.string() << " has no Code/CMakeLists.txt.\n";
+            out << "No code to build: " << projectFolder.string() << " has no .cpp file in Assets.\n";
             return 2;
         }
         CodeBuild::Settings settings = CodeBuild::ForProject(projectFolder);

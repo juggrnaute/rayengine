@@ -113,6 +113,7 @@ namespace ray
             const std::string kind = EndsWith(source.property, "RoughnessMap") ? "Roughness"
                                    : EndsWith(source.property, "MetallicMap")  ? "Metallic"
                                    : EndsWith(source.property, "HeightMap")    ? "Height"
+                                   : EndsWith(source.property, "OpacityMap")   ? "Opacity"
                                                                                : source.property;
             kinds += (kinds.empty() ? "" : ", ") + kind;
         }
@@ -196,9 +197,18 @@ namespace ray
                 source.into = 3;
                 used[3] = true;
             }
+        // (An opacity map there where there's no height: its edges are what shows.)
+        TexturePackSource* opacity = nullptr;
+        for (TexturePackSource& source : sources)
+            if (!used[3] && EndsWith(source.property, "OpacityMap"))
+            {
+                opacity = &source;
+                source.into = 3;
+                used[3] = true;
+            }
         for (TexturePackSource& source : sources)
         {
-            if (EndsWith(source.property, "HeightMap"))
+            if (EndsWith(source.property, "HeightMap") || &source == opacity)
                 continue;
             uint8_t free = 0;
             while (free < 4 && used[free])

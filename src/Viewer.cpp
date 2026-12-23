@@ -15,6 +15,7 @@
 #include "project/LicenseReport.h"
 #include <rayengine/Input.h>
 #include "render/PostShaderPass.h"
+#include "render/VolumePass.h"
 #include "render/ComputePasses.h"
 #include "render/CausticsView.h"
 #include "render/BindlessTable.h"
@@ -443,6 +444,8 @@ namespace ray
             m_postShader = std::make_unique<PostShaderPass>(device, m_shaderFactory, m_bindlessLayout);
             if (!m_postShader->CreatePipeline())
                 log::warning("The Post Shader pass's shader didn't load: Post Shader components do nothing.");
+            // The scene's Volumes (decision 0025, step 2): their shader made when a scene first has one.
+            m_volumes = std::make_unique<VolumePass>(device, m_shaderFactory, m_bindlessLayout);
             // A project's own compute passes (decision 0024): their kernels come with the project's shaders.
             m_computePasses = std::make_unique<ComputePasses>(device, m_shaderFactory, m_bindlessLayout, m_descriptorTable);
             m_computeBlock = NoComputeTexturesBlock();
@@ -599,7 +602,6 @@ namespace ray
             }
             else if (m_project && HasCode())
             {
-                m_codeSignature = CodeBuild::Signature(m_project->Root() / "Code");   // (what this build sees: no second one for it)
                 m_codeBuildAtLoad = true;
                 m_codeBuild.Start(CodeBuild::ForProject(m_project->Root()));
             }
@@ -661,15 +663,9 @@ namespace ray
         }
         if (m_options.newProject)
             log::info("Created project '%s' at %s", m_project->Name().c_str(), ToUtf8(m_project->Root()).c_str());
-        // A new project starts with its Code folder and an example (2026-10-20), built as it
-        // opens. (Not headless: sample and benchmark projects made from the command line don't need
-        // a build first.)
-        if (m_options.newProject && !m_options.headless)
-        {
-            std::string codeError;
-            if (!CodeBuild::CreateCodeFolder(m_project->Root(), codeError))
-                log::warning("The project's Code folder wasn't made: %s.", codeError.c_str());
-        }
+        // (Code lives in Assets since 2026-12-22, decision 0028: a Code folder from before isn't built.)
+        if (std::error_code ec; !m_options.player && std::filesystem::is_directory(m_project->Root() / "Code", ec))
+            log::warning("This project has a Code folder beside Assets, which isn't built any more: move its .cpp and .h files into Assets.");
         // AGENTS.md (agents plan A1): a new project gets one; an older one with one gets its
         // "This machine" paths brought up to date.
         if (!m_options.headless && !m_options.player)
@@ -1104,10 +1100,22 @@ namespace ray
     {
         if (!events.empty())
             m_creditsText.clear();   // (worked out again when next shown)
+        bool listChanged = false;
         for (const AssetEvent& event : events)
         {
             const AssetRecord* record = m_assets->Find(event.guid);
             const AssetType type = record ? record->type : AssetTypeFromPath(event.path);
+            // Code: built again (WatchCode). One saved changes nothing else, so nothing else is looked at again.
+            if (type == AssetType::Code || AssetTypeFromPath(event.oldPath) == AssetType::Code)
+            {
+                if (event.kind == AssetEvent::Kind::SidecarChanged)
+                    continue;
+                m_codeDirty = true;
+                m_codeChangedAt = m_codeClock;
+                if (event.kind == AssetEvent::Kind::Changed)
+                    continue;
+            }
+            listChanged = true;
             // The Inspector's own writes were applied when made (see WriteMaterial): nothing to log or redo.
             const bool own = (event.kind == AssetEvent::Kind::Changed || event.kind == AssetEvent::Kind::SidecarChanged)
                 && m_ownWrites.erase(event.path) != 0;
@@ -1157,7 +1165,7 @@ namespace ray
         }
         for (const std::string& warning : m_assets->TakeWarnings())
             log::warning("Assets: %s", warning.c_str());
-        if (!events.empty())
+        if (listChanged)
         {
             ++m_assetsVersion;
             UpdateWindowTitle();
@@ -1674,6 +1682,8 @@ namespace ray
             [this](const std::string& path, TextureUse use) { return TextureFile(path, use); },
             [this](const ShaderHeader& header, const MaterialValues& values) { return PackedTextures(header, values); });
         m_stats.sceneLoadParts.uploadMs = uploading.Milliseconds();
+        if ((m_surfaces.skin && !m_shadersPasses.skin) || (m_surfaces.hair && !m_shadersPasses.hair))
+            WantPasses();   // (the first skin or hair: its pass compiled with the project's shaders too)
         // (Said here, where it can still be read: what the frames after it would do is crash.)
         if (const uint32_t used = m_descriptorTable->GetUsage().allocated;
             BindlessTableOverflows(GetDevice()->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN, used))
@@ -1963,6 +1973,7 @@ namespace ray
             const bool fitting = fits == "Sky" ? header.model == ShadingModel::Sky
                 : fits == "Clouds"             ? header.model == ShadingModel::Clouds
                 : fits == "Post"               ? header.model == ShadingModel::Post
+                : fits == "Volume"             ? header.model == ShadingModel::Volume
                 : fits == "Compute"            ? header.model == ShadingModel::Compute
                 : fits == "SurfaceEffect"      ? header.model == ShadingModel::SurfaceEffect
                 : fits == "Particles"          ? header.model == ShadingModel::Particles
@@ -3478,18 +3489,161 @@ namespace ray
         RunComputeStage(frame);
     }
 
+    nvrhi::IBuffer* Viewer::ComputeObjects()
+    {
+        // (Made again only when instances are added, removed or hung under something else: the list's version.)
+        if (m_computeObjects && m_computeObjectsScene == m_gpuScene.get() && m_computeObjectsVersion == m_gpuScene->ContentVersion())
+            return m_computeObjects;
+        const std::vector<flecs::entity_t>& entities = m_gpuScene->Data().entities;
+        constexpr uint32_t kNothing = UINT32_MAX;
+        std::vector<std::array<uint32_t, 2>> objects(entities.size(), std::array<uint32_t, 2>{ 0u, kNothing });
+        std::unordered_map<flecs::entity_t, uint32_t> above;   // what things hang under, once each, after the instances
+        for (size_t i = 0; i < entities.size(); ++i)
+        {
+            flecs::entity entity(m_world.World(), entities[i]);
+            // (A water or terrain tile, grass: its Water's or Terrain's object.)
+            if (const auto owner = m_tileOwners.find(entities[i]); owner != m_tileOwners.end())
+                entity = flecs::entity(m_world.World(), owner->second);
+            if (!entity || !entity.is_alive())
+                continue;
+            objects[i][0] = uint32_t(entity.id());   // (its low half: Object::ShaderId)
+            size_t from = i;
+            while ((entity = SceneWorld::ParentOf(entity)) && entity.is_alive())
+            {
+                const auto [found, added] = above.try_emplace(entity.id(), uint32_t(objects.size()));
+                objects[from][1] = found->second;
+                if (!added)
+                    break;   // (and so everything above it)
+                from = objects.size();
+                objects.push_back({ uint32_t(entity.id()), kNothing });
+            }
+        }
+        m_computeObjects = m_computePasses->SetObjects(m_commandList, objects);
+        m_computeObjectsScene = m_gpuScene.get();
+        m_computeObjectsVersion = m_gpuScene->ContentVersion();
+        return m_computeObjects;
+    }
+
     void Viewer::RunComputeStage(ComputeFrame frame)
     {
         if (!m_computePasses || m_settings.testNoComputePasses || !ComputePasses::AnyAt(m_computeRuns, frame.stage))
             return;
-        if (m_gpuScene && m_scene)
+        if (m_gpuScene && m_scene && ComputePasses::AnyTraces(m_surfaceShaders.Shaders(), m_computeRuns))
         {
             frame.tlas = m_gpuScene->GetTlas();
             frame.instances = m_gpuScene->GetInstanceBuffer();
             frame.geometry = m_scene->GetGeometryBuffer();
+            frame.objects = ComputeObjects();
         }
         m_computePasses->Run(m_commandList, m_surfaceShaders.Shaders(), m_computeRuns, frame, m_computeTime, m_computeDeltaTime,
             m_computeEngine, m_computeBlock, m_descriptorTable->GetDescriptorTable(), m_profiler.get());
+    }
+
+    const Viewer::PostShaderLook& Viewer::ResolveFogShader(const HeightFog* fog)
+    {
+        // As a Post Shader's: made again only when the fog's shader or settings, the project's assets or its
+        // shaders changed. (None: the even fog.)
+        PostShaderLook& look = m_fogLook;
+        const Guid wanted = fog ? fog->shader : Guid();
+        if (wanted.IsNull())
+        {
+            look = PostShaderLook{};
+            return look;
+        }
+        if (look.made && look.shaderGuid == wanted && look.settings == fog->settings && look.assetsVersion == m_assetsVersion
+            && look.shadersVersion == m_shadersVersion)
+            return look;
+        const bool sameShader = look.made && look.shaderGuid == wanted;
+        look.made = true;
+        look.shaderGuid = wanted;
+        look.settings = fog->settings;
+        look.assetsVersion = m_assetsVersion;
+        look.shadersVersion = m_shadersVersion;
+        look.shader = -1;
+        look.block = {};
+        const int index = m_surfaceShaders.IndexOf(wanted);
+        if (index < 0 || m_surfaceShaders.Shaders()[size_t(index)].header.model != ShadingModel::Volume)
+        {
+            if (!sameShader && !m_shaderBuild.Running())
+                log::warning("Fog: its Shader isn't a volume shader this project has (Mist, or one with `model Volume`); the fog is even.");
+            return look;
+        }
+        FillShaderLook(look, index, fog->settings, "Fog");
+        return look;
+    }
+
+    void Viewer::UpdateVolumes(const CameraState& camera, const SurfaceBlock& engine)
+    {
+        m_settings.volumeCount = 0;
+        if (!m_volumes)
+            return;
+        // Those drawn this frame (the ones in view first), each with its shader and settings: made again only when they, the
+        // project's assets or its shaders changed.
+        const float aspect = m_stats.height > 0 ? float(m_stats.width) / float(m_stats.height) : 1.f;
+        const float tanHalf = std::tan(radians(m_settings.verticalFovDegrees) * 0.5f);
+        size_t all = 0;
+        std::vector<VolumeSeen> volumes;
+        if (!m_settings.testNoVolumes)
+            volumes = SceneVolumes(m_world, camera.position, normalize(camera.forward), std::atan(tanHalf * std::sqrt(1.f + aspect * aspect)), VOLUMES_MOST, &all);
+        if (all > VOLUMES_MOST && !m_warnedVolumes)
+            log::info("Volumes: %zu are near enough to show; the %u nearest in view are drawn (each one's Max Distance keeps far ones out).", all, unsigned(VOLUMES_MOST));
+        m_warnedVolumes = all > VOLUMES_MOST;
+        std::vector<VolumePass::Look> looks;
+        std::unordered_map<uint64_t, PostShaderLook> kept;
+        for (const VolumeSeen& volume : volumes)
+        {
+            PostShaderLook look;
+            if (const auto known = m_volumeLooks.find(volume.entity); known != m_volumeLooks.end())
+                look = std::move(known->second);
+            if (!look.made || look.shaderGuid != volume.shader || look.settings != volume.settings || look.assetsVersion != m_assetsVersion
+                || look.shadersVersion != m_shadersVersion)
+            {
+                const bool sameShader = look.made && look.shaderGuid == volume.shader;
+                look.made = true;
+                look.shaderGuid = volume.shader;
+                look.settings = volume.settings;
+                look.assetsVersion = m_assetsVersion;
+                look.shadersVersion = m_shadersVersion;
+                look.shader = -1;
+                look.block = {};
+                if (!volume.shader.IsNull())
+                {
+                    const int index = m_surfaceShaders.IndexOf(volume.shader);
+                    if (index >= 0 && m_surfaceShaders.Shaders()[size_t(index)].header.model == ShadingModel::Volume)
+                        FillShaderLook(look, index, volume.settings, "Volume");
+                    else if (!sameShader && !m_shaderBuild.Running())
+                        log::warning("Volume: its Shader isn't a volume shader this project has (Mist, or one with `model Volume`); the box is filled evenly.");
+                }
+            }
+            VolumePass::Look one;
+            one.block = look.block;
+            if (look.shader >= 0)
+            {
+                const ShaderHeader& header = m_surfaceShaders.Shaders()[size_t(look.shader)].header;
+                one.animated = header.animated || header.volumeMoves;
+                one.glows = header.volumeGlows;
+            }
+            else
+                one.block[0] = UINT32_MAX;   // (no shader's number: the box as it is)
+            looks.push_back(one);
+            kept.emplace(volume.entity, std::move(look));
+        }
+        m_volumeLooks = std::move(kept);
+        const bool drawn = m_volumes->Update(m_commandList, volumes, looks, engine, m_computeBlock, !m_computeRuns.empty(), m_options.headless,
+            m_descriptorTable->GetDescriptorTable(), m_profiler.get());
+        m_settings.volumeCount = drawn ? m_volumes->Count() : 0u;
+        m_settings.volumeBoxes = m_volumes->Boxes();
+        m_settings.volumeShape = m_volumes->Shape();
+        m_settings.volumeGlow = m_volumes->Glow();
+        m_settings.volumeMost = m_volumes->Most();
+        m_settings.volumesVersion = m_volumes->Version();
+        if (drawn && m_mode != RenderMode::Reference)
+        {
+            // (Lit by the fog's grid: a fog of no thickness, out to the farthest of them, where the scene has none, as for particles.)
+            constexpr float kVolumeLightReach = 150.f;
+            m_volumeReach = SteadyParticleReach(std::min(VolumesReach(volumes, camera.position), kVolumeLightReach), m_volumeReach);
+            m_settings.fog = FogForParticles(m_settings.fog, std::min(m_volumeReach, kVolumeLightReach));
+        }
     }
 
     const Viewer::PostShaderLook& Viewer::ResolveSurfaceEffect()
@@ -3622,7 +3776,6 @@ namespace ray
             byEntity[emitter.entity] = &emitter;
         std::vector<shader::ParticleLightEmitter> list;
         uint32_t count = 0;
-        const shader::TriangleLight placeholder = Zeroed<shader::TriangleLight>();
         for (size_t i = 0; i < plan.emitters.size(); ++i)
         {
             const auto found = byEntity.find(plan.entities[i]);
@@ -3649,25 +3802,45 @@ namespace ray
             e.stride = each ? (data.capacity + lights - 1) / lights : 1u;
             e.strength = std::max(settings.lightStrength, 0.f) * float(e.stride);
             list.push_back(e);
-            if (m_settings.localLightParts.size() < m_settings.localLights.size())
-                for (size_t l = m_settings.localLightParts.size(); l < m_settings.localLights.size(); ++l)
-                    m_settings.localLightParts.push_back(m_settings.localLights[l].edge2.x >= -1.f ? 0xFFFFFFFEu : 0xFFFFFFFFu);
-            for (uint32_t k = 0; k < lights; ++k)
-            {
-                m_settings.localLights.push_back(placeholder);
-                m_settings.localLightEntities.push_back(plan.entities[i]);
-                m_settings.localLightParts.push_back(0xF0000000u + k);
-            }
+            AddGlowLights(plan.entities[i], lights, 0xF0000000u);
             count += lights;
         }
         m_particles->SetLights(std::move(list));
         if (count == 0)
             return;
-        m_settings.particleLightCount = count;
         ParticlePass* particles = m_particles.get();
-        m_settings.writeParticleLights = [particles](nvrhi::ICommandList* commandList, nvrhi::IBuffer* lights, uint32_t first) {
+        m_settings.glowLights.push_back({ "Particles (lights)", count, [particles](nvrhi::ICommandList* commandList, nvrhi::IBuffer* lights, uint32_t first) {
             particles->WriteLights(commandList, lights, first);
-        };
+        } });
+    }
+
+    void Viewer::AddGlowLights(uint64_t entity, uint32_t count, uint32_t part)
+    {
+        for (size_t l = m_settings.localLightParts.size(); l < m_settings.localLights.size(); ++l)
+            m_settings.localLightParts.push_back(m_settings.localLights[l].edge2.x >= -1.f ? 0xFFFFFFFEu : 0xFFFFFFFFu);
+        for (uint32_t k = 0; k < count; ++k)
+        {
+            m_settings.localLights.push_back(Zeroed<shader::TriangleLight>());
+            m_settings.localLightEntities.push_back(entity);
+            m_settings.localLightParts.push_back(part + k);
+        }
+    }
+
+    void Viewer::AddVolumeLights()
+    {
+        // (The Reference renderer meets the glow itself along its paths: lights as well would count it twice.)
+        if (!m_volumes || m_settings.volumeCount == 0 || m_mode == RenderMode::Reference || m_volumes->GlowLights().empty())
+            return;
+        uint32_t count = 0;
+        for (const VolumePass::Lights& lights : m_volumes->GlowLights())
+        {
+            AddGlowLights(lights.entity, lights.count, 0xE0000000u);
+            count += lights.count;
+        }
+        VolumePass* volumes = m_volumes.get();
+        m_settings.glowLights.push_back({ "Volumes (lights)", count, [volumes](nvrhi::ICommandList* commandList, nvrhi::IBuffer* buffer, uint32_t first) {
+            volumes->WriteLights(commandList, buffer, first);
+        } });
     }
 
     void Viewer::SimulateParticles(const float3& camera, float dt, float time, const SurfaceBlock& engineBlock, const float3& windDirection,
@@ -4044,6 +4217,8 @@ namespace ray
         auto factory = std::make_shared<engine::ShaderFactory>(GetDevice(), files, "/shaders");
         m_shaderLoadResult = std::move(result);
         m_shaderLoadThread = std::thread([this, factory, all, referenceShaders, apart, referenceApart, camera, path, reference] {
+            if (m_lighting && m_lighting->Fog())
+                m_loadedFog = m_lighting->Fog()->PrepareShaderPipelines(*factory);
             if (camera)
                 m_loadedCamera = m_lighting->PrepareCameraPipeline(*factory, all, apart);
             if (path)
@@ -4066,6 +4241,8 @@ namespace ray
         {
             m_lighting->OfferCameraPipeline(std::move(m_loadedCamera));
             m_lighting->OfferPathPipeline(std::move(m_loadedPath));
+            if (m_lighting->Fog())
+                m_lighting->Fog()->OfferShaderPipelines(std::exchange(m_loadedFog, {}));
         }
         if (m_pathTrace)
             m_pathTrace->OfferRayTracingPipeline(std::move(m_loadedReference));
@@ -4191,6 +4368,8 @@ namespace ray
         mark("the ray tracing pipelines");
         if (m_postShader && !m_postShader->CreatePipeline())
             log::warning("The Post Shader pass's shader didn't load: Post Shader components do nothing.");
+        if (m_volumes)
+            m_volumes->ReloadShaders();
         if (m_computePasses)
             m_computePasses->ShadersChanged();
         m_computeLooks.clear();
@@ -4973,7 +5152,18 @@ namespace ray
         std::error_code ec;
         if (!m_options.packPath.empty())
             return std::filesystem::exists(FromUtf8(m_options.packPath).parent_path() / GameCode::LibraryFileName(), ec);
-        return m_project && CodeBuild::HasCode(m_project->Root());
+        if (!m_project)
+            return false;
+        // (From the asset database once it's there; asked every frame.)
+        if (!m_assets || m_assets->Paths().empty())
+            return CodeBuild::HasCode(m_project->Root());
+        if (m_hasCodeVersion != m_assetsVersion || m_hasCodeCount != m_assets->Paths().size())
+        {
+            m_hasCodeVersion = m_assetsVersion;
+            m_hasCodeCount = m_assets->Paths().size();
+            m_hasCode = std::any_of(m_assets->Paths().begin(), m_assets->Paths().end(), [](const auto& entry) { return IsCodeSource(entry.first); });
+        }
+        return m_hasCode;
     }
 
     void Viewer::BuildCode()
@@ -4982,28 +5172,13 @@ namespace ray
             return;
         if (!HasCode())
         {
-            log::warning("This project has no code yet: Code > Create Code Folder makes one.");
+            log::warning("This project has no code yet: right-click a folder in the Explorer > Create > Component makes some.");
             return;
         }
         if (m_codeBuild.Running())
             return;
         log::info("Building the project's code...");
         m_codeBuild.Start(CodeBuild::ForProject(m_project->Root()));
-    }
-
-    bool Viewer::CreateCodeFolder(std::string& error)
-    {
-        if (!m_project)
-        {
-            error = "no project is open";
-            return false;
-        }
-        if (!CodeBuild::CreateCodeFolder(m_project->Root(), error))
-            return false;
-        log::info("Made the project's Code folder (%s) with an example, Spin.cpp. Building it...",
-            ToUtf8(m_project->Root() / "Code").c_str());
-        BuildCode();
-        return true;
     }
 
     bool Viewer::WriteAgentGuide(bool create, std::string& error)
@@ -5128,28 +5303,17 @@ namespace ray
 
     void Viewer::WatchCode(float elapsedSeconds)
     {
-        // Twice a second, the Code folder's listing: a save starts a build once the files have
-        // settled for a moment (an editor saving several files at once makes one build). Not in the
-        // player: the game runs the code it started with.
-        if (!m_project || !HasCode() || m_options.player)
+        // A save starts a build once the files have settled for a moment (an editor saving several files at
+        // once makes one build). HandleAssetEvents says when one changed. Not in the player: the game runs the
+        // code it started with.
+        if (!m_project || m_options.player)
             return;
-        m_codeWatchTimer += elapsedSeconds;
-        if (m_codeWatchTimer >= 0.5f)
-        {
-            m_codeWatchTimer = 0.f;
-            const uint64_t signature = CodeBuild::Signature(m_project->Root() / "Code");
-            if (signature != m_codeSignature)
-            {
-                const bool first = m_codeSignature == 0;
-                m_codeSignature = signature;
-                m_codeChangedAt = m_codeClock;
-                m_codeDirty = !first;
-            }
-        }
         m_codeClock += elapsedSeconds;
         if (m_codeDirty && m_codeClock - m_codeChangedAt >= 0.4 && !m_codeBuild.Running())
         {
             m_codeDirty = false;
+            if (!HasCode())
+                return;   // (the last of it deleted: what's loaded goes on until the project is opened again)
             log::info("The project's code changed: building it...");
             m_codeBuild.Start(CodeBuild::ForProject(m_project->Root()));
         }
@@ -5402,6 +5566,12 @@ namespace ray
             const SurfaceShader* shader = pass ? m_surfaceShaders.Find(pass->shader) : nullptr;
             return m_computePasses && shader && shader->header.model == ShadingModel::Compute
                 && m_computePasses->Read(entity.id(), shader->header, resource, out, error);
+        };
+        compute.write = [this](flecs::entity entity, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes, std::string& error) {
+            const ComputePass* pass = entity.try_get<ComputePass>();
+            const SurfaceShader* shader = pass ? m_surfaceShaders.Find(pass->shader) : nullptr;
+            return m_computePasses && shader && shader->header.model == ShadingModel::Compute
+                && m_computePasses->Write(entity.id(), shader->header, buffer, data, count, elementBytes, error);
         };
         compute.restart = [this](flecs::entity entity) {
             if (m_computePasses)
@@ -6326,7 +6496,8 @@ namespace ray
         // The scene's height fog (the first Height Fog that is on): read every frame, it's a few
         // entities at most. A second one is reported once.
         size_t fogs = 0;
-        m_settings.fog = SceneFog(m_world, &fogs, HeightFog::Quality(std::min(m_fogQuality, 3u) + 1u));   // (Global: the game's)
+        HeightFog sceneFog;
+        m_settings.fog = SceneFog(m_world, &fogs, HeightFog::Quality(std::min(m_fogQuality, 3u) + 1u), &sceneFog);   // (Global: the game's)
         // The Waters' Underwater Bounces (water R7), never more than the global Bounces.
         m_settings.underwaterBounces = EffectiveUnderwaterBounces(SceneUnderwaterBounces(m_world), m_settings.maxBounces);
         if (fogs > 1 && !m_warnedFogs)
@@ -6635,10 +6806,25 @@ namespace ray
                     m_pathTrace->ResetAccumulation();
             }
         }
+        // The Fog's own Shader (decision 0025), the same way. (Here, not where the fog is read: it can load
+        // its textures, which takes this frame's command list.)
+        m_settings.fog.shaded = ResolveFogShader(m_settings.fog.enabled ? &sceneFog : nullptr).shader >= 0 && !m_settings.testNoFogShader ? 1u : 0u;
+        if (m_surfaces.buffer && m_settings.fog.shaded != 0)
+        {
+            m_commandList->writeBuffer(m_surfaces.buffer, m_fogLook.block.data(), sizeof(SurfaceBlock), kVolumeBlockOffset);
+            if (m_fogLook.block != m_fogBlockWritten)
+            {
+                m_fogBlockWritten = m_fogLook.block;
+                if (m_pathTrace)
+                    m_pathTrace->ResetAccumulation();
+            }
+        }
         // The project's own compute passes (decision 0024): before anything is drawn or moved, so every
         // shader this frame reads what they made (ComputeTexture).
         RunComputePasses(m_stats.renderWidth, m_stats.renderHeight, width, height, camera.position, engineBlock.time,
             std::max(0.f, engineBlock.time - engineBlock.previousTime), engineAndClouds);
+        // The scene's Volumes filled (decision 0025, step 2), before anything is lit.
+        UpdateVolumes(camera, engineAndClouds);
         // This frame's waves, before anything moves vertices by them (the deform pass) or reads them.
         if (engineBlock.oceanCascades != 0)
         {
@@ -6683,8 +6869,7 @@ namespace ray
         m_settings.particleSmoke = false;
         m_settings.particleShapes = nullptr;
         m_settings.localLightParts.clear();
-        m_settings.particleLightCount = 0;
-        m_settings.writeParticleLights = nullptr;
+        m_settings.glowLights.clear();
         if (m_gpuScene)
             m_gpuScene->SetSolidParticles({}, nullptr);   // (set again below while there are any: P4)
         // Particles (P1): simulated here, drawn over the real-time image after the denoiser (below);
@@ -6702,6 +6887,7 @@ namespace ray
             if (m_particles)
                 m_particles->Forget();
         }
+        AddVolumeLights();   // (after the particles': the light list's last)
         // (Deforming meshes are moved in there, between the instances and the TLAS: Deform D2, D5.)
         m_gpuScene->SetTlasRefit(!m_tlasRebuildEveryFrame);
         m_gpuScene->SetTlasFastBuild(!m_tlasForTracing);
@@ -6882,6 +7068,9 @@ namespace ray
             m_settings.sun = SunThroughSky(sky, sunAsSet);   // (no sky pass: a clear day's air)
         {
             CpuScope timing(m_profiler.get(), "Record frame");
+            m_settings.skin = m_surfaces.skin;
+            m_settings.hair = m_surfaces.hair;
+            m_settings.waitForOwnPasses = m_options.headless;
             if (m_mode != RenderMode::Reference)
                 m_lighting->Render(m_commandList, *m_scene, *m_gpuScene, m_meshes, camera, m_settings, m_frameCounter,
                     m_mode == RenderMode::RealTime, m_denoiser);
@@ -6961,6 +7150,12 @@ namespace ray
                     light.arriving = fog->ArrivingLight();
                     light.arrivingDirection = fog->ArrivingDirection();
                     light.integrated = fog->Integrated();
+                    if (m_settings.volumeCount > 0)
+                    {
+                        drawConstants.volumeCount = m_settings.volumeCount;
+                        light.volumeBoxes = m_settings.volumeBoxes;
+                        light.volumeShape = m_settings.volumeShape;
+                    }
                     if (m_settings.particleSmoke)
                     {
                         drawConstants.smokeOn = 1u;
@@ -8499,6 +8694,8 @@ namespace ray
         // compile (about two minutes) and its pipeline most of the wait after. Off, the engine's own
         // stands in (its pipeline made at start and after each compile, holding the library's shaders).
         wanted.reference = !m_options.player && m_mode == RenderMode::Reference;
+        wanted.skin = m_options.player || m_surfaces.skin;
+        wanted.hair = m_options.player || m_surfaces.hair;
         return wanted;
     }
 
@@ -8508,11 +8705,15 @@ namespace ray
         // stands in, knowing only the library's shaders, until it's compiled too (a minute or so).
         const ShaderPassChoice wanted = WantedPasses();
         if (m_options.player || !m_project || m_shadersDirty || ProjectShaderFiles().empty()
-            || ((!wanted.computeVersions || m_shadersPasses.computeVersions) && (!wanted.reference || m_shadersPasses.reference)))
+            || ((!wanted.computeVersions || m_shadersPasses.computeVersions) && (!wanted.reference || m_shadersPasses.reference)
+                && (!wanted.skin || m_shadersPasses.skin) && (!wanted.hair || m_shadersPasses.hair)))
             return;
         if (wanted.reference && !m_shadersPasses.reference)
             log::info("Shaders: compiling the Reference for the project's own shaders: this takes a few minutes, in the background "
                       "(the line over the Scene shows how long so far). Until it's done, materials using them draw as Standard in it.");
+        else if ((wanted.skin && !m_shadersPasses.skin) || (wanted.hair && !m_shadersPasses.hair))
+            log::info("Shaders: compiling skin's or hair's light for the project's own shaders too (until it's done, light bouncing off materials "
+                      "using them onto it is as off Standard).");
         else
             log::info("Shaders: compiling the compute versions of the passes for the project's own shaders too (until it's done, "
                       "materials using them draw as Standard there).");

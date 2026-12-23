@@ -55,6 +55,16 @@ namespace ray
         // Forgets the bound scene buffers (they were replaced; a new one can reuse a freed address).
         void InvalidateBindings() { m_lightSet = nullptr; }
         bool CreatePipelines();
+        // The two passes that run a project's shaders (cut-out surfaces' holes in FogLight; the Fog's own Shader
+        // in FogVolume), from `factory`'s files. Safe on another thread: the driver can take a while.
+        struct ShaderPipelines
+        {
+            nvrhi::ComputePipelineHandle light, volume;
+        };
+        [[nodiscard]] ShaderPipelines PrepareShaderPipelines(donut::engine::ShaderFactory& factory) const;
+        void OfferShaderPipelines(ShaderPipelines prepared) { m_offered = std::move(prepared); }
+        // The project's shaders were compiled again: those two from the new ones (the offered, or made now).
+        void ReloadShaders();
         // The spray's grid (SprayPass::Result, R5), read by the light and integrate passes; null: none.
         void SetSpray(nvrhi::ITexture* spray);
 
@@ -93,11 +103,21 @@ namespace ray
             uint32_t smokeCells = FOG_SMOKE_CELLS;
             donut::math::float3 smokeCell = donut::math::float3(0.1f);
         };
+        // The scene's Volumes (render/VolumePass): lit and shadowed with the smoke. None: a count of 0.
+        struct Volumes
+        {
+            nvrhi::IBuffer* boxes = nullptr;
+            nvrhi::ITexture* shape = nullptr;
+            nvrhi::ITexture* glow = nullptr;
+            uint32_t count = 0;
+        };
+        // An empty 3D texture to bind in their place.
+        [[nodiscard]] nvrhi::ITexture* NoVolume() const { return m_noSmoke; }
         bool Render(nvrhi::ICommandList* commandList, nvrhi::rt::IAccelStruct* tlas, const FogSceneAccess& scene, nvrhi::IBuffer* lights, nvrhi::IBuffer* lightPower,
             nvrhi::ITexture* viewZ, uint32_t lightCount,
             const shader::CameraConstants& camera, const shader::CameraConstants& prevCamera, const shader::FogConstants& fog,
             const shader::SunConstants& sun, const Spray& spray, const Particles& particles,
-            uint32_t frameIndex, uint32_t debugMode, bool sceneMoving, Profiler* profiler);
+            uint32_t frameIndex, uint32_t debugMode, bool sceneMoving, Profiler* profiler, const Volumes& volumes);
 
         // FOG_DEBUG_SPIKES: the latest worst cell read back from the GPU (a few frames old), and
         // a number that changes each time a new one arrives.
@@ -151,6 +171,15 @@ namespace ray
         nvrhi::ComputePipelineHandle m_lightPipeline;
         nvrhi::ComputePipelineHandle m_accumulatePipeline;
         nvrhi::ComputePipelineHandle m_integratePipeline;
+        // The Fog's own Shader over the grid (decision 0025; fog/FogVolume.hlsl): its colour and thickness,
+        // and its glow, a value a cell each. Made when a Fog first has one, let go when it hasn't.
+        nvrhi::BindingLayoutHandle m_volumeLayout;
+        ShaderPipelines m_offered;
+        nvrhi::ComputePipelineHandle m_volumePipeline;
+        nvrhi::BindingSetHandle m_volumeSet;
+        nvrhi::TextureHandle m_volumeShape;
+        nvrhi::TextureHandle m_volumeGlow;
+        void MakeVolume(bool on);
         nvrhi::BindingLayoutHandle m_reduceLayout;
         nvrhi::ComputePipelineHandle m_reducePipeline;   // FOG_DEBUG_SPIKES only
         nvrhi::BindingSetHandle m_reduceSet;
@@ -215,6 +244,9 @@ namespace ray
         nvrhi::ITexture* m_boundSky = nullptr;
         nvrhi::ITexture* m_boundSkyAverage = nullptr;
         nvrhi::BindingLayoutHandle m_bindlessLayout;
+        nvrhi::BufferHandle m_noVolumeBoxes;
+        nvrhi::IBuffer* m_boundVolumeBoxes = nullptr;
+        nvrhi::ITexture* m_boundVolumeShape = nullptr;
         nvrhi::IBuffer* m_boundLights = nullptr;
         nvrhi::IBuffer* m_boundLightPower = nullptr;
         void Regrid();

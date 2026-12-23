@@ -53,7 +53,10 @@ namespace ray
         bool computeVersions = false;
         // The reference path tracer (IsReferencePass): only while View > Reference Path Tracer is on.
         bool reference = false;
-        static ShaderPassChoice All() { return { true, true }; }
+        // Skin's and hair's own lighting (IsSkinPass, IsHairPass; decisions 0027 and 0029): only for a scene that has some.
+        bool skin = false;
+        bool hair = false;
+        static ShaderPassChoice All() { return { true, true, true, true }; }
     };
     // What a built game's shaders need (--compile-shaders): the passes it runs from the start, as the player asks
     // for them (Viewer::WantedPasses). A set without one of them is refused by the game, which has no compiler.
@@ -70,6 +73,10 @@ namespace ray
     // default: the camera's pass (GBufferInitial), the bounce light's three path passes
     // (PTInitialSampling) and the reference (PathTrace).
     [[nodiscard]] bool IsComputeVersionPass(const std::string& line);
+    // Whether a line of Shaders.cfg is skin's lighting (SkinLight).
+    [[nodiscard]] bool IsSkinPass(const std::string& line);
+    // And whether it's hair's (HairLight).
+    [[nodiscard]] bool IsHairPass(const std::string& line);
     // The compiled passes only the editor runs, which a game's pack leaves out: the reference path
     // tracer (PathTrace.bin, PathTraceDxr.bin, or its base and hit libraries), by their path inside an
     // API's folder.
@@ -95,10 +102,11 @@ namespace ray
         kRunsAll = 31u,        // (a pass with no line: every kind above)
         kRunsPost = 32u,       // the project's full-screen effects: only the pass that names them has them (post/PostShader.hlsl)
         kRunsCompute = 64u,    // a Compute shader's kernel: each compiled alone (compute/ComputeShader.hlsl; decision 0024)
+        kRunsVolumes = 128u,   // Volume shaders (decision 0025): the fog's pass that runs them and the Reference (fog/FogVolume.hlsl)
     };
     // The kinds a pass's file names: `apart` its `// [Runs apart]` line (a ray tracing pipeline's base),
     // else its `// [Runs]` line; kRunsAll without one. Words: surfaces, cutouts, sky, clouds, particles,
-    // post, compute, none. An unknown word: kRunsAll, and `why` says which.
+    // post, compute, volumes, none. An unknown word: kRunsAll, and `why` says which.
     uint32_t PassKinds(const std::string& fileText, bool apart, std::string* why = nullptr);
 
     // A line of the project's compile, made from a line of Shaders.cfg.

@@ -162,7 +162,7 @@ namespace ray
             edit.buildCode = [this](std::string& why) {
                 if (!m_viewer.HasCode())
                 {
-                    why = "The project has no code (no Code/CMakeLists.txt).";
+                    why = "The project has no code (no .cpp file in Assets).";
                     return false;
                 }
                 m_viewer.BuildCode();

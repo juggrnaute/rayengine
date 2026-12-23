@@ -9,7 +9,7 @@ A game project is a folder of its own, separate from the engine's source code an
 `RayEngine --new-project <folder>`); open one with File > Open Project or Open Recent (or
 `RayEngine --project <folder>`). Another project opens in a fresh copy of the editor; the recent list is kept in the user's settings folder (`%LOCALAPPDATA%\RayEngine`). A new project starts with something to work from: its materials in `Materials` (`M_Standard`, a
 Standard-shader material at its defaults; `M_Mirror`, Standard with Roughness 0 and Metallic 1;
-`M_Glass`, Transparent; `M_Translucent`, Translucent; `M_Grass`, Grass, grass that moves in the Wind;
+`M_Glass`, Transparent; `M_Translucent`, Translucent; `M_Cloth`, Cloth, a pale curtain; `M_Eye`, Eye, for the engine's Sphere (an eye model: Sphere Mapping off); `M_Grass`, Grass, grass that moves in the Wind;
 `M_Decal`, Decal, what Hierarchy > Create > Decal puts on;
 `M_Emissive`, Standard with white Emission) and one scene, `Scenes/SampleScene.scene`, open, of five
 plain objects, Empties with their components, as Hierarchy > Create makes them: **Atmosphere** (the
@@ -40,18 +40,16 @@ open.
 ```
 MyGame/
   Project.json   project settings
-  Assets/        your files: meshes, textures, materials (later scenes and prefabs)
-  Code/          the project's code: .cpp and .h files built into its library (docs/code.md)
-  Cache/         data the engine derives from Assets/ and Code/ (safe to delete: made again)
+  Assets/        your files: meshes, textures, materials, scenes, prefabs, code
+  Cache/         data the engine derives from Assets/ (safe to delete: made again)
   UserSettings/  your editor panel layout and last open scene (personal: not committed)
   .gitignore     keeps Cache/ and UserSettings/ out of git
   AGENTS.md      notes for a coding agent working on the project (docs/code.md, "Working with a
                  coding agent"); its last section, this machine's paths, is kept current by the editor
 ```
 
-- **`Code/` is the project's gameplay** (gameplay G2): versioned like `Assets/`, but not an
-  asset folder (no `.meta` files). New projects start with one; the Explorer shows it beside
-  Assets. The guide is `docs/code.md`.
+- **The project's code** is in `Assets/` too: every `.cpp` and `.h` file there is built into its library. The guide
+  is `docs/code.md`.
 - **`Assets/` is the project.** Everything in it is versioned in the project's own git
   repository (run `git init` in the project folder). Organise it into subfolders however you like.
 - **`UserSettings/` is yours alone.** The editor remembers your panel layout there. Projects made
@@ -125,6 +123,63 @@ MyGame/
   guessing. Project settings will live here as they appear; fields the engine doesn't know are
   ignored (and kept when the editor writes the file).
 
+
+## Add-ons
+*(2026-12-22, decision 0028.)* An add-on is something another person made for your project to use: shaders,
+materials, prefabs, components and systems, together in one folder. It goes into the project's Assets, so each project
+has its own, and whoever gets the project gets them too.
+
+- **To install one**: drop its folder or its `.zip` file anywhere on the editor. A window says what it is, who
+  made it, its license, and **whether it has code**; nothing is in the project until you press **Install**. Code
+  runs on your computer as any program does, so install an add-on with code only if you trust its author.
+- **Then it's a folder like any other**, `Assets/<its name>`: drag its prefabs into the scene, pick its shaders and
+  materials, move it, change it, delete it. Its components are in Add Component once the code has built.
+- **To update it**: drop the newer one on the editor. It goes over the old one wherever you moved that, and everything
+  that used it still does. A file only you changed is kept as you have it, and so is anything you added to the folder. A
+  file that you changed and the new version changed too becomes the new version's: the window lists those first, and
+  yours is in the Recycle Bin with the rest of the old version. It also lists the code files that are new or changed.
+- **A built game** has the add-on assets its scenes use, and the code of every add-on in the project. The credits
+  name each add-on's author and license.
+
+**What stops an install**: a file the project already has from somewhere else (it says which), something else in Assets
+with the add-on's name, or a link in place of a file.
+
+**Copying an add-on's folder in some other way** (Just Copy, or by hand in Windows) isn't the same: Just Copy gives its files new
+identities, so its prefabs lose its materials.
+
+### Making one
+
+Put a file called `Addon.json` in a folder of your project's Assets, and that folder is an add-on:
+
+```json
+{
+  "id": "5d0c2a7be14f4c0f9a3b6d8e7f102938",
+  "name": "Swamp Kit",
+  "author": "Moss & Stone",
+  "version": "1.2",
+  "license": "CC BY",
+  "link": "https://example.com/swamp",
+  "description": "Mud, reeds and glowing gas.",
+  "engine": "0.1.1300"
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `id` | 32 letters and digits (0-9, a-f) you make up once and never change: it's how an update is recognised |
+| `name` | also the folder it's installed to |
+| `author`, `version`, `license` | shown before installing; the author and license go in games' credits |
+| `link` | its web page. Optional |
+| `description` | a line about it. Optional |
+| `engine` | the oldest RayEngine it works with; an older one warns. Optional |
+| `credit` | `false` where the license doesn't require credit: left out of a game whose credits are set to only the required ones. Optional |
+
+- **Share it** as a `.zip` of the folder. **Keep the `.meta` files in it**: they are the identities its own prefabs
+  and materials point at.
+- **Only point at its own files and the engine's.** A material that uses a texture from elsewhere in your project has none in
+  anyone else's.
+- Its code is compiled together with the project's and every other add-on's, so give components, systems and shaders names
+  nobody else would pick ("SwampGas", not "Gas").
 
 ## Naming (2026-10-16)
 
@@ -236,7 +291,8 @@ its pictures wired in, and each mesh slot gets its own, marked sure ("the mesh f
   roughness from green, metalness from blue. A specular picture whose channels differ (occlusion,
   roughness and metalness, as the Bistro and Zero-Day scenes ship them) fills roughness and
   metalness the same way, as a guess; a grey or tinted specular colour, the older workflow, isn't read.
-  An opacity picture is noted, not used: a cutout reads the base colour's alpha.
+  An opacity picture goes in the material's **Opacity Map** and makes it Cutout (left out where it's solid all over). A cut-out material
+  named for hair, lashes, brows or a beard gets the **Hair Simple** shader.
 - **Materials without pictures.** Once a file links any picture the pack has, all its materials come
   in, those without pictures (a light bulb, ice) by their colour, metalness and roughness. A file
   linking none says nothing for sure, and names decide, as before.
@@ -280,11 +336,11 @@ converted when it opens: each file under the folder without a source of its own 
 
 ### Asset types
 
-Recognised by extension: meshes (`.fbx`, `.gltf`, `.glb`), textures (`.png`, `.tga`, `.jpg`,
+Recognised by extension: meshes (`.fbx`, `.gltf`, `.glb`, `.hair`), textures (`.png`, `.tga`, `.jpg`,
 `.jpeg`, `.exr`, `.dds`), materials (`.material`) and colour lookups (`.cube`: a grade made in an image
 editor or grading program, for the Colour Lookup post effect; see "Post effects") and fonts (`.ttf`,
 `.otf`, for the game UI's Text: `docs/editor.md`, "Game UI") and themes (`.theme`, the game UI's named
-values: `docs/editor.md`, "A Theme: shared colours, numbers and fonts"). Other files (a `.gltf`'s `.bin` buffers, notes) get
+values: `docs/editor.md`, "A Theme: shared colours, numbers and fonts") and code (`.cpp`, `.h`, `.hpp`, `.inl`: `docs/code.md`). Other files (a `.gltf`'s `.bin` buffers, notes) get
 sidecars and are tracked, but nothing imports them. A heightmap (terrain T1) is any texture (an `.exr`'s
 first channel as floats; one outside 0 to 1, in metres say, brought into 0 to 1 by its lowest and
 highest, since 2026-11-16), or a `.raw` or `.r16` file (16-bit, PC byte order, square, as
@@ -371,6 +427,12 @@ aren't re-read at startup.
 `.fbx`, `.gltf` and `.glb` files in `Assets/` are imported as meshes (FBX with ufbx, glTF with
 cgltf).
 
+- Hair as strands: a `.hair` file (Cem Yuksel's format) is a mesh too, with one slot, **Hair**, for a material on the **Hair**
+  shader. Every strand becomes a thin tube of three sides, as thick as the file says (0.07 mm where it says nothing). The file's up is z, turned to ours;
+  its units are taken as metres, so scale the object if the hair was made in others. At most 6 million triangles: about
+  60,000 strands of 16 pieces. Past that, strands are left out evenly and the rest drawn thicker, and the Console says how many.
+- Hair as cards: flat strips with strands painted on them, as most downloaded characters have. An ordinary mesh, for a material on the
+  **Hair Simple** shader with Surface set to Cutout.
 - **One file, one mesh.** Every object in the file is merged into a single mesh, with each
   object's position, rotation and scale baked in. Name files after what they are (`SM_Rock.fbx`)
   and keep one asset per file. (Keeping a model's object hierarchy can come later if kits need it.)
@@ -774,6 +836,7 @@ written out when the component is added:
 | `cellSize` | Custom only: screen pixels per fog cell, across (4 to 32) | `8` |
 | `sliceCount` | Custom only: fog cells in depth, camera to `maxDistance` (16 to 256) | `64` |
 | `raysPerCell` | Custom only: light samples per cell per frame (1 to 16; more for moving or flickering lights) | `4` |
+| `shader`, `shader.<Name>` | a Volume shader that shapes the fog, by GUID, and its settings (the shader guide, "Volume shaders"); `""` for none: even fog | `""` |
 
 Missing or unreadable fields use their defaults (with a warning); fields this engine doesn't know
 are kept. (Files without `quality`, such as those written before the quality settings, get High, the

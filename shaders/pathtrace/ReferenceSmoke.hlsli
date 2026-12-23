@@ -96,4 +96,94 @@ float SmokeTransmittanceTraced(float3 origin, float3 dir, float reach, inout Rng
     return 0.0;
 }
 
+// ---- Volumes (decision 0025, step 2) ----------------------------------------------------------
+// The same for each of the scene's Volumes, from the cells real time draws, bounded by each one's thickest.
+#define VOLUME_BOXES_REGISTER t36
+#define VOLUME_SHAPE_REGISTER t37
+#define VOLUME_GLOW_REGISTER t38
+#define VOLUME_SAMPLER s_RefSmoke
+#include "fog/VolumeBoxes.hlsli"
+ByteAddressBuffer t_RefVolumeMost : register(t39);
+
+// Where the path stops in the smoke or a Volume before `reach`, the nearest; negative: it doesn't.
+float MediumCollision(float3 origin, float3 dir, float reach, inout Rng rng, out float3 colour)
+{
+    float found = SmokeCollision(origin, dir, reach, rng, colour);
+    for (uint v = 0; v < g_Scene.volumeCount; ++v)
+    {
+        const VolumeBox box = t_VolumeBoxes[v];
+        const float most = asfloat(t_RefVolumeMost.Load(v * 4u)) * box.strength;
+        float t0, t1;
+        float3 start, way;
+        if (!(most > 0.0) || !VolumeSpan(box, origin, dir, found >= 0.0 ? found : reach, t0, t1, start, way))
+            continue;
+        float t = t0;
+        for (uint i = 0; i < c_SmokeSteps; ++i)
+        {
+            t -= log(1.0 - NextFloat(rng)) / most;
+            if (t >= t1)
+                break;
+            const float4 there = VolumeShapeAt(box, start + way * t);
+            if (NextFloat(rng) * most < there.x)
+            {
+                found = t;
+                colour = saturate(there.yzw / max(there.x, 1e-6));
+                break;
+            }
+        }
+    }
+    return found;
+}
+
+// How much light gets through the smoke and the Volumes.
+float MediumTransmittanceTraced(float3 origin, float3 dir, float reach, inout Rng rng)
+{
+    float through = SmokeTransmittanceTraced(origin, dir, reach, rng);
+    for (uint v = 0; v < g_Scene.volumeCount && through > 0.0; ++v)
+    {
+        const VolumeBox box = t_VolumeBoxes[v];
+        const float most = asfloat(t_RefVolumeMost.Load(v * 4u)) * box.strength;
+        float t0, t1;
+        float3 start, way;
+        if (!(most > 0.0) || !VolumeSpan(box, origin, dir, reach, t0, t1, start, way))
+            continue;
+        float t = t0;
+        for (uint i = 0; i < c_SmokeSteps; ++i)
+        {
+            t -= log(1.0 - NextFloat(rng)) / most;
+            if (t >= t1)
+                break;
+            through *= 1.0 - saturate(VolumeShapeAt(box, start + way * t).x / most);
+            if (through < 1e-4)
+            {
+                through = 0.0;
+                break;
+            }
+        }
+    }
+    return through;
+}
+
+// The Volumes' own light along the ray, up to where the path stops (what is thick has already stopped it as often as it should).
+float3 VolumesGlow(float3 origin, float3 dir, float reach, inout Rng rng)
+{
+    float3 glow = 0.0;
+    for (uint v = 0; v < g_Scene.volumeCount; ++v)
+    {
+        const VolumeBox box = t_VolumeBoxes[v];
+        float t0, t1;
+        float3 start, way;
+        if (!VolumeSpan(box, origin, dir, reach, t0, t1, start, way))
+            continue;
+        const uint looks = 16u;
+        const float step = (t1 - t0) / float(looks);
+        const float jitter = NextFloat(rng);
+        float3 sum = 0.0;
+        for (uint i = 0; i < looks; ++i)
+            sum += t_VolumeGlow.SampleLevel(VOLUME_SAMPLER, VolumeAtlas(box, start + way * (t0 + step * (float(i) + jitter))), 0).rgb;
+        glow += sum * step * box.strength;
+    }
+    return glow;
+}
+
 #endif // RAY_REFERENCE_SMOKE_HLSLI

@@ -48,7 +48,7 @@ struct PathTraceSceneConstants
     SunConstants sun;           // the sun (lights and sky L1): sampled at every surface and fog point
     uint   localLightCount;     // the Point and Spot lights: the last this many of the light list (L2)
     uint   particleShapes;      // 1: sharp particles' shapes to trace (P5d, pathtrace/ReferenceParticles.hlsli)
-    uint   pad1;
+    uint   volumeCount;         // Volumes to look through (fog/VolumeBoxes.hlsli; 0: none)
     uint   pad2;
     // Smoke (P5d, pathtrace/ReferenceSmoke.hlsli): the smoke's volume (t_SmokeVolume) as the real-time
     // fog's passes fill it, its corner, its cells' size in metres along x, y and z, its cells a side.

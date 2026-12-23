@@ -29,7 +29,7 @@ namespace ray
     {
         const auto starts = [&](std::string_view prefix) { return name.substr(0, prefix.size()) == prefix; };
         // (The names the passes give their GpuScope; a new pass's timing lands in Other until listed here.)
-        if (starts("Fog"))
+        if (starts("Fog") || starts("Volumes"))
             return TimingGroup::Fog;   // (its grid's passes, and the fog in reflections)
         if (starts("Sky and clouds"))
             return TimingGroup::SkyAndClouds;
@@ -43,7 +43,7 @@ namespace ray
             return TimingGroup::Rendering;   // (the game's UI over the picture)
         if (starts("Selection outline"))
             return TimingGroup::Editor;
-        if (starts("Primary rays") || starts("Direct light") || starts("Bounce light") || starts("Reflection layer") || starts("Denoiser") || starts("Composite")
+        if (starts("Primary rays") || starts("Direct light") || starts("Skin light") || starts("Hair light") || starts("Bounce light") || starts("Reflection layer") || starts("Denoiser") || starts("Composite")
             || starts("Frosted glass") || starts("Post effects") || starts("Path tracing") || starts("Light positions")
             || starts("Light tiles") || starts("Light tree") || starts("Sky tiles") || starts("Resolution Scale"))
             return TimingGroup::Rendering;   // (Sky tiles: the sky's brightness table for picking light directions)

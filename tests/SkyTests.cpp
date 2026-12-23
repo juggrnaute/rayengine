@@ -312,7 +312,7 @@ TEST_CASE("The Sky's Shader and its settings (decision 0006): a shader's GUID, t
     CHECK(std::string(shader->choices) == "Sky");
     CHECK(DefaultValue(*shader).asString().empty());
     CHECK(HoldsShaderSettings(*type));
-    CHECK_FALSE(HoldsShaderSettings(*FindValueType("HeightFog")));
+    CHECK_FALSE(HoldsShaderSettings(*FindValueType("Wind")));
     std::string error;
     CHECK(CheckValueField(*type, "shader", Json::Value("0123456789abcdef0123456789abcdef"), error));
     CHECK_FALSE(CheckValueField(*type, "shader", Json::Value("not a guid"), error));
@@ -326,7 +326,7 @@ TEST_CASE("The Sky's Shader and its settings (decision 0006): a shader's GUID, t
     CHECK(CheckValueField(*type, "shader.Clouds", Json::Value("0123456789abcdef0123456789abcdef"), error));
     CHECK_FALSE(CheckValueField(*type, "shader.Haze", Json::Value("lots"), error));
     CHECK_FALSE(CheckValueField(*type, "shader.", Json::Value(1.0), error));
-    CHECK_FALSE(CheckValueField(*FindValueType("HeightFog"), "shader.Haze", Json::Value(1.0), error));
+    CHECK_FALSE(CheckValueField(*FindValueType("Wind"), "shader.Haze", Json::Value(1.0), error));
 
     // The component: its shader, and its settings without the prefix.
     Json::Value fields(Json::objectValue);

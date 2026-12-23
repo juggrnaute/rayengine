@@ -4,6 +4,9 @@ Status: **accepted** by the author, 2026-10-19 ("let's move on to G2", after set
 components and systems first, the frame's time from `ray::Time`). Proposed by Claude the same day.
 Built in G2 (branch `gameplay-code`); "As built" at the end records where it differs in detail.
 
+**Changed 2026-12-22** (decision 0028, "just allow code in assets folder instead of it being a separate folder"): code is any
+`.cpp` or `.h` in `Assets/`; the CMake file is made in the project's `Cache/Code/Project`. `Code/` below is history.
+
 ## Context
 
 Spec 00 ("The project's code") sets out the shape: C++ in a project's `Code/` folder, built into

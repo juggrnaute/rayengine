@@ -153,6 +153,9 @@ namespace ray
         m_api.shaderColour = &ApiShaderColour;
         m_api.computeRead = &ApiComputeRead;
         m_api.computeRestart = &ApiComputeRestart;
+        m_api.computeWrite = &ApiComputeWrite;
+        m_api.shaderId = &ApiShaderId;
+        m_api.objectOfShaderId = &ApiObjectOfShaderId;
         m_api.particleSet = &ApiParticleSet;
         m_api.particleGet = &ApiParticleGet;
         m_api.setCursor = &ApiSetCursor;
@@ -2846,6 +2849,39 @@ namespace ray
         const flecs::entity entity = self->Entity(object);
         if (entity && self->m_computeHooks.restart)
             self->m_computeHooks.restart(entity);
+    }
+
+    int GameRuntime::ApiComputeWrite(void* engine, uint64_t object, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes)
+    {
+        GameRuntime* self = static_cast<GameRuntime*>(engine);
+        const flecs::entity entity = self->Entity(object);
+        if (!entity || !buffer || !self->m_computeHooks.write)
+            return 0;
+        const ComputePass* pass = entity.try_get<ComputePass>();
+        if (!pass || !pass->present)
+            return 0;
+        std::string error;
+        if (self->m_computeHooks.write(entity, buffer, data, count, elementBytes, error))
+            return 1;
+        if (!error.empty())
+            self->WarnOnce("computewrite:" + pass->shader.ToString() + buffer, "ray::ComputePass::Write: " + error);
+        return 0;
+    }
+
+    uint32_t GameRuntime::ApiShaderId(void* engine, uint64_t object)
+    {
+        // (An entity's low half: one living object has it at a time. A spawned object's handle isn't its entity.)
+        const flecs::entity entity = static_cast<GameRuntime*>(engine)->Entity(object);
+        return entity ? uint32_t(entity.id()) : 0u;
+    }
+
+    uint64_t GameRuntime::ApiObjectOfShaderId(void* engine, uint32_t id)
+    {
+        GameRuntime* self = static_cast<GameRuntime*>(engine);
+        if (id == 0 || !self->m_world)
+            return 0;
+        const flecs::entity_t alive = ecs_get_alive(self->m_world->World().c_ptr(), id);
+        return alive && self->Entity(alive) ? uint64_t(alive) : 0;
     }
 
     uint64_t GameRuntime::ApiFindAnimator(void* engine, uint64_t object)

@@ -54,6 +54,13 @@ set(RAY_SHADER_SOURCES
     lighting/PrepareLights.hlsl
     lighting/GBufferInitial.hlsl
     lighting/DirectShade.hlsl
+    lighting/SkinLight.hlsl
+    lighting/HairLight.hlsl
+    HairPack.h
+    HairScatter.h
+    pathtrace/ReferenceHair.hlsli
+    HairStrands.hlsli
+    SkinCurve.h
     lighting/BounceLight.hlsli
     lighting/PathTracer.hlsli
     lighting/PTInitialSampling.hlsl
@@ -132,6 +139,11 @@ set(RAY_SHADER_SOURCES
     pathtrace/ReferenceParticles.hlsli
     pathtrace/ReferenceSmoke.hlsli
     fog/FogSmoke.hlsl
+    VolumeBoxes.h
+    fog/VolumeBoxes.hlsli
+    fog/VolumeRun.hlsli
+    fog/VolumeFill.hlsl
+    fog/VolumeLights.hlsl
     ui/UiParameters.h
     ui/Ui.hlsl)
 

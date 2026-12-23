@@ -139,7 +139,13 @@ namespace ray
             std::vector<bool> slotUsed(data.slots.size(), false);
             std::vector<bool> slotDeforms(data.slots.size(), false);   // (only those parts' vertices move: DeformVertexMask)
             std::vector<int> slotShader(data.slots.size(), 0);   // (an unused slot's material gets no number from Donut)
-            std::vector<std::string> slotOpacity(data.slots.size());   // (P4: the opacity texture a Cutout slot's micromaps come from)
+            struct OpacitySource
+            {
+                std::string path;
+                uint32_t channel = 3;
+                bool invert = false;
+            };
+            std::vector<OpacitySource> slotOpacity(data.slots.size());   // (P4: the opacity texture a Cutout slot's micromaps come from)
             std::vector<float> slotClip(data.slots.size(), 0.5f);
             // Animation A2: a skinned mesh gets a copy of its vertices per instance (each in its own pose),
             // moved by the skinning pass, instead of a material's Deform (both at once aren't made yet).
@@ -255,21 +261,38 @@ namespace ray
                                 packedIndex[source.property] = int(packed->bindlessDescriptor.Get());
                             }
                         }
+                    // What a Cutout's micromaps are baked from: the texture Opacity reads the alpha of, or the opacity map it reads
+                    // instead (its own picture, even where it's drawn from a packed one). Only ones the GPU has: else Opacity
+                    // reads the fallback, or the other.
+                    const auto opacityFrom = [&](const ShaderProperty& property, const std::string& path) {
+                        if (!cutout)
+                            return;
+                        if (!shader->header.opacityMap.empty() && property.name == shader->header.opacityMap)
+                        {
+                            const MaterialValue map = ValueOf(resolved.values, property);
+                            slotOpacity[s] = { path, map.channel, map.invert };
+                        }
+                        else if (property.name == shader->header.opacityTexture && slotOpacity[s].path.empty())
+                            slotOpacity[s] = { path, 3, false };
+                    };
                     block = FillSurfaceBlock(shaderIndex, shader->header, values,
                         [&](const ShaderProperty& property, const MaterialValue&) -> int {
                             if (data.uvs.empty())
                                 return -1;
-                            if (const auto found = packedIndex.find(property.name); found != packedIndex.end())
-                                return found->second;
                             auto path = resolved.textures.find(property.name);
+                            if (const auto found = packedIndex.find(property.name); found != packedIndex.end())
+                            {
+                                if (path != resolved.textures.end())
+                                    opacityFrom(property, path->second);
+                                return found->second;
+                            }
                             if (path == resolved.textures.end())
                                 return -1;
                             std::shared_ptr<engine::LoadedTexture> image = texture(path->second, property.srgb,
                                 property.fallback == TextureFallback::FlatNormal);
                             if (!image)
                                 return -1;
-                            if (cutout && property.name == shader->header.opacityTexture)
-                                slotOpacity[s] = path->second;   // (only one the GPU has: else Opacity reads the fallback)
+                            opacityFrom(property, path->second);
                             return int(image->bindlessDescriptor.Get());
                         });
                 }
@@ -323,10 +346,11 @@ namespace ray
                 geometry->objectSpaceBounds = data.bounds;
                 mesh->geometries.push_back(geometry);
                 // P4: its opacity micromaps, where its material can have them.
-                if (micromaps && part.slot < slotOpacity.size() && !slotOpacity[part.slot].empty() && !data.uvs.empty()
+                if (micromaps && part.slot < slotOpacity.size() && !slotOpacity[part.slot].path.empty() && !data.uvs.empty()
                     && uint64_t(part.firstIndex) + part.indexCount <= data.indices.size())
                     if (std::shared_ptr<const MicromapBake> bake = micromaps->Get(data.uvs, data.indices.data() + part.firstIndex,
-                            part.indexCount / 3, slotOpacity[part.slot], slotClip[part.slot]))
+                            part.indexCount / 3, slotOpacity[part.slot].path, slotClip[part.slot],
+                            slotOpacity[part.slot].channel, slotOpacity[part.slot].invert))
                         surfaces.micromaps.push_back({ geometry->material.get(), part.firstIndex, std::move(bake) });
             }
 
@@ -566,12 +590,16 @@ namespace ray
             byMaterial[made.material.get()] = &made;
         std::vector<std::pair<uint32_t, SurfaceBlock>> numbered;
         surfaces.materials.clear();
+        surfaces.skin = surfaces.hair = false;
         for (const std::shared_ptr<engine::Material>& material : graph->GetMaterials())
             if (auto found = byMaterial.find(material.get()); found != byMaterial.end())
             {
                 numbered.push_back({ uint32_t(material->materialID), found->second->block });
                 surfaces.materials.push_back(found->second->placed);
                 surfaces.materials.back().number = uint32_t(material->materialID);
+                const size_t shader = size_t(std::max(found->second->placed.shaderIndex, 0));
+                surfaces.skin = surfaces.skin || (shader < shaders.Shaders().size() && shaders.Shaders()[shader].header.model == ShadingModel::Skin);
+                surfaces.hair = surfaces.hair || (shader < shaders.Shaders().size() && shaders.Shaders()[shader].header.model == ShadingModel::Hair);
             }
         surfaces.blocks = PlaceSurfaceBlocks(numbered);
         const std::vector<SurfaceBlock>& placed = surfaces.blocks;

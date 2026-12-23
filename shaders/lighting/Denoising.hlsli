@@ -74,6 +74,13 @@ void GetMaterialFactors(PathSurface surface, out float3 diffFactor, out float3 s
     // remodulated, and DLSS-RR's albedo guide) by what the surface reflects and lets through.
     MaterialFactors(surface.normal, surface.viewDir, surface.material.diffuseAlbedo + surface.material.diffuseTransmission,
         surface.material.specularF0, SurfaceRoughness(surface), diffFactor, specFactor);
+    // Cloth and hair cards: their sheen's or highlights' own share, and what's under them dimmed by that.
+    if (BrdfIsFibre(surface.material.coat))
+    {
+        const BrdfSurface fibre = ToBrdfSurface(surface);
+        diffFactor = max(diffFactor * BrdfCoatAttenuation(fibre), c_FactorFloor);
+        specFactor = max(BrdfFibreReflectance(fibre), c_FactorFloor);
+    }
     // A clear coat (S6): what's under it dimmed by what it reflects; its own reflection is
     // specular light too, so it joins the specular factor.
     if (surface.material.coat > 0)

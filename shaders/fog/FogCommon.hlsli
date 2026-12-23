@@ -44,6 +44,12 @@ RWTexture3D<uint> u_ParticleCells          : register(u6);
 RWByteAddressBuffer u_Smoke                : register(u7);
 Texture3D<float4> t_SmokeVolume            : register(t16);
 RWTexture3D<float4> u_SmokeVolume          : register(u8);
+// The Fog's own Shader over the grid (decision 0025; fog/FogVolume.hlsl), while it has one
+// (g_Fog.fog.shaded): the colour (rgb) and thickness (a) at each cell's middle, and its glow.
+Texture3D<float4> t_FogShader              : register(t19);
+Texture3D<float4> t_FogGlow                : register(t20);
+RWTexture3D<float4> u_FogShader            : register(u10);
+RWTexture3D<float4> u_FogGlow              : register(u11);
 #define FOG_SMOKE_SCALE 4096.0
 #define FOG_SMOKE_MOST 1000.0     // (per metre: the most a cell holds, so the sums never wrap)
 
@@ -113,6 +119,12 @@ float3 WorldToPrevGrid(float3 position)
     return float3(x * 0.5 + 0.5, 0.5 - y * 0.5, FogDepthToSlice(depth, g_Fog.fog.maxDistance, float(g_Fog.gridSize.z)) / float(g_Fog.gridSize.z));
 }
 
+// The scene's Volumes: their light shadowed by each other and themselves, as the smoke's.
+#define VOLUME_BOXES_REGISTER t21
+#define VOLUME_SHAPE_REGISTER t22
+#define VOLUME_SAMPLER s_Linear
+#include "fog/VolumeBoxes.hlsli"
+
 // The smoke at a world position: its extinction per metre (x) and colour (yzw); 0 outside its volume
 // or with no smoke.
 float4 SmokeAt(float3 position)
@@ -141,21 +153,70 @@ bool SmokeBoxMeets(float3 low, float3 high)
     return all(high >= lowSmoke) && all(low <= highSmoke);
 }
 
+// Whether a cell of the fog's grid, its corner `cell`, has any of a Volume in it: looked for at its corners, through its middle and
+// across it, in the Volumes it reaches.
+bool VolumesInCell(uint3 cell, float3 low, float3 high)
+{
+    const float3 middle = 0.5 * (low + high);
+    const float radius = 0.5 * length(high - low);
+    for (uint i = 0; i < g_Fog.volumeCount; ++i)
+    {
+        const VolumeBox box = t_VolumeBoxes[i];
+        const float3 reach = radius * float3(length(box.toLocalX.xyz), length(box.toLocalY.xyz), length(box.toLocalZ.xyz));
+        const float3 at = VolumeLocal(box, middle);
+        if (any(at < -reach) || any(at > 1.0 + reach))
+            continue;
+        for (uint m = 0; m < 27u; ++m)
+        {
+            const float3 local = VolumeLocal(box, GridToWorld(float3(cell) + float3(float(m % 3u), float((m / 3u) % 3u), float(m / 9u)) * 0.5));
+            if (all(local > 0.0) && all(local < 1.0) && VolumeShapeAt(box, local).x > 1e-4)
+                return true;
+        }
+    }
+    return false;
+}
+
 // How much light gets through the smoke from `position` along `dir` over `distance` metres (at most
 // FOG_SMOKE_SHADOW metres of it, in FOG_SMOKE_SHADOW_STEPS steps): the smoke's shadow on itself and on
-// the fog (P3). 1 with no smoke.
+// the fog (P3), and the Volumes'. 1 with neither.
 #define FOG_SMOKE_SHADOW 8.0
 #define FOG_SMOKE_SHADOW_STEPS 6
 float SmokeTransmittance(float3 position, float3 dir, float distance)
 {
+    const float volumes = g_Fog.volumeCount == 0u ? 1.0 : VolumesThrough(g_Fog.volumeCount, position, dir, distance, 8u, 0.5);
     if (g_Fog.smokeOn == 0u)
-        return 1.0;
+        return volumes;
     const float reach = min(distance, FOG_SMOKE_SHADOW);
     const float step = reach / float(FOG_SMOKE_SHADOW_STEPS);
     float depth = 0.0;
     for (int i = 0; i < FOG_SMOKE_SHADOW_STEPS; ++i)
         depth += SmokeDensityAt(position + dir * (step * (float(i) + 0.5))) * step;
-    return exp(-depth);
+    return exp(-depth) * volumes;
+}
+
+// The fog's transmittance from `position` along `dir` over `distance` metres, its Shader's shape in it
+// (decision 0025): the even fog's, exact over the whole way, put right by how far the grid's thickness
+// differs from it over the first FOG_SHADER_SHADOW metres (out of the grid it isn't known: even). So
+// thick patches shade themselves and the fog under them.
+#define FOG_SHADER_SHADOW 64.0
+#define FOG_SHADER_SHADOW_STEPS 8
+float FogTransmittanceShaded(float3 position, float3 dir, float distance)
+{
+    if (g_Fog.fog.shaded == 0u)
+        return FogTransmittance(g_Fog.fog, position, dir, distance);
+    float depth = FogOpticalDepth(g_Fog.fog, position, dir, distance);
+    const float reach = min(distance, FOG_SHADER_SHADOW);
+    for (int i = 0; i < FOG_SHADER_SHADOW_STEPS; ++i)
+    {
+        // (Steps growing with distance: what's close matters most.)
+        const float f = (float(i) + 0.5) / float(FOG_SHADER_SHADOW_STEPS);
+        const float3 p = position + dir * (reach * f * f);
+        const float3 uvw = WorldToGrid(p) / float3(g_Fog.gridSize);
+        if (any(uvw < 0.0) || any(uvw >= 1.0))
+            continue;
+        depth += (t_FogShader.SampleLevel(s_Linear, uvw, 0).a - FogDensityAt(g_Fog.fog, p.y)) * (reach * 2.0 * f / float(FOG_SHADER_SHADOW_STEPS));
+    }
+    return exp(-max(depth, 0.0));
 }
 
 uint FogHash(uint x)

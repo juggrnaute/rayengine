@@ -820,9 +820,9 @@ TEST_CASE("Reference renderer's smoke (P5d): tracked through the real-time smoke
     // Paths stop in it, and the shadow rays are dimmed by it: the sun's, the lights' at the fog and
     // particles, and at surfaces.
     const std::string common = read("pathtrace/PathTraceCommon.hlsli");
-    CHECK(read("pathtrace/PathTracePath.hlsli").find("SmokeCollision(origin, dir") != std::string::npos);
+    CHECK(read("pathtrace/PathTracePath.hlsli").find("MediumCollision(origin, dir") != std::string::npos);
     size_t shadows = 0;
-    for (size_t at = common.find("SmokeTransmittanceTraced("); at != std::string::npos; at = common.find("SmokeTransmittanceTraced(", at + 1))
+    for (size_t at = common.find("MediumTransmittanceTraced("); at != std::string::npos; at = common.find("MediumTransmittanceTraced(", at + 1))
         ++shadows;
     CHECK(shadows == 3);
     // Scattering as the real-time smoke does.

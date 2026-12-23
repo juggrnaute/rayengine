@@ -1,7 +1,7 @@
 // RayEngine - the Translucent shader: thin surfaces light comes through, on the Translucent
 // shading model: leaves, grass, paper, cloth, curtains, lampshades, sails. Light from behind comes
 // through (Transmission Color times Translucency, times a map for veins, weave or thickness);
-// Cutout cuts the shape from the base colour map's alpha (leaves, frayed cloth); Variation (off by
+// Cutout cuts the shape from the Opacity Map or the base colour map's alpha (leaves, frayed cloth); Variation (off by
 // default) drifts the colour towards Variation Color in patches about Variation Size metres
 // across the world, so a field of the same plant isn't one flat green. Emission makes it glow (a
 // lit lampshade, a paper lantern). A Height Map carves it (parallax; a Cutout's edge stays put). The
@@ -9,9 +9,10 @@
 // library (decision 0004): Copy to Assets to make your own.
 // Copyright (c) 2026 RayEngine contributors.
 //
-// [Shader] name "Translucent" id "9000e77f6cae4300b7c7070eff8531ee" model Translucent cutout from BaseColorMap
+// [Shader] name "Translucent" id "9000e77f6cae4300b7c7070eff8531ee" model Translucent cutout from BaseColorMap or OpacityMap
 // [Property] texture BaseColorMap "Base Color Map" srgb white
 // [Property] color BaseColor = (1, 1, 1) "Base Color"
+// [Property] texture OpacityMap "Opacity Map" "Where a Cutout material is solid (white) and where it has holes (black). Without one: the Base Color Map's alpha." white channel
 // [Property] color TransmissionColor = (0.55, 0.7, 0.15) "Transmission Color"
 // [Property] float Translucency = 0.6 range(0, 1) "Translucency"
 // [Property] texture TranslucencyMap "Translucency Map" srgb white
@@ -57,8 +58,8 @@ void Surface(SurfaceInput input, inout SurfaceOutput o)
     o.emission = Emission * EmissionStrength * SampleTexture(EmissionMap, input).rgb * TemperatureColour(EmissionTemperature);   // (a lit lampshade, a paper lantern)
 }
 
-// The shape (Surface Cutout): the base colour map's alpha.
+// The shape (Surface Cutout): the Opacity Map, or the base colour map's alpha.
 float Opacity(SurfaceInput input)
 {
-    return SampleTexture(BaseColorMap, input).a;
+    return SampleOpacity(BaseColorMap, OpacityMap, input);
 }

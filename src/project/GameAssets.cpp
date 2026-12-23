@@ -82,21 +82,11 @@ namespace ray
         std::string code;
         if (!scene)
         {
-            std::error_code ec;
-            const fs::path codeFolder = project.Root() / "Code";
-            for (fs::recursive_directory_iterator it(codeFolder, ec), end; !ec && it != end; it.increment(ec))
+            for (const auto& [path, guid] : assets.Paths())
             {
-                if (it->is_directory(ec) && it->path().filename() == "build")
-                {
-                    it.disable_recursion_pending();
-                    continue;
-                }
-                const std::string ext = it->path().extension().string();
-                if (!it->is_regular_file(ec) || !(ext == ".h" || ext == ".hpp" || ext == ".cpp" || ext == ".cc" || ext == ".inl")
-                    || it->file_size(ec) > 4u * 1024 * 1024)
-                    continue;
+                const AssetRecord* record = AssetTypeFromPath(path) == AssetType::Code ? assets.Find(guid) : nullptr;
                 std::string text;
-                if (ReadTextFile(it->path(), text))
+                if (record && record->state.size <= 4u * 1024 * 1024 && ReadTextFile(project.AssetsFolder() / FromUtf8(path), text))
                     code += text;
             }
         }

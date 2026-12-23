@@ -10,6 +10,8 @@
 #include <donut/shaders/scene_material.hlsli>
 #include "surface/Surface.hlsli"
 #include "surface/Transparent.hlsli"
+#include "BrdfCloth.h"
+#include "BrdfHair.h"
 
 // Standard: metal/rough PBR, as glTF defines it (and as Donut's EvaluateSceneMaterial did before
 // the shaders, exactly: non-metals reflect F0 = 0.08 x specular, 4% at the default 0.5, and their
@@ -44,6 +46,37 @@ MaterialSample ShadeTranslucent(SurfaceOutput o)
     const float3 through = saturate(o.transmission);
     const float3 dielectricF0 = 0.08 * o.specular;
     result.diffuseAlbedo = o.baseColor * (1.0 - dielectricF0) * (1.0 - max(through.r, max(through.g, through.b)));
+    return result;
+}
+
+// Cloth: fabric (cotton, wool, velvet, felt; decision 0026): its base colour as diffuse, a sheen instead of
+// a reflection (kept where the reflection's colour is: BrdfCloth.h), and light from behind through thin
+// ones, taken from the diffuse as Translucent's.
+MaterialSample ShadeCloth(SurfaceOutput o)
+{
+    SurfaceOutput plain = o;
+    plain.metallic = 0.0;
+    plain.specular = 0.0;
+    MaterialSample result = ShadeStandard(plain);
+    const float3 through = saturate(o.transmission);
+    result.diffuseAlbedo = o.baseColor * (1.0 - max(through.r, max(through.g, through.b)));
+    result.specularF0 = saturate(o.sheen);
+    result.roughness = clamp(o.roughness, BRDF_CLOTH_MIN_ROUGHNESS, 1.0);
+    return result;
+}
+
+// Hair Simple: hair cards (decision 0029): the hair's colour as diffuse, a strand's two highlights instead of a reflection (the second's
+// colour kept where the reflection's is: BrdfHair.h), and light from behind through the card, taken from the diffuse as Translucent's.
+MaterialSample ShadeHairSimple(SurfaceOutput o)
+{
+    SurfaceOutput plain = o;
+    plain.metallic = 0.0;
+    plain.specular = 0.0;
+    MaterialSample result = ShadeStandard(plain);
+    const float3 through = saturate(o.transmission);
+    result.diffuseAlbedo = o.baseColor * (1.0 - max(through.r, max(through.g, through.b)));
+    result.specularF0 = float3(BrdfHairSecondColour(o.baseColor.r), BrdfHairSecondColour(o.baseColor.g), BrdfHairSecondColour(o.baseColor.b)) * saturate(o.shine);
+    result.roughness = clamp(o.roughness, BRDF_HAIR_MIN_ROUGHNESS, 1.0);
     return result;
 }
 
@@ -85,6 +118,14 @@ MaterialSample ShadeSurface(uint shadingModel, SurfaceOutput o)
         return ShadeTransparent(o);
     case SHADING_MODEL_TRANSLUCENT:
         return ShadeTranslucent(o);
+    case SHADING_MODEL_CLOTH:
+        return ShadeCloth(o);
+    case SHADING_MODEL_HAIR_SIMPLE:
+        return ShadeHairSimple(o);
+    case SHADING_MODEL_SKIN:       // (a Standard surface but for where its light comes out: SurfaceHit.skin)
+    case SHADING_MODEL_HAIR:       // (and what light does at a strand: SurfaceHit.hair)
+        o.metallic = 0.0;
+        return ShadeStandard(o);
     case SHADING_MODEL_STANDARD:
     default:
         return ShadeStandard(o);
@@ -92,13 +133,15 @@ MaterialSample ShadeSurface(uint shadingModel, SurfaceOutput o)
 }
 
 // The light from behind a surface comes through (BrdfSurface.diffuseTransmission): Translucent's
-// transmission, less what the surface reflects head-on; none for every other model but
+// transmission, less what the surface reflects head-on; Cloth's and Hair Simple's; none for every other model but
 // Transparent, where real time uses it as glass treated as a surface (light from behind glows
 // through, spread out; the reference path tracer bends it properly instead).
 float3 SurfaceDiffuseTransmission(uint shadingModel, SurfaceOutput o)
 {
     if (shadingModel == SHADING_MODEL_TRANSPARENT)
         return saturate(o.transmission) * (1.0 - TransparentF0(max(o.ior, 1.0)));
+    if (shadingModel == SHADING_MODEL_CLOTH || shadingModel == SHADING_MODEL_HAIR_SIMPLE)
+        return saturate(o.transmission);
     if (shadingModel != SHADING_MODEL_TRANSLUCENT)
         return 0.0;
     return saturate(o.transmission) * (1.0 - 0.08 * o.specular);

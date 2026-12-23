@@ -17,6 +17,9 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <array>
+#include <map>
+#include <string>
 #include <vector>
 
 namespace donut::engine { class ShaderFactory; }
@@ -41,6 +44,7 @@ namespace ray
         nvrhi::rt::IAccelStruct* tlas = nullptr;    // the scene (TraceScene); before rendering, last frame's
         nvrhi::IBuffer* instances = nullptr;
         nvrhi::IBuffer* geometry = nullptr;
+        nvrhi::IBuffer* objects = nullptr;          // by instance: its object and what it hangs under (ComputePasses::SetObjects)
         nvrhi::ITexture* position = nullptr;        // the G-buffer: world position and view depth (RGBA32F)
         nvrhi::ITexture* normal = nullptr;          // and normal and roughness (RGBA16F)
         nvrhi::ITexture* picture = nullptr;         // Before post: the light (RGBA16F); After post: the colours (RGBA8)
@@ -88,6 +92,16 @@ namespace ray
             const SurfaceBlock& computeBlock, nvrhi::IDescriptorTable* textures, Profiler* profiler);
         // Whether any of `runs` runs at `stage` (and so whether that point needs to give it anything).
         [[nodiscard]] static bool AnyAt(const std::vector<ComputeRun>& runs, ComputeStage stage);
+        // `count` elements of `elementBytes` each put at the start of the pass's buffer `buffer` before its
+        // kernels next run (ray::ComputePass::Write); the last call for a buffer is the one that counts. False,
+        // with `error`, if its shader has no such buffer, or it doesn't fit.
+        bool Write(uint64_t key, const ShaderHeader& header, const std::string& buffer, const void* data, uint32_t count,
+            uint32_t elementBytes, std::string& error);
+        // Whether any pass that is on traces the scene: then its objects by instance are wanted (SetObjects).
+        [[nodiscard]] static bool AnyTraces(const std::vector<SurfaceShader>& shaders, const std::vector<ComputeRun>& runs);
+        // Each instance's object, as the kernels name it (TraceScene), and where the one it hangs under is in
+        // the list (UINT32_MAX: nothing): the instances' first, then the ones above them.
+        nvrhi::IBuffer* SetObjects(nvrhi::ICommandList* commandList, const std::vector<std::array<uint32_t, 2>>& objects);
         // Reading back (Phase 3, ray::ComputePass::ReadBack), never waited for. Read: `resource` of the pass
         // `key` (its shader `header`) copied after it runs this frame, and the newest copy that has arrived
         // in `out`, good until Prepare; false when there is none yet, or, with `error`, never will be.
@@ -109,6 +123,7 @@ namespace ray
         Pass* Find(uint64_t key);
         nvrhi::IBindingSet* FrameSet(Pass& pass, const ComputeFrame& frame);
         void Clear(nvrhi::ICommandList* commandList, Pass& pass);
+        void ReadableByAll(nvrhi::ICommandList* commandList, const Pass& pass);
         void CopyForReading(nvrhi::ICommandList* commandList, Pass& pass);
         void MakeStandIns(nvrhi::ICommandList* commandList);
         bool Make(nvrhi::ICommandList* commandList, Pass& pass, const SurfaceShader& shader, int number, uint32_t screenWidth, uint32_t screenHeight);
@@ -121,8 +136,10 @@ namespace ray
         nvrhi::SamplerHandle m_materialSampler;
         // What's bound where a stage has nothing of its own (never read: the kernel is told so).
         nvrhi::rt::AccelStructHandle m_noScene;
-        nvrhi::BufferHandle m_noInstances, m_noGeometry;
+        nvrhi::BufferHandle m_noInstances, m_noGeometry, m_noObjects;
         nvrhi::TextureHandle m_noPosition, m_noNormal, m_noLight, m_noFinal;
+        nvrhi::BufferHandle m_objects;
+        std::map<uint64_t, std::map<std::string, std::vector<uint8_t>>> m_writes;   // by pass, by buffer: waiting for its next run
         std::map<uint64_t, std::unique_ptr<Pass>> m_passes;
     };
 }

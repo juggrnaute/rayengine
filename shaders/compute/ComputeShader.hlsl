@@ -31,7 +31,7 @@ RWTexture2D<float4> u_PictureFinal : register(u17);
 // A Compute shader reads its settings as a surface shader reads a material's (this pass's own
 // property buffer, t17: the engine's block, the Surface Effect's and Sky's places, the compute
 // textures' words, then the Compute Pass's settings) and textures the same way (bindless); the scene
-// (t8, its instances t9 and geometry t10) for TraceScene.
+// (t8, its instances t9, geometry t10 and objects t11) for TraceScene.
 #ifndef RAY_RUNS_COMPUTE
 #define RAY_RUNS_COMPUTE
 #endif
@@ -40,6 +40,9 @@ RWTexture2D<float4> u_PictureFinal : register(u17);
 #define SCENE_GEOMETRY_REGISTER t10
 #define SCENE_SAMPLER_REGISTER s1
 RaytracingAccelerationStructure t_SceneBVH : register(t8);
+// By instance: its object (ray::Object::ShaderId; 0: none) and where the one it hangs under is in this
+// list (0xFFFFFFFF: nothing); those come after the instances.
+StructuredBuffer<uint2> t_InstanceObjects : register(t11);
 #include "SceneAccess.hlsli"
 
 #ifndef RAY_COMPUTE_ENTRY
@@ -62,6 +65,6 @@ void main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint3 local 
     input.frame = g_Compute.frame;
     input.position = g_Compute.position;
     input.camera = g_Compute.camera;
-    s_SurfaceBlock = SurfaceBlockOf(0);   // (the Compute Pass's settings: the block after the engine's four)
+    s_SurfaceBlock = SurfaceBlockOf(0);   // (the Compute Pass's settings: the block after the engine's five)
     RAY_COMPUTE_ENTRY(input);
 }

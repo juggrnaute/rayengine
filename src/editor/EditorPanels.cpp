@@ -6,6 +6,7 @@
 #include "editor/DeleteKey.h"
 #include "editor/EditorIcons.h"
 #include "play/ProjectComponents.h"
+#include "render/SceneVolumes.h"
 #include "scene/StarterObjects.h"
 #include "scene/Theme.h"
 #include "scene/UiComponents.h"
@@ -820,6 +821,16 @@ namespace ray
         ImGui::SetItemTooltip("An Empty with a Decal: a box that puts its material on the surfaces inside it (dirt, grime, a "
                               "stain, a mark), along the way it faces. Move it so a surface is inside the box. With the project's "
                               "M_Decal on it if there is one; otherwise pick a material on a Decal shader in its Inspector.");
+        if (ImGui::MenuItem("Volume"))
+        {
+            // A room's worth, standing on the ground (its box is round its middle): 4 m across and 2 m high.
+            SceneDocument::Placement placement;
+            placement.position = donut::math::float3(0.f, 1.f, 0.f);
+            placement.scale = donut::math::float3(4.f, 2.f, 4.f);
+            CreatePlainObject(VolumeObject(), placement);
+        }
+        ImGui::SetItemTooltip("An Empty with a Volume: a box of mist, smoke or glow, as big as the object is scaled, filled by its Shader "
+                              "(the engine's Mist to start with). Its box shows in the Scene view: click its edge to select it.");
         if (ImGui::MenuItem("Terrain"))
         {
             // Its position is its corner: placed so the new terrain is centred on the origin (2026-11-20).
@@ -1629,6 +1640,20 @@ namespace ray
                 widgets::EndProperties();
                 // (A Sky's or Water's shader settings are its own fields, listed with the rest:
                 // decision 0006.)
+                // A Volume's box: how big it is and how big its cells are, said plainly when they're too big to look like anything.
+                if (component.type == "Volume" && m_scene->Selection().size() == 1)
+                    if (const flecs::entity entity = m_scene->Document().Find(m_scene->Selection().front()); entity && entity.is_alive())
+                        if (const Volume* volume = entity.try_get<Volume>(); volume && entity.has<WorldTransform>())
+                        {
+                            const donut::math::float3x3& sides = entity.get<WorldTransform>().value.m_linear;
+                            const donut::math::float3 metres(length(sides.row0), length(sides.row1), length(sides.row2));
+                            const donut::math::uint3 cells = VolumeCells(metres, volume->detail);
+                            const float cell = std::max({ metres.x / float(cells.x), metres.y / float(cells.y), metres.z / float(cells.z) });
+                            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+                            ImGui::TextWrapped("Box: %.1f x %.1f x %.1f m (the object's Scale), in %u x %u x %u cells of %.0f cm.%s", metres.x, metres.y, metres.z,
+                                cells.x, cells.y, cells.z, cell * 100.f, cell > 0.3f ? " That's coarse: soft shapes only. Wide mist belongs on the Fog's Shader." : "");
+                            ImGui::PopStyleColor();
+                        }
                 // Animation A4: a skinned mesh's Add Socket.
                 if (component.type == "StaticMesh" && m_scene->Selection().size() == 1)
                     for (const FieldView& field : component.fields)

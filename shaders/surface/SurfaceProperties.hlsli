@@ -1,6 +1,7 @@
 // RayEngine - materials' property values on the GPU (step S2 of docs/plans/master-shaders.md):
 // one block of SURFACE_BLOCK_BYTES per material, after the engine's own block (Time; SurfaceTime)
-// the scene's Surface Effect's (SURFACE_EFFECT_BLOCK), the Sky's (SKY_BLOCK) and the compute passes' textures (COMPUTE_BLOCK),
+// the scene's Surface Effect's (SURFACE_EFFECT_BLOCK), the Sky's (SKY_BLOCK), the compute passes' textures (COMPUTE_BLOCK)
+// and the Fog's Shader's (VOLUME_BLOCK),
 // at the material's number (Donut's materialID; SurfaceBlockOf),
 // laid out by src/assets/SurfaceShaders.cpp from the shader's header. Word 0 is the shader's
 // number, word 1 the material's Alpha Clip (Cutout; 0 when opaque; its sign the material's Ignore Surface Effect); then each property in header order (a colour three words, everything else one; a
@@ -19,9 +20,9 @@ ByteAddressBuffer t_SurfaceProperties : register(t17);
 // The block of the material being shaded (each thread its own copy), set by EvaluateSurfaceShader.
 static uint s_SurfaceBlock;
 
-// Where material `material`'s block starts: after the engine's block, the Surface Effect's, the Sky's
-// and the compute passes' textures.
-uint SurfaceBlockOf(uint material) { return (material + 4) * SURFACE_BLOCK_BYTES; }
+// Where material `material`'s block starts: after the engine's block, the Surface Effect's, the Sky's,
+// the compute passes' textures and the Fog's Shader's.
+uint SurfaceBlockOf(uint material) { return (material + 5) * SURFACE_BLOCK_BYTES; }
 
 // The scene's Surface Effect (surface effects, 2026-11-26; the Surface Effect component): a shader of
 // the project's (`model SurfaceEffect`) run after every surface's own, on what that worked out. Its block
@@ -43,6 +44,11 @@ uint SkyDetailShader() { return t_SurfaceProperties.Load(SKY_BLOCK); }
 // (src/assets/SurfaceShaders.h, kComputeBlockOffset), a word each, its bindless index (-1 while it
 // isn't made). ComputeTexture(Name) reads it (surface/Compute.hlsli).
 #define COMPUTE_BLOCK (3 * SURFACE_BLOCK_BYTES)
+
+// The Fog's Shader (a Volume shader, decision 0025): the block after the compute passes'
+// (src/assets/SurfaceShaders.h, kVolumeBlockOffset), its number in word 0, then its settings as a
+// material's. Read only while the fog has one (FogConstants.shaded; fog/FogShader.hlsli).
+#define VOLUME_BLOCK (4 * SURFACE_BLOCK_BYTES)
 
 // A decal's shape from its map's alpha, for decal shaders (`model Decal`): the alpha as it is on a
 // Blend material (a stain painted with soft edges), or solid over the material's Alpha Clip and

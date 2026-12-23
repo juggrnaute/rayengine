@@ -31,7 +31,7 @@ namespace ray
             { "DirectionalLight", "Lights" }, { "PointLight", "Lights" }, { "SpotLight", "Lights" },
             { "Sky", "Atmosphere" }, { "Clouds", "Atmosphere" }, { "HeightFog", "Atmosphere" }, { "Wind", "Atmosphere" },
             { "Water", "Environment" }, { "Terrain", "Environment" },
-            { "ParticleEmitter", "Effects" }, { "Decal", "Effects" }, { "MaterialPreview", "Rendering" }, { "Saved", "Gameplay" },
+            { "ParticleEmitter", "Effects" }, { "Decal", "Effects" }, { "Volume", "Effects" }, { "MaterialPreview", "Rendering" }, { "Saved", "Gameplay" },
             { "SoundSource", "Audio" }, { "SoundListener", "Audio" },
             { "Exposure", "Post Processing" }, { "ToneMapping", "Post Processing" }, { "Bloom", "Post Processing" },
             { "PostShader", "Post Processing" }, { "ComputePass", "Effects" }, { "SurfaceEffect", "Atmosphere" }, { "WhiteBalance", "Post Processing" }, { "ColourAdjustments", "Post Processing" },
@@ -90,6 +90,7 @@ namespace ray
             { "Water", "Water" },                          // water plan W3 (2026-10-16)
             { "ParticleEmitter", "Particle Emitter" },     // particles P1 (2026-10-30)
             { "Terrain", "Terrain" },                      // terrain T1 (2026-10-17)
+            { "Volume", "Volume" },                        // a box a volume shader fills (decision 0025, 2026-12-23)
             { "Decal", "Decal" },                          // decals D1 (2026-11-14)
             { "MaterialPreview", "Material Preview" },     // the import preview's spheres (2026-11-22)
             { "Saved", "Saved" },                          // saving (2026-11-22)

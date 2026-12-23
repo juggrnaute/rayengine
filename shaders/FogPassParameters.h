@@ -53,7 +53,7 @@ struct FogPassConstants
     float3 smokeOrigin;
     uint smokeCells;
     float3 smokeCell;
-    float smokePad;
+    uint volumeCount;       // Volumes to look through (fog/VolumeBoxes.hlsli; 0: none)
 };
 
 // The fog debug views (View > Show; DebugView in src/Options.h), for finding where noise comes from.

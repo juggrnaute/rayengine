@@ -5,6 +5,7 @@
 
 #include "Viewer.h"
 #include "stats/GpuMemoryTally.h"
+#include "render/VolumePass.h"
 #include "render/ComputePasses.h"
 #include "project/AssetMeta.h"
 
@@ -115,6 +116,8 @@ namespace ray
             m_post->TallyMemory(tally);
         if (m_computePasses)
             m_computePasses->TallyMemory(tally);
+        if (m_volumes)
+            m_volumes->TallyMemory(tally);
         if (m_ui)
             m_ui->TallyMemory(tally);
         if (m_pathTrace)

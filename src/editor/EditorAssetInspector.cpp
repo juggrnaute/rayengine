@@ -129,6 +129,15 @@ namespace ray
         ImGui::SeparatorText("License");
         ImGui::EndDisabled();
         ImGui::PushTextWrapPos(0.f);
+        // An add-on's, with nothing of its own recorded: what its Addon.json says, as a game's credits have it.
+        if (const Addon* addon = l.found ? nullptr : AddonOf(Addons(), l.isFolder ? assetPath + "/" : assetPath);
+            addon && l.folderSources.recorded == 0)
+        {
+            ImGui::TextUnformatted(("From the add-on " + addon->info.name + (addon->info.author.empty() ? "" : ", by " + addon->info.author)
+                + (addon->info.license.empty() ? "" : " (" + addon->info.license + ")") + ".").c_str());
+            ImGui::PopTextWrapPos();
+            return;
+        }
         if (l.isFolder && !l.found)
         {
             // A folder of files with no source, or with different ones: say so, and offer one for all.
@@ -316,8 +325,7 @@ namespace ray
     {
         const std::string& path = m_inspectedAssetPath;
         const bool shader = path.rfind(kEngineShaderSelection, 0) == 0;
-        const bool code = path.rfind(kCodeFileSelection, 0) == 0;
-        if (!shader && !code)
+        if (!shader)
             return false;
         auto title = [&](const std::string& name) {
             if (ImFont* bold = m_boldFont ? m_boldFont->GetScaledFont() : nullptr)
@@ -369,19 +377,7 @@ namespace ray
             }
             return true;
         }
-        const std::filesystem::path file = FromUtf8(path.substr(std::string(kCodeFileSelection).size()));
-        std::error_code ec;
-        if (!std::filesystem::exists(file, ec))
-            return false;
-        title(ToUtf8(file.filename()));
-        ImGui::TextDisabled("The project's code: %s", ToUtf8(file).c_str());
-        if (ImGui::Button("Open"))
-        {
-            std::string error;
-            if (!OpenInTextEditor(file, error))
-                log::warning("Couldn't open %s: %s", ToUtf8(file).c_str(), error.c_str());
-        }
-        return true;
+        return false;
     }
 
     bool Editor::DrawAssetInspector()
@@ -438,7 +434,10 @@ namespace ray
         ImGui::Spacing();
 
         if (folder)
+        {
+            DrawAddonNote(m_inspectedAssetPath);
             ImGui::TextDisabled("A folder. Its files are in the Explorer.");
+        }
         else if (record->type == AssetType::Material)
             DrawMaterialInspector(*record);
         else if (record->type == AssetType::Mesh)
@@ -456,6 +455,8 @@ namespace ray
                                "Lookup component's Lookup (on the Settings prefab) to grade the picture with it.");
         else if (record->type == AssetType::Theme)
             DrawThemeInspector(*record);
+        else if (record->type == AssetType::Code)
+            DrawCodeInspector(*record);
         else if (record->type == AssetType::Sound)
             DrawSoundInspector(*record);
         else if (record->type == AssetType::Font)
@@ -1028,6 +1029,8 @@ namespace ray
                         // Values are kept by name: what the new shader shares carries over, the rest
                         // stays in the file for switching back.
                         next.shader = option.header.id;
+                        if (option.header.model == ShadingModel::HairSimple)
+                            next.surface = SurfaceType::Cutout;   // (cards are nothing but cut out)
                         SetMaterial(next, "Shader");
                     }
                     ImGui::SetItemTooltip("%s", option.asset.empty() ? ("Engine shader: " + option.include).c_str()
@@ -1174,7 +1177,7 @@ namespace ray
                 ImGui::EndCombo();
             }
             ImGui::SetItemTooltip(canCut ? "Opaque: solid everywhere (the fastest). Cutout: holes where the shader's Opacity (Standard: the "
-                                           "Base Color Map's alpha) is below Alpha Clip, for fences, leaves and grass cards; every ray "
+                                           "Opacity Map, or without one the Base Color Map's alpha) is below Alpha Clip, for fences, leaves and grass cards; every ray "
                                            "that touches it asks, so use it only where needed."
                                          : "This shader has no Opacity (no `cutout` on its [Shader] line), so it's always opaque.");
             if (next.surface == SurfaceType::Cutout && canCut)
@@ -1282,6 +1285,8 @@ namespace ray
                         value.channel = 0;
                         value.invert = false;
                         changed = true;
+                        if (!chosen.IsNull() && property.name == shader->header.opacityMap)
+                            next.surface = SurfaceType::Cutout;   // (an opacity map does nothing on an Opaque one)
                         // A texture whose name says how it's packed (an ORM, a Mask Map) sets this slot's channel,
                         // and fills the other slots it holds that are empty or held the texture this one did.
                         const AssetRecord* picked = chosen.IsNull() || !m_viewer.Assets() ? nullptr : m_viewer.Assets()->Find(chosen);

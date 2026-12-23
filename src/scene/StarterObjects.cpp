@@ -100,6 +100,21 @@ namespace ray
         return data;
     }
 
+    PrefabFileData VolumeObject()
+    {
+        ComponentData volume = Defaults("Volume", "0001");
+        volume.fields["shader"] = kMistShader.ToString();
+        volume.fields["density"] = 1.0;
+        volume.fields["shader.PatchSize"] = 2.0;   // (the Fog's 18 m patches are bigger than the box)
+        PrefabEntityData root;
+        root.id = "00000000";
+        root.name = "Volume";
+        root.components = { volume };
+        PrefabFileData data;
+        data.entities.push_back(root);
+        return data;
+    }
+
     PrefabFileData SphereObject(const Guid& material)
     {
         ComponentData collider = Defaults("Collider", "0003");

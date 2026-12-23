@@ -24,8 +24,9 @@ is yours to add to.
 - `Assets/`: the game's content: meshes, materials, textures, prefabs (`.prefab`), scenes
   (`.scene`). Each asset has a `.meta` file beside it holding its ID: move or rename assets in the
   editor's Explorer, never by hand, or the ID is lost.
-- `Code/`: the game's C++ code. Every `.cpp` and `.h` in it (folders too) is built into one library;
-  leave `Code/CMakeLists.txt` as it is.
+- The game's C++ code is in `Assets/` too, in any folder: every `.cpp` and `.h` there is built into one
+  library. (An empty project has none: make the first `.cpp` where it suits, `Assets/Code/` say. The
+  editor writes its `.meta` file.)
 - `Cache/`: made by the editor (builds, imported meshes). Never edit it; never commit it.
 - `UserSettings/`: this machine's editor layout. Not shared.
 
@@ -94,7 +95,7 @@ The paths are in "This machine", below.
   does (in a folder of its own, so an open editor isn't disturbed), prints the compiler's errors with
   their file and line, and lists the components and systems it found. Exit code 0: built and
   loads; 1: errors; 2: no code. Fix every error and warning it prints.
-- **The editor rebuilds on its own** a moment after a file under `Code/` is saved, and loads the new
+- **The editor rebuilds on its own** a moment after a code file is saved, and loads the new
   code. Ask the user to press Play to try it; they see the result, and the Console shows the code's
   `ray::Log` messages.
 

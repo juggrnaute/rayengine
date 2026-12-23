@@ -15,7 +15,29 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-23**
+- **Volumes**: a Volume's glow now lights what's round it, with shadows, flickering and moving as its shader does (**Lights the Scene** turns it off). The shader guide has a flame to paste, with smoke lit from inside.
+- **Volumes**: a new component, **Volume**: a box of mist, smoke or glow anywhere in the scene, filled by a volume shader and lit and shadowed like everything else (**Create > Volume**). It uses the same shaders as the Fog, with cells down to a couple of centimetres. The shader guide has two to paste: swamp mist and a portal.
+- **Hair Simple**: a new shader in the library for hair cards, the flat strips most downloaded characters have for hair, lashes and beards. It has real hair's two highlights, light coming through from behind, and the same natural colors as the Hair shader. Shaders of your own get it with `model HairSimple`.
+- **Opacity Map**: Standard, Translucent, Cloth and Hair Simple take a separate picture for where a Cutout material is solid. Without one they read the Base Color Map's alpha, as before.
+- **Import**: an opacity picture now goes in its material's Opacity Map and makes the material Cutout, and cut-out materials named for hair, lashes, brows or beards get Hair Simple.
+
+**2026-12-22**
+- **Hair**: strands of hair, from `.hair` files, with a new **Hair** shader in the library: highlights, glow with the light behind it, and colour from the pigment real hair has, from white through blond and ginger to black. It works in real time and in the Reference. The first time a scene has hair, it looks plain until its shader is ready, in the background.
+- **Shaders**: **Skin**, a new shader in the library, for skin, wax and marble: light goes in, wanders under the surface and comes out somewhere else, so an ear glows with the sun behind it. Shaders of your own get it with `model Skin` and `o.scatterDistance`. It works in real time and in the Reference. The first time a scene has skin, it looks plain until its shader is ready, in the background.
+- **Project code**: code lives in Assets with everything else. Every `.cpp` and `.h` file there is built, in any folder, and **Create > Component** is in every folder's right-click menu. The separate Code folder is gone, and so is its CMake file: move an older project's `.cpp` and `.h` files from `Code` into `Assets` (the Console reminds you). New projects start with no code.
+- **Add-ons**: what someone else made for RayEngine can go into your project as one folder: shaders, materials, prefabs and code together. Drop its folder or .zip on the editor. You see who made it, its license and whether it has code before anything is copied, and an update keeps what you changed where it can. "Add-ons" in the assets guide has how to make one.
+- **Import**: files dropped on the Explorer that include C++ code say so before they're copied, as code in Assets is built and run.
+- **Shaders**: a fog shader of your own (`model Volume`) shows in the scene and in games. Only the engine's Mist did; one from the project was compiled and then left out. The holes in a project's own cut-out materials let light through into the fog, too.
+- **Projects**: a new project's Materials folder has two more to try: **M_Cloth**, a pale curtain, and **M_Eye**, a hazel eye for the engine's Sphere.
+- **Shaders**: Eye has **Sphere Mapping**, on by default, which keeps the iris round on a plain sphere. An eye model, whose texture is laid out for an eye, needs it off.
+- **Shaders**: **Eye**, a new shader in the library: a whole eyeball from one mesh, with a wet cornea and an iris that lies behind it, bending as you look across it. The iris is drawn from two colours or from a picture, and the pupil opens and closes.
+- **Shaders**: **Cloth**, a new shader in the library, for cotton, wool, denim, felt and velvet: the soft light fibres catch at the edges instead of a plastic-looking reflection, a repeating Weave Map for the threads, and light coming through thin fabric. Shaders of your own get it with `model Cloth` and `o.sheen`.
+- **Shaders**: the fog can have a shape. The Fog component has a **Shader**: **Mist**, the engine's, gathers the fog into drifting patches with clearer air between, lit and shadowed like the rest. Or write your own: a shader file with `model Volume` says how thick the air is at each point, its colour and its glow, and the engine lights and draws it. With None (the default) the fog looks and costs as before. The shader guide's new chapter, "Volume shaders", has three to start from.
+
 **2026-12-21**
+- **Project code**: rays on the graphics card, by the hundred: the game's code can send a compute shader a list (`ray::ComputePass::Write`), and its `TraceScene` now says which object a ray hit, passes through one you name (whoever is looking), and can pass through leaves and glass. `ray::Object::ShaderId` and `FromShaderId` name objects to a shader and back. A new recipe in both guides: guards that see the player. Projects' code is built again when they open.
+- **Shaders**: any shader can read a compute shader's buffers with `ComputeBuffer(Name, index)`, as `ComputeTexture` reads its textures.
 - **Mac**: RayEngine for Mac is now an app (still early). It needs an M3 chip or newer and macOS 26. macOS stops its first start: allow it in System Settings > Privacy & Security > Open Anyway (Getting Started says how).
 - **Build Game**: on a Mac, a built game is one app with its own icon and everything it needs inside. On another Mac its first start has to be allowed in the same way.
 - **Project code**: on a Mac, an editor opened from Finder finds CMake where Homebrew or CMake's own app put it, and says what to install when it isn't there.

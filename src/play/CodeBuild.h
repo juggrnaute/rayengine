@@ -1,4 +1,4 @@
-// RayEngine - building a project's Code/ folder into its code library (gameplay plan G2, decision
+// RayEngine - building a project's code (the .cpp and .h files in Assets/) into its code library (gameplay plan G2, decision
 // 0012), in the background: CMake with the engine's own CMake, generator and compiler
 // (cmake/ProjectCode.cmake), its output passed on line by line for the Console. On a machine that
 // didn't build the engine (a packaged editor), the engine's headers and ProjectCode.cmake come from
@@ -24,7 +24,8 @@ namespace ray
     public:
         struct Settings
         {
-            std::filesystem::path codeFolder;       // <project>/Code
+            std::filesystem::path projectFolder;    // its code: every .cpp and .h under Assets/
+            std::filesystem::path cmakeFolder;      // <project>/Cache/Code/Project: the CMake file made for it
             std::filesystem::path buildFolder;      // <project>/Cache/Code/build
             std::filesystem::path outputFolder;     // <project>/Cache/Code/bin: the library goes here
             std::filesystem::path engineFolder;     // the engine's source folder (cmake/, include/)
@@ -44,6 +45,7 @@ namespace ray
         static std::filesystem::path PackagedEngineFolder(const std::filesystem::path& exeDir);
         // Whether a project's code build, set up earlier, still points at this engine: its CMake cache's RAY_ENGINE_DIR
         // is `engineFolder` (false where the cache is missing or names another folder: the engine moved or was renamed).
+        static bool CacheNames(const std::filesystem::path& buildFolder, const char* entry, const std::filesystem::path& folder);
         static bool CacheMatchesEngine(const std::filesystem::path& buildFolder, const std::filesystem::path& engineFolder);
 
         struct Result
@@ -68,21 +70,17 @@ namespace ray
         // Waits for the build to finish.
         void Wait();
 
-        // A number that changes whenever a file the build reads under `codeFolder` (.cpp, .h, .hpp,
-        // .inl, CMakeLists.txt) is saved, added, removed or renamed: the editor watches it to rebuild
-        // (gameplay G4). Reads the folder's listing only (sizes and times), not the files.
-        static uint64_t Signature(const std::filesystem::path& codeFolder);
-        // Whether a project has code to build (a Code/CMakeLists.txt).
+        // The project's code files (.cpp, .h, .hpp, .inl under Assets/, but for the folders the engine ignores:
+        // hidden, or ending in ~), sorted. Reads the whole folder's listing.
+        static std::vector<std::filesystem::path> CodeFiles(const std::filesystem::path& projectFolder);
+        // Whether a project has code to build (a .cpp under Assets/). Reads the listing up to the first.
         static bool HasCode(const std::filesystem::path& projectFolder);
-        // Makes a project's Code/ folder: its CMake file and a first example (Spin.cpp). False with
-        // `error` if it can't, or if there is one already.
-        static bool CreateCodeFolder(const std::filesystem::path& projectFolder, std::string& error);
         // Whether `name` can name a component (and its file): a C++ name (letters, digits and
         // underscores, not starting with a digit), not one of C++'s own words, not an engine
         // component's. False with `error` saying why.
         static bool CheckComponentName(const std::string& name, std::string& error);
-        // A new file `<name>.cpp` in `folder` (inside Code/) with a component and its system ready to
-        // fill in (Explorer > Code > Create > Component). Its path, or empty with `error`.
+        // A new file `<name>.cpp` in `folder` (Assets/ or one in it) with a component and its system ready to
+        // fill in (Explorer > Create > Component). Its path, or empty with `error`.
         static std::filesystem::path CreateComponentFile(const std::filesystem::path& folder, const std::string& name, std::string& error);
 
     private:

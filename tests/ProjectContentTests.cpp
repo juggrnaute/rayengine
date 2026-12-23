@@ -530,6 +530,12 @@ TEST_CASE("Project content: a new project starts with its materials and a scene 
         MaterialAsset translucent;
         REQUIRE(ReadMaterialFile(root / "Materials/M_Translucent.material", translucent, error));
         CHECK(translucent.shader == kTranslucentShader);
+        MaterialAsset cloth, eye;   // (2026-12-22)
+        REQUIRE(ReadMaterialFile(root / "Materials/M_Cloth.material", cloth, error));
+        CHECK(cloth.shader == kClothShader);
+        CHECK(cloth.values.at("Translucency").number.x == doctest::Approx(0.5f));
+        REQUIRE(ReadMaterialFile(root / "Materials/M_Eye.material", eye, error));
+        CHECK(eye.shader == kEyeShader);
         MaterialAsset foliage;   // (Deform D4)
         REQUIRE(ReadMaterialFile(root / "Materials/M_Grass.material", foliage, error));
         CHECK(foliage.shader == kGrassShader);

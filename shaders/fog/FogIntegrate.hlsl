@@ -101,12 +101,22 @@ void main(uint2 column : SV_DispatchThreadID)
         // arriving (S0, S1) through the phase function for this frame's view, times the
         // scattering (extinction x albedo).
         const float3 centre = GridToWorld(float3(column, slice) + 0.5);
-        const float fogSigma = FogDensityAt(g_Fog.fog, centre.y);
+        float fogSigma = FogDensityAt(g_Fog.fog, centre.y);
+        float3 fogColor = g_Fog.fog.albedo;
+        float3 fogGlow = 0.0;
+        if (g_Fog.fog.shaded != 0u)
+        {
+            // (A Shader of the Fog's own: what it says of this cell, FogVolume.hlsl.)
+            const float4 shaded = t_FogShader[uint3(column, slice)];
+            fogSigma = shaded.a;
+            fogColor = shaded.rgb;
+            fogGlow = t_FogGlow[uint3(column, slice)].rgb;
+        }
         const float3 s0 = t_Scatter[uint3(column, slice)].rgb;
         const float4 s1w = t_Scatter1[uint3(column, slice)];
         const float3 s1 = s1w.xyz;
-        const float3 sky = skyHere && t_Scatter[uint3(column, slice)].a > 0.5 * FOG_SKIPPED ? skyLight * saturate(s1w.w) * FogSkyKept(g_Fog.fog, centre) : 0.0;
-        float3 scattered = (FogInScattered(s0, s1, -dir, g_Fog.fog.anisotropy) + sky) * fogSigma * g_Fog.fog.albedo;
+        const float3 sky = skyHere && t_Scatter[uint3(column, slice)].a > 0.5 * FOG_SKIPPED ? skyLight * max(s1w.w, 0.0) * FogSkyKept(g_Fog.fog, centre) : 0.0;
+        float3 scattered = (FogInScattered(s0, s1, -dir, g_Fog.fog.anisotropy) + sky) * fogSigma * fogColor + fogGlow;
         // Spray over the surf (R5): its own whiteness and forward glow (water drops), the same light.
         // (None where the light pass skipped the cell: unlit, it would only darken.)
         const float spray = t_Scatter[uint3(column, slice)].a > 0.5 * FOG_SKIPPED ? SprayAt(centre) : 0.0;

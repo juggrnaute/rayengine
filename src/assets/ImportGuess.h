@@ -120,7 +120,7 @@ namespace ray
         std::vector<SlotGuess> slots;
         bool emission = false;       // an emission map: its Emission colour set to white
         MaterialValues values;       // numbers and colours read from the pack's material (a tint, Metallic)
-        bool cutout = false;         // holes where the base colour's alpha is below alphaClip
+        bool cutout = false;         // holes where its Opacity Map, or the base colour's alpha, is below alphaClip
         float alphaClip = 0.5f;
         bool make = true;            // ticked: made (off for one no prefab uses)
         std::string source;          // the pack's material file it came from ("" a guess from names)

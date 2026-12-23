@@ -153,7 +153,7 @@ TEST_CASE("Surface effects: the blocks' places: the engine's, the effect's, then
 {
     // shaders/surface/SurfaceProperties.hlsli reads the same: SURFACE_EFFECT_BLOCK, SurfaceBlockOf, SurfaceFlags.
     CHECK(kSurfaceEffectOffset == sizeof(SurfaceBlock));
-    CHECK(SurfaceBlockOffset(0) == 4 * sizeof(SurfaceBlock));   // (the Sky's and the compute textures' blocks between: tests/SkyDetailTests.cpp)
+    CHECK(SurfaceBlockOffset(0) == 5 * sizeof(SurfaceBlock));   // (the Sky's, the compute textures' and the Fog's Shader's blocks between: tests/SkyDetailTests.cpp)
     CHECK(kSurfaceEngineWords == 2);   // (no third word: the clouds' block, laid out as a material's, is full)
     CHECK(kSurfaceIgnoresEffectBit == 0x80000000u);
     // The sign of a number from 0 to 1: the clip reads the same without it, opaque (0) still not a cutout.
@@ -167,7 +167,7 @@ TEST_CASE("Surface effects: the blocks' places: the engine's, the effect's, then
         CHECK(std::abs(read) == clip);
     }
     const std::string hlsl = ReadText(kSource + "/shaders/surface/SurfaceProperties.hlsli");
-    CHECK(hlsl.find("uint SurfaceBlockOf(uint material) { return (material + 4) * SURFACE_BLOCK_BYTES; }") != std::string::npos);
+    CHECK(hlsl.find("uint SurfaceBlockOf(uint material) { return (material + 5) * SURFACE_BLOCK_BYTES; }") != std::string::npos);
     CHECK(hlsl.find("#define SURFACE_EFFECT_BLOCK SURFACE_BLOCK_BYTES") != std::string::npos);
     CHECK(hlsl.find("#define SURFACE_EFFECT_NONE 0xFFFFFFFFu") != std::string::npos);
     CHECK(hlsl.find("#define SURFACE_IGNORES_EFFECT_BIT 0x80000000u") != std::string::npos);

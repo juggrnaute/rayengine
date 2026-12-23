@@ -117,6 +117,8 @@ namespace ray
         uint32_t decalsAt = 0;                  // where the decals' room starts in `buffer`, in bytes (0: no buffer)
         std::vector<SurfaceBlock> blocks;
         std::vector<PlacedMaterial> materials;
+        bool hair = false;                      // one of them is hair (decision 0029)
+        bool skin = false;                      // one of them is skin (its own lighting pass runs: decision 0027)
         std::vector<DeformUpload> deforms;      // the meshes that deform (Deform D2)
         std::vector<EditableUpload> editables;  // the meshes written again while drawn (terrain T2)
         std::vector<MicromapUpload> micromaps;  // the parts with opacity micromaps (P4)

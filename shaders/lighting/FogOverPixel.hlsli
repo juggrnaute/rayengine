@@ -43,15 +43,16 @@ float4 FogGridUpTo(float2 uv, float b, float slices)
 // the camera's view; "the darker one is what I think it should look like").
 float SmokeThroughToward(float3 p, float3 dir)
 {
+    const float volumes = g_Const.volumeCount == 0u ? 1.0 : VolumesThrough(g_Const.volumeCount, p, dir, 1.0e4, 8u, 0.5);   // (and the Volumes)
     if (g_Const.smokeOn == 0u)
-        return 1.0;
+        return volumes;
     const float3 size = g_Const.smokeCell * float(g_Const.smokeCells);
     const float3 inv = 1.0 / select(abs(dir) > 1e-8, dir, 1e-8);
     const float3 tA = (g_Const.smokeOrigin - p) * inv;
     const float3 tB = (g_Const.smokeOrigin + size - p) * inv;
     const float leave = max(min(min(max(tA.x, tB.x), max(tA.y, tB.y)), max(tA.z, tB.z)), 0.0);
     if (!(leave > 0.0))
-        return 1.0;
+        return volumes;
     const uint steps = 8u;
     const float step = leave / float(steps);
     float depth = 0.0;
@@ -60,7 +61,7 @@ float SmokeThroughToward(float3 p, float3 dir)
         const float3 uvw = (p + dir * (step * (float(i) + 0.5)) - g_Const.smokeOrigin) / size;
         depth += t_SmokeVolume.SampleLevel(s_FogLinear, uvw, 0).x;
     }
-    return exp(-depth * step);
+    return exp(-depth * step) * volumes;
 }
 
 // The light arriving at `p` where the fog's grid doesn't hold it (outside its reach or view, or a cell
@@ -83,22 +84,25 @@ void SmokeFarLight(float3 p, out float3 s0, out float3 s1)
         * SmokeThroughToward(p, float3(0.0, 1.0, 0.0));
     s0 += sky;
     s1 += dot(sky, float3(0.2126, 0.7152, 0.0722)) * float3(0.0, 0.25, 0.0);
+    if (g_Const.volumeCount != 0u)
+        s0 *= VolumesScatteredAgain(g_Const.volumeCount, p, float2(0.8, 0.1));   // (and scattering on inside a Volume, as the grid's)
 }
 
 // The light arriving where `p` is, as the fog's grid holds it this frame (S0, S1), smoothly between
 // cells; next to a cell the grid left unlit, that cell's own; where the grid has none, SmokeFarLight.
-void SmokeArriving(float3 p, out float3 s0, out float3 s1)
+// (False: the grid has none there.)
+bool SmokeGridLight(float3 p, out float3 s0, out float3 s1)
 {
-    SmokeFarLight(p, s0, s1);
+    s0 = s1 = 0.0;
     const CameraConstants cam = g_Const.camera;
     const float3 d = p - cam.position;
     const float depth = dot(d, cam.forward);
     if (depth <= 1e-3)
-        return;
+        return false;
     const float3 uvw = float3(dot(d, cam.right) / (depth * cam.tanHalfFovY * cam.aspect) * 0.5 + 0.5,
         0.5 - dot(d, cam.up) / (depth * cam.tanHalfFovY) * 0.5, sqrt(depth / max(g_Const.fog.maxDistance, 1e-3)));
     if (any(uvw < 0.0) || any(uvw >= 1.0))
-        return;
+        return false;
     float4 a = g_Const.smokeLight == 0u ? t_FogArriving0.SampleLevel(s_FogLinear, uvw, 0) : t_FogArriving1.SampleLevel(s_FogLinear, uvw, 0);
     float4 b = g_Const.smokeLight == 0u ? t_FogArrivingDirection0.SampleLevel(s_FogLinear, uvw, 0) : t_FogArrivingDirection1.SampleLevel(s_FogLinear, uvw, 0);
     if (a.a < 0.0)
@@ -126,7 +130,7 @@ void SmokeArriving(float3 p, out float3 s0, out float3 s1)
             weight += w;
         }
         if (!(weight > 0.0))
-            return;
+            return false;
         a = sumA / weight;
         b = sumB / weight;
     }
@@ -134,7 +138,14 @@ void SmokeArriving(float3 p, out float3 s0, out float3 s1)
     s1 = b.xyz;
     // The sky's light, which the grid holds only as the share of the sky each cell sees (b.w; FogSky.hlsli).
     if (g_Const.fogSkyShare != 0u)
-        s0 += max(t_SkyAverage.Load(int3(0, 0, 0)).rgb, 0.0) * 12.5663706 * saturate(b.w) * FogSkyKept(g_Const.fog, p);
+        s0 += max(t_SkyAverage.Load(int3(0, 0, 0)).rgb, 0.0) * 12.5663706 * max(b.w, 0.0) * FogSkyKept(g_Const.fog, p);
+    return true;
+}
+
+void SmokeArriving(float3 p, out float3 s0, out float3 s1)
+{
+    if (!SmokeGridLight(p, s0, s1))
+        SmokeFarLight(p, s0, s1);
 }
 
 // The smoke along `dir` from `origin` over [0, `distance`]: the light it sends back along the ray (rgb),
@@ -147,7 +158,7 @@ struct SmokeOverRay
     float middle;
 };
 
-SmokeOverRay SmokeAlongRay(float3 origin, float3 dir, float distance, float jitter)
+SmokeOverRay ParticleSmokeAlongRay(float3 origin, float3 dir, float distance, float jitter)
 {
     SmokeOverRay r;
     r.light = 0.0;
@@ -200,6 +211,100 @@ SmokeOverRay SmokeAlongRay(float3 origin, float3 dir, float distance, float jitt
     if (!middleFound)
         r.middle = r.through < 1.0 ? 0.5 * (t0 + t1) : 0.0;
     return r;
+}
+
+// One Volume along the ray over [`t0`, `t1`] of it, the same way, its glow added.
+SmokeOverRay VolumeAlongRay(VolumeBox box, float3 origin, float3 dir, float t0, float t1, float3 start, float3 way, float jitter)
+{
+    SmokeOverRay r;
+    r.light = 0.0;
+    r.through = 1.0;
+    r.middle = 0.5 * (t0 + t1);
+    const uint steps = clamp(uint(ceil((t1 - t0) * length(way * box.cells))), 1u, FOG_SMOKE_MARCH_STEPS);
+    const float step = (t1 - t0) / float(steps);
+    bool middleFound = false;
+    for (uint i = 0; i < steps && r.through > 0.003; ++i)
+    {
+        const float t = t0 + step * (float(i) + jitter);
+        const float3 at = VolumeAtlas(box, start + way * t);
+        const float4 v = t_VolumeShape.SampleLevel(VOLUME_SAMPLER, at, 0) * box.strength;
+        const float3 glow = t_VolumeGlow.SampleLevel(VOLUME_SAMPLER, at, 0).rgb * box.strength;
+        const float sigma = v.x;
+        if (!(sigma > 1e-5))
+        {
+            r.light += r.through * glow * step;
+            continue;
+        }
+        float3 s0, s1;
+        SmokeArriving(origin + dir * t, s0, s1);
+        const float3 sent = FogInScattered(s0, s1, -dir, FOG_SMOKE_ANISOTROPY) * v.yzw + glow;   // (v.yzw: its colour times its thickness)
+        const float through = exp(-sigma * step);
+        r.light += r.through * sent * (1.0 - through) / sigma;
+        r.through *= through;
+        if (!middleFound && r.through < 0.5)
+        {
+            r.middle = t;
+            middleFound = true;
+        }
+    }
+    return r;
+}
+
+// The smoke and the Volumes along the ray, nearest first. (Where two overlap, each is taken whole, one behind the other.)
+SmokeOverRay SmokeAlongRay(float3 origin, float3 dir, float distance, float jitter)
+{
+    SmokeOverRay all = ParticleSmokeAlongRay(origin, dir, distance, jitter);
+    if (g_Const.volumeCount == 0u)
+        return all;
+    const SmokeOverRay smoke = all;
+    bool smokeLeft = smoke.through < 1.0;
+    all.light = 0.0;
+    all.through = 1.0;
+    all.middle = 0.0;
+    float nearest = -1.0;       // (how far those taken so far began, and which was last: ties go by number)
+    uint last = VOLUMES_MOST;
+    bool middleFound = false;
+    for (uint n = 0; n <= g_Const.volumeCount && n <= VOLUMES_MOST; ++n)
+    {
+        // The next box the ray enters.
+        uint next = VOLUMES_MOST;
+        float n0 = 1.0e30, n1 = 0.0;
+        float3 start = 0.0, way = 0.0;
+        for (uint i = 0; i < g_Const.volumeCount; ++i)
+        {
+            float t0, t1;
+            float3 s, w;
+            if (!VolumeSpan(t_VolumeBoxes[i], origin, dir, distance, t0, t1, s, w))
+                continue;
+            if ((t0 > nearest || (t0 == nearest && last != VOLUMES_MOST && i > last)) && t0 < n0)
+            {
+                next = i;
+                n0 = t0;
+                n1 = t1;
+                start = s;
+                way = w;
+            }
+        }
+        // (The particles' smoke goes in where most of it is.)
+        const bool takeSmoke = smokeLeft && smoke.middle <= n0;
+        if (!takeSmoke && next == VOLUMES_MOST)
+            break;
+        SmokeOverRay one = smoke;
+        if (takeSmoke)
+            smokeLeft = false;
+        else
+        {
+            one = VolumeAlongRay(t_VolumeBoxes[next], origin, dir, n0, n1, start, way, jitter);
+            nearest = n0;
+            last = next;
+        }
+        all.light += all.through * one.light;
+        all.through *= one.through;
+        if (!middleFound && (one.through < 1.0 || any(one.light > 0.0)))
+            all.middle = one.middle;
+        middleFound = middleFound || all.through < 0.5;
+    }
+    return all;
 }
 
 static const uint c_FogAlongRaySteps = 6;
@@ -626,7 +731,9 @@ FogOverPixelResult FogOverPixel(float2 at, PathSurface surface)
             // The rest's dimming: the height fog's, exactly; or, where the last cells in front dim more
             // than it (spray over the surf, R5, which only the grid holds), at their rate.
             const float lastRate = -log(max(front.a, 1e-6) / max(before.a, 1e-6)) / max(lastLength, 1e-6);
-            const float restOnly = exp(-max(FogOpticalDepth(g_Const.fog, cam.position + dir * start, dir, rest), lastRate * rest));
+            // (A Shader of the Fog's own, which can be thinner too: at their rate.)
+            const float restOnly = exp(-(g_Const.fog.shaded != 0u ? lastRate * rest
+                : max(FogOpticalDepth(g_Const.fog, cam.position + dir * start, dir, rest), lastRate * rest)));
             // (Up to the surface, or the mirror, at the light of the cells in front; past a mirror,
             // the reflected fog's own light.)
             grid = float4(front.rgb + front.a * (max(perMetre, 0.0) * rest + restOnly * reflectedLight), front.a * restOnly * reflectedThrough);

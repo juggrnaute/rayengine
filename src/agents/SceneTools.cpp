@@ -197,7 +197,7 @@ namespace ray
                "material; delete_assets asks the user. If the user lets agents only look (get_state's changesAllowed is false), "
                "changing tools are refused: then change nothing at all, not by writing the project's files either; say what you "
                "would do and ask the user to allow changes. "
-               "Code goes in the project's Code/ folder (see AGENTS.md there); the editor rebuilds it on save.";
+               "Code goes in the project's Assets/ folder, .cpp and .h files (see AGENTS.md there); the editor rebuilds it on save.";
     }
 
     void AddSceneTools(McpServer& server, McpContext context)

@@ -11,7 +11,11 @@
 // directly with a shadow ray (paths would almost never find a light by chance in the fog); the
 // light a scattered path then reaches by chance is left out, as it is counted that way.
 // Copyright (c) 2026 RayEngine contributors.
-// [Runs] surfaces clouds sky
+// [Runs] surfaces clouds sky volumes
+
+#ifndef RAY_RUNS_VOLUMES   // (the Fog's Shader)
+#define RAY_RUNS_VOLUMES
+#endif
 
 #pragma pack_matrix(row_major)
 

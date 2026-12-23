@@ -84,13 +84,22 @@ float FogThrough(float3 position)
     return saturate(t_Integrated.SampleLevel(s_Linear, uvw, 0).a);
 }
 
+// (The scene's Volumes dim what's behind them the same way.)
+#define VOLUME_BOXES_REGISTER t10
+#define VOLUME_SHAPE_REGISTER t11
+#define VOLUME_SAMPLER s_Linear
+#include "fog/VolumeBoxes.hlsli"
+
 // How much gets through the smoke from the camera to `position` (P3: sparks rising through smoke fade in it).
 float SmokeThrough(float3 position)
 {
-    if (g_Draw.smokeOn == 0u)
+    if ((g_Draw.smokeOn | g_Draw.volumeCount) == 0u)
         return 1.0;
     const float3 toward = position - g_Draw.cameraPosition;
     const float distance = length(toward);
+    const float volumes = g_Draw.volumeCount == 0u ? 1.0 : VolumesThrough(g_Draw.volumeCount, g_Draw.cameraPosition, toward / max(distance, 1e-4), distance, 12u, 0.5);
+    if (g_Draw.smokeOn == 0u)
+        return volumes;
     const float3 size = g_Draw.smokeCell * float(g_Draw.smokeCells);
     const uint steps = 16u;
     float depth = 0.0;
@@ -100,7 +109,7 @@ float SmokeThrough(float3 position)
         if (all(uvw > 0.0) && all(uvw < 1.0))
             depth += t_Smoke.SampleLevel(s_Linear, uvw, 0).r;
     }
-    return exp(-depth * distance / float(steps));
+    return exp(-depth * distance / float(steps)) * volumes;
 }
 
 // The light a lit particle at `position` sends towards the camera (`toCamera`, unit), per unit of its

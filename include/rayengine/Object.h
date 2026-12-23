@@ -47,6 +47,14 @@ namespace ray
         bool Valid() const { return m_id != 0 && detail::g_api && detail::g_api->alive(detail::g_api->engine, m_id) != 0; }
         // Its ID: the same for as long as it exists (not kept between plays or saved).
         uint64_t Id() const { return m_id; }
+        // Its number in a compute shader: what TraceScene's hits say they met (SceneHit.object), to send to one
+        // (ComputePass::Write) and compare there (HitIs). Good for as long as it exists; 0 if it doesn't.
+        uint32_t ShaderId() const { return detail::g_api ? detail::g_api->shaderId(detail::g_api->engine, m_id) : 0u; }
+        // The object with that number (read back from a compute shader); not Valid if there's none now.
+        static Object FromShaderId(uint32_t id)
+        {
+            return Object(detail::g_api ? detail::g_api->objectOfShaderId(detail::g_api->engine, id) : 0);
+        }
         // Its ID in the scene file ("a91f03c7"): the same every time the scene is played, through moves,
         // renames and edits to its prefab, so it names this object across plays and in a game's own
         // files (FindBySceneId finds it again). A part of a prefab has its path ("a91f03c7/5b1d0e2f").

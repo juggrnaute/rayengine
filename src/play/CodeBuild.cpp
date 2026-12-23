@@ -6,6 +6,9 @@
 #include "ProgramFolder.h"
 
 #include "play/GameCode.h"
+#include "project/AssetDatabase.h"
+#include "project/AssetMeta.h"
+#include "project/FileWatcher.h"
 #include "scene/ValueComponents.h"
 
 #include <algorithm>
@@ -15,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -51,36 +55,6 @@ namespace ray
             return "\"" + path.string() + "\"";
         }
 
-        // The files a new Code/ folder starts with. Plain words, no other engine's names (they're
-        // written into projects).
-        const char* kCMakeLists = R"(# The project's code: every .cpp and .h in this folder (and folders inside it) is built into
-# the project's code library when the editor opens the project, or with Code > Build. The guide
-# to writing it is the engine's docs/code.md.
-cmake_minimum_required(VERSION 3.20)
-project(Code LANGUAGES CXX)
-include("${RAY_ENGINE_DIR}/cmake/ProjectCode.cmake")
-)";
-
-        const char* kExample = R"(// A first example: anything with a Spin component turns around its up axis while playing.
-// Add Spin to an object (Inspector > Add Component > Spin), press Play, and it turns; change
-// Degrees Per Second in the Inspector to make it faster. The guide is the engine's docs/code.md.
-
-#include <rayengine/RayEngine.h>
-
-// The data: what a script's public fields would be. Shown in the Inspector, saved, overridable.
-struct Spin
-{
-    float degreesPerSecond = 45.f;
-};
-RAY_COMPONENT(Spin, degreesPerSecond);
-
-// The code: runs every frame while playing, once for every object with a Spin (and a Transform,
-// which every object has).
-RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const Spin& spin))
-{
-    transform.Rotate(ray::Vec3::Up(), spin.degreesPerSecond * ray::Time::Delta());
-}
-)";
     }
 
     namespace
@@ -142,7 +116,8 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
     CodeBuild::Settings CodeBuild::ForProject(const std::filesystem::path& projectFolder)
     {
         Settings s;
-        s.codeFolder = projectFolder / "Code";
+        s.projectFolder = projectFolder;
+        s.cmakeFolder = projectFolder / "Cache" / "Code" / "Project";
         s.buildFolder = projectFolder / "Cache" / "Code" / "build";
         s.outputFolder = projectFolder / "Cache" / "Code" / "bin";
         const std::filesystem::path packaged = PackagedEngineFolder(ResourceFolder());
@@ -285,11 +260,11 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
                 std::lock_guard lock(m_mutex);
 #ifdef __APPLE__
                 m_output.push_back("This project's code can't be built here: CMake isn't installed. Install CMake (cmake.org, or Homebrew's), "
-                                   "and Apple's compiler (type xcode-select --install in Terminal), then Code > Build. "
+                                   "and Apple's compiler (type xcode-select --install in Terminal), then right-click Assets > Build Code. "
                                    "The scene runs meanwhile, without the project's code.");
 #else
                 m_output.push_back("This project's code can't be built here: Visual Studio's C++ workload isn't installed. Install "
-                                   "Visual Studio with \"Desktop development with C++\" (Visual Studio Installer), then Code > Build. "
+                                   "Visual Studio with \"Desktop development with C++\" (Visual Studio Installer), then right-click Assets > Build Code. "
                                    "The scene runs meanwhile, without the project's code.");
 #endif
             }
@@ -301,15 +276,31 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
             m_running = false;
             return;
         }
+        // The project's CMake file, made here: the same for every project but for its folder and the list of its code
+        // files (a file added or gone changes the list, and CMake sets itself up again).
+        {
+            auto quoted = [](const std::filesystem::path& path) { return "[==[" + ToUtf8(path) + "]==]"; };
+            std::string text = "# Made by RayEngine at every build (don't edit: it's written again).\ncmake_minimum_required(VERSION 3.20)\n"
+                               "project(Code LANGUAGES CXX)\nset(RAY_PROJECT_DIR " + quoted(settings.projectFolder) + ")\nset(RAY_CODE_SOURCES\n";
+            for (const std::filesystem::path& file : CodeFiles(settings.projectFolder))
+                text += "    " + quoted(file) + "\n";
+            text += ")\ninclude(\"${RAY_ENGINE_DIR}/cmake/ProjectCode.cmake\")\n";
+            const std::filesystem::path cmake = settings.cmakeFolder / "CMakeLists.txt";
+            std::string before;
+            std::filesystem::create_directories(settings.cmakeFolder, ec);
+            if (!ReadTextFile(cmake, before) || before != text)
+                WriteTextFile(cmake, text);
+        }
         // Set up once, and again if the CMake file's cache went missing or names another engine folder (the engine
         // moved, or its folder was renamed: the build kept including the old folder's ProjectCode.cmake and failed,
         // the author, 2026-12-13); building checks the CMake file itself afterwards.
-        if (!CacheMatchesEngine(settings.buildFolder, settings.engineFolder))
+        if (!CacheMatchesEngine(settings.buildFolder, settings.engineFolder)
+            || !CacheNames(settings.buildFolder, "CMAKE_HOME_DIRECTORY:", settings.cmakeFolder))
         {
             // (A cache from another engine folder may name other generators' and tools' paths too: begun afresh.)
             std::filesystem::remove(settings.buildFolder / "CMakeCache.txt", ec);
             std::filesystem::remove_all(settings.buildFolder / "CMakeFiles", ec);
-            std::string configure = Quote(settings.cmake) + " -S " + Quote(settings.codeFolder) + " -B " + Quote(settings.buildFolder);
+            std::string configure = Quote(settings.cmake) + " -S " + Quote(settings.cmakeFolder) + " -B " + Quote(settings.buildFolder);
             if (!settings.generator.empty())
                 configure += " -G " + Quote(settings.generator);
             if (!settings.platform.empty())
@@ -332,13 +323,19 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
 
     bool CodeBuild::CacheMatchesEngine(const std::filesystem::path& buildFolder, const std::filesystem::path& engineFolder)
     {
+        return CacheNames(buildFolder, "RAY_ENGINE_DIR:", engineFolder);
+    }
+
+    // Whether the CMake cache in `buildFolder` has `folder` for an entry ("RAY_ENGINE_DIR:").
+    bool CodeBuild::CacheNames(const std::filesystem::path& buildFolder, const char* entry, const std::filesystem::path& folder)
+    {
         std::ifstream cache(buildFolder / "CMakeCache.txt");
         if (!cache)
             return false;
         std::string line;
         while (std::getline(cache, line))
         {
-            if (line.rfind("RAY_ENGINE_DIR:", 0) != 0)
+            if (line.rfind(entry, 0) != 0)
                 continue;
             const size_t equals = line.find('=');
             if (equals == std::string::npos)
@@ -347,76 +344,55 @@ RAY_SYSTEM(SpinThings, ray::Phase::Gameplay, (ray::Transform& transform, const S
             while (!value.empty() && (value.back() == '\r' || value.back() == ' '))
                 value.pop_back();
             std::error_code ec;
-            if (std::filesystem::equivalent(std::filesystem::path(value), engineFolder, ec))
+            if (std::filesystem::equivalent(std::filesystem::path(value), folder, ec))
                 return true;
-            return std::filesystem::path(value).lexically_normal() == engineFolder.lexically_normal();
+            return std::filesystem::path(value).lexically_normal() == folder.lexically_normal();
         }
         return false;
     }
 
-    uint64_t CodeBuild::Signature(const std::filesystem::path& codeFolder)
+    namespace
     {
-        // FNV-1a over each file's path, size and time, in the order listed (sorted: listings may
-        // come in any order).
-        std::vector<std::string> entries;
-        std::error_code ec;
-        for (auto it = std::filesystem::recursive_directory_iterator(codeFolder, ec); !ec && it != std::filesystem::recursive_directory_iterator();
-             it.increment(ec))
+        // Every file the engine doesn't ignore under a project's Assets/, until `each` returns false.
+        void EachAssetFile(const std::filesystem::path& projectFolder, const std::function<bool(const std::filesystem::path&)>& each)
         {
-            const std::filesystem::path& path = it->path();
-            const std::string ext = path.extension().string();
-            const std::string name = path.filename().string();
-            if (!it->is_regular_file(ec) || !(ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".inl" || name == "CMakeLists.txt"))
-                continue;
-            const auto size = it->file_size(ec);
-            const auto time = it->last_write_time(ec).time_since_epoch().count();
-            entries.push_back(path.generic_string() + "|" + std::to_string(size) + "|" + std::to_string((long long)time));
-        }
-        std::sort(entries.begin(), entries.end());
-        uint64_t hash = 14695981039346656037ull;
-        for (const std::string& entry : entries)
-            for (char c : entry + "\n")
+            std::error_code ec;
+            std::filesystem::recursive_directory_iterator it(projectFolder / "Assets", std::filesystem::directory_options::skip_permission_denied, ec);
+            for (const std::filesystem::recursive_directory_iterator end; !ec && it != end; it.increment(ec))
             {
-                hash ^= uint8_t(c);
-                hash *= 1099511628211ull;
+                std::error_code entry;
+                const bool ignored = IsIgnoredName(ToUtf8(it->path().filename()));
+                if (it->is_directory(entry))
+                {
+                    if (ignored)
+                        it.disable_recursion_pending();
+                }
+                else if (!ignored && !each(it->path()))
+                    return;
             }
-        return hash;
+        }
+    }
+
+    std::vector<std::filesystem::path> CodeBuild::CodeFiles(const std::filesystem::path& projectFolder)
+    {
+        std::vector<std::filesystem::path> files;
+        EachAssetFile(projectFolder, [&](const std::filesystem::path& file) {
+            if (AssetTypeFromPath(ToUtf8(file)) == AssetType::Code)
+                files.push_back(file);
+            return true;
+        });
+        std::sort(files.begin(), files.end());
+        return files;
     }
 
     bool CodeBuild::HasCode(const std::filesystem::path& projectFolder)
     {
-        std::error_code ec;
-        return std::filesystem::exists(projectFolder / "Code" / "CMakeLists.txt", ec);
-    }
-
-    bool CodeBuild::CreateCodeFolder(const std::filesystem::path& projectFolder, std::string& error)
-    {
-        const std::filesystem::path folder = projectFolder / "Code";
-        std::error_code ec;
-        if (std::filesystem::exists(folder / "CMakeLists.txt", ec))
-        {
-            error = "the project already has a Code folder";
-            return false;
-        }
-        std::filesystem::create_directories(folder, ec);
-        if (ec)
-        {
-            error = "couldn't make " + folder.string() + " (" + ec.message() + ")";
-            return false;
-        }
-        auto write = [&](const std::filesystem::path& path, const char* text) {
-            if (std::filesystem::exists(path, ec))
-                return true;   // (kept: someone's own file)
-            std::ofstream file(path, std::ios::binary);
-            file << text;
-            return bool(file);
-        };
-        if (!write(folder / "CMakeLists.txt", kCMakeLists) || !write(folder / "Spin.cpp", kExample))
-        {
-            error = "couldn't write the files in " + folder.string();
-            return false;
-        }
-        return true;
+        bool found = false;
+        EachAssetFile(projectFolder, [&](const std::filesystem::path& file) {
+            found = IsCodeSource(ToUtf8(file));
+            return !found;
+        });
+        return found;
     }
 
     bool CodeBuild::CheckComponentName(const std::string& name, std::string& error)

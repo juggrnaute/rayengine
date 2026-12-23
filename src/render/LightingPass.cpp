@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/LightingPass.h"
+#include "VolumeBoxes.h"
 #include "render/RayDenoiserStage.h"
 #include "render/DeviceFeatures.h"
 #include "stats/GpuMemoryTally.h"
@@ -177,6 +178,10 @@ namespace ray
             // The light tree and its slot table (research: OwnLights.hlsli).
             nvrhi::BindingLayoutItem::StructuredBuffer_SRV(36),
             nvrhi::BindingLayoutItem::StructuredBuffer_SRV(37),
+            // The scene's Volumes (decision 0025, step 2): their boxes, their texture and their glow's.
+            nvrhi::BindingLayoutItem::StructuredBuffer_SRV(38),
+            nvrhi::BindingLayoutItem::Texture_SRV(39),
+            nvrhi::BindingLayoutItem::Texture_SRV(40),
         };
         m_layout = m_device->createBindingLayout(desc);
 
@@ -208,6 +213,10 @@ namespace ray
         noParticles.keepInitialState = true;
         noParticles.debugName = "LightingNoParticles";
         m_noParticlePool = m_device->createBuffer(noParticles);
+        noParticles.byteSize = sizeof(shader::VolumeBox);
+        noParticles.structStride = sizeof(shader::VolumeBox);
+        noParticles.debugName = "LightingNoVolumes";
+        m_noVolumeBoxes = m_device->createBuffer(noParticles);
         noParticles.byteSize = 16;
         noParticles.structStride = 0;
         noParticles.debugName = "LightingNoParticleChunks";
@@ -441,9 +450,11 @@ namespace ray
             table = nullptr;
         m_ptRtShaders = 0;
         // The compiled shaders changed (a project's surface shaders, step S3): the passes again,
-        // keeping the denoiser, the fog and every buffer. The light list is made again (its
+        // keeping the denoiser, the fog's grid and every buffer. The light list is made again (its
         // emission comes from the shaders).
         const bool ok = CreateShaderPipelines();
+        if (m_fogReady)
+            m_fog->ReloadShaders();   // (left out until 2026-12-22: a project's own fog shader never showed)
         m_lightsDirty = true;
         return ok;
     }
@@ -465,6 +476,45 @@ namespace ray
         if (paths && !m_ptInitialPipeline)
             m_ptInitialPipeline = create("rayengine/lighting/PTInitialSampling.hlsl");
         return (!camera || m_gbufferPipeline) && (!paths || m_ptInitialPipeline);
+    }
+
+    bool LightingPass::OwnPassReady(OwnPass& pass, bool wait)
+    {
+        if (!pass.tried)
+        {
+            pass.tried = true;
+            pass.start = std::chrono::steady_clock::now();
+            std::erase_if(pass.dropped, [](const auto& old) { return old.wait_for(std::chrono::seconds(0)) == std::future_status::ready; });
+            nvrhi::ShaderHandle shader = m_shaderFactory->CreateShader(pass.shader, "main", nullptr, nvrhi::ShaderType::Compute);
+            if (!shader)
+            {
+                log::warning("%s: its light's shader didn't load, so it's drawn as a plain surface.", pass.name);
+                return false;
+            }
+            nvrhi::ComputePipelineDesc desc;
+            desc.CS = shader;
+            desc.bindingLayouts = { m_layout, m_bindlessLayout };
+            pass.making = std::async(std::launch::async, [device = m_device, desc] { return device->createComputePipeline(desc); });
+        }
+        if (pass.making.valid() && (wait || pass.making.wait_for(std::chrono::seconds(0)) == std::future_status::ready))
+        {
+            pass.pipeline = pass.making.get();
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - pass.start).count();
+            if (pass.pipeline)
+                log::info("%s: its light's shader is ready (%.0f s, in the background; it was drawn plain meanwhile).", pass.name, seconds);
+            else
+                log::warning("%s: its light's shader can't run on this graphics card, so it's drawn as a plain surface.", pass.name);
+        }
+        return pass.pipeline != nullptr;
+    }
+
+    // (New shaders: made again for the next frame that has some.)
+    void LightingPass::DropOwnPass(OwnPass& pass)
+    {
+        pass.pipeline = nullptr;
+        if (pass.making.valid())
+            pass.dropped.push_back(std::move(pass.making));
+        pass.tried = false;
     }
 
     bool LightingPass::CreateShaderPipelines()
@@ -505,6 +555,8 @@ namespace ray
         // as needed as the passes above.
         m_layerBuildPipeline = create("rayengine/lighting/ReflectionLayer.hlsl", m_layout, "Build");
         m_layerCombinePipeline = create("rayengine/lighting/ReflectionLayer.hlsl", m_layout, "Combine");
+        DropOwnPass(m_skin);
+        DropOwnPass(m_hair);
         // Direct light, shaded from the light each pixel chose.
         m_directShadePipeline = create("rayengine/lighting/DirectShade.hlsl", m_layout);
         m_layerDirectShadePipeline = create("rayengine/lighting/DirectShade.hlsl", m_layout, "ReflectionLayer");
@@ -1059,6 +1111,9 @@ namespace ray
                 nvrhi::BindingSetItem::RawBuffer_SRV(33, m_particleShapesBinding.chunks ? m_particleShapesBinding.chunks : m_noParticleChunks.Get()),
                 nvrhi::BindingSetItem::StructuredBuffer_SRV(36, m_lightTreeNodes),
                 nvrhi::BindingSetItem::StructuredBuffer_SRV(37, m_lightTreeSlots),
+                nvrhi::BindingSetItem::StructuredBuffer_SRV(38, m_volumes.boxes ? m_volumes.boxes : m_noVolumeBoxes.Get()),
+                nvrhi::BindingSetItem::Texture_SRV(39, m_volumes.shape ? m_volumes.shape : m_fog->NoVolume()),
+                nvrhi::BindingSetItem::Texture_SRV(40, m_volumes.glow ? m_volumes.glow : m_fog->NoVolume()),
             };
             m_bindingSets[i] = m_device->createBindingSet(setDesc, m_layout);
         }
@@ -1126,16 +1181,23 @@ namespace ray
             m_lightsTransformVersion = gpuScene.TransformVersion();
         }
         m_lightRadianceDirty = false;
-        // Particle lights (P2b): the particles write theirs (the last of the list) every frame, then
+        // Glows as lights (particles, P2b; Volumes, decision 0025): each writes its own (the last of the list) every frame, then
         // the power table follows them (lights are picked by power).
-        const uint32_t particleLights = settings.particleLightCount;
-        if (particleLights > 0 && settings.writeParticleLights && m_lightBuffer && particleLights <= m_localLights.size()
+        uint32_t glowLights = 0;
+        for (const PathTraceSettings::GlowLights& glow : settings.glowLights)
+            glowLights += glow.count;
+        if (glowLights > 0 && m_lightBuffer && glowLights <= m_localLights.size()
             && m_triangleLightCount + m_localLights.size() == m_lightCount)
         {
-            GpuScope timing(m_profiler, commandList, "Particles (lights)");
-            settings.writeParticleLights(commandList, m_lightBuffer,
-                m_triangleLightCount + uint32_t(m_localLights.size()) - particleLights);
-            DispatchLightPower(commandList, scene);
+            uint32_t first = m_triangleLightCount + uint32_t(m_localLights.size()) - glowLights;
+            for (const PathTraceSettings::GlowLights& glow : settings.glowLights)
+            {
+                GpuScope timing(m_profiler, commandList, glow.row);
+                glow.write(commandList, m_lightBuffer, first);
+                first += glow.count;
+                if (&glow == &settings.glowLights.back())
+                    DispatchLightPower(commandList, scene);
+            }
         }
         // The light tree (Light Picking: research): its buffers at full size when switched on and
         // let go when switched off, its slots laid out again when Point or Spot lights moved, and
@@ -1208,6 +1270,9 @@ namespace ray
         const bool shapesChanged = shapes.shapes != m_particleShapesBinding.shapes || shapes.pool != m_particleShapesBinding.pool
             || shapes.chunks != m_particleShapesBinding.chunks;
         m_particleShapesBinding = shapes;
+        const FogPass::Volumes volumes{ settings.volumeBoxes, settings.volumeShape, settings.volumeGlow, settings.volumeCount };
+        const bool volumesChanged = volumes.boxes != m_volumes.boxes || volumes.shape != m_volumes.shape || volumes.glow != m_volumes.glow;
+        m_volumes = volumes;
         // The smoke's volume filled now (P3b), before the surfaces' light, whose shadow rays read it
         // (TraceLightTransmittance); the fog's passes, after, use it as it is. (Before P3b it was
         // filled with the fog, and the reflection layer's smoke was a frame behind.)
@@ -1216,7 +1281,7 @@ namespace ray
                 FogPass::Particles{ settings.particlePool, settings.particleChunks, settings.particleChunkCount, settings.particleSmoke,
                     settings.particleSmokeOrigin, settings.particleSmokeCells, settings.particleSmokeCell }, frameIndex, m_profiler);
         if (!m_bindingSets[0] || m_boundTlas != tlas || m_boundInstances != gpuScene.GetInstanceBuffer() || m_boundFogGrid != m_fog->Integrated()
-            || m_boundSmokeVolume != m_fog->SmokeVolume() || shapesChanged)
+            || m_boundSmokeVolume != m_fog->SmokeVolume() || shapesChanged || volumesChanged)
             CreateBindingSets(scene, gpuScene);
 
         const shader::CameraConstants currentCamera = MakeCamera(camera, settings.verticalFovDegrees);
@@ -1301,6 +1366,7 @@ namespace ray
             | (settings.testNoContactLook ? LIGHTING_TEST2_NO_CONTACT_LOOK : 0u)
             | (settings.testDiBrdfEverywhere ? LIGHTING_TEST2_DI_BRDF_EVERYWHERE : 0u)
             | (settings.testDiFirstRaysExact ? LIGHTING_TEST2_DI_FIRST_RAYS_EXACT : 0u)
+            | (settings.testHairFew ? LIGHTING_TEST2_HAIR_FEW : 0u)
             | (settings.testFarFogEveryPixel || !m_fogFarWeightsPipeline ? LIGHTING_TEST2_FAR_FOG_EVERY_PIXEL : 0u);
         constants.underwaterBounces = settings.underwaterBounces != 0 && settings.underwaterBounces < settings.maxBounces
             ? settings.underwaterBounces : 0u;
@@ -1343,7 +1409,8 @@ namespace ray
         constants.fog = settings.fog;
         // The froxel fog runs when the fog is on and there are lights to light it (emissive triangles
         // or the sun); otherwise the composite only dims the image by the fog (F1's way).
-        const bool fogGrid = settings.fog.enabled != 0 && m_fogReady && m_lightBuffer && (m_lightCount > 0 || sun);
+        // (Or a Volume, whose glow shows with no light at all.)
+        const bool fogGrid = settings.fog.enabled != 0 && m_fogReady && m_lightBuffer && (m_lightCount > 0 || sun || volumes.count > 0);
         constants.fogGrid = fogGrid ? 1u : 0u;
         // Smoke (P3): the composite marches it, lit from the copy of the fog's light this frame writes.
         const bool smoke = fogGrid && settings.particleSmoke && settings.particleSmokeCells > 0;
@@ -1351,6 +1418,8 @@ namespace ray
         // (The surfaces' shadows from it, P3b: View > Debug > Measurements > No Smoke Shadows.)
         constants.smokeShadows = smoke && smokeFilled && !settings.testNoSmokeShadows ? 1u : 0u;
         constants.smokeLight = m_fog->NextIndex();
+        constants.volumeCount = fogGrid ? volumes.count : 0u;
+        constants.volumeShadows = settings.testNoVolumeShadows ? 0u : volumes.count;
         // (As FogPass decides it: the sky's light worked out per column, the grid holding the share seen.)
         constants.fogSkyShare = fogGrid && skyLight && !settings.testFogNoSkyLight && !settings.testFogSkySingleBounce
             && !settings.testFogSkyPerRay && settings.environmentAverage ? 1u : 0u;
@@ -1441,6 +1510,19 @@ namespace ray
             else
                 run(m_ptInitialPipeline);
         }
+        // Skin's diffuse light, in place of what the two passes above gave it (SkinLight.hlsl, decision 0027). A scene
+        // with no skin never makes the pass, nor runs it.
+        if (settings.skin && !settings.testSkinPlain && OwnPassReady(m_skin, settings.waitForOwnPasses))
+        {
+            GpuScope timing(m_profiler, commandList, "Skin light");
+            run(m_skin.pipeline);
+        }
+        // Hair's light, all of it (HairLight.hlsl, decision 0029): the same way.
+        if (settings.hair && !settings.testHairPlain && OwnPassReady(m_hair, settings.waitForOwnPasses))
+        {
+            GpuScope timing(m_profiler, commandList, "Hair light");
+            run(m_hair.pipeline);
+        }
         {
             // What smooth surfaces' mirrors see, lit by direct light of its own (ReflectionLayer.hlsl).
             // The whole, then its parts (2026-11-10: 7 ms looking out over the sea).
@@ -1498,13 +1580,14 @@ namespace ray
                 FogPass::Spray{ settings.sprayOn, settings.sprayOrigin },
                 FogPass::Particles{ settings.particlePool, settings.particleChunks, settings.particleChunkCount, settings.particleSmoke,
                     settings.particleSmokeOrigin, settings.particleSmokeCells, settings.particleSmokeCell }, frameIndex, fogDebug,
-                sceneMoving, m_profiler);
+                sceneMoving, m_profiler, volumes);
             m_fogLit = fogLit && fogDebug == FOG_DEBUG_NONE;
             if (!fogLit)
             {
                 // (It couldn't light the grid: the composite and the reflections mustn't read it.)
                 constants.fogGrid = 0;
                 constants.smokeOn = 0;
+                constants.volumeCount = 0;
                 commandList->writeBuffer(m_constantBuffer, &constants, sizeof(constants));
             }
             // The fog in glossy reflections, from the grid just lit (before the denoisers see the specular light).

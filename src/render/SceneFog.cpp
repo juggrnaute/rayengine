@@ -102,7 +102,7 @@ namespace ray
         return c;
     }
 
-    shader::FogConstants SceneFog(SceneWorld& world, size_t* count, HeightFog::Quality global)
+    shader::FogConstants SceneFog(SceneWorld& world, size_t* count, HeightFog::Quality global, HeightFog* chosenOut)
     {
         // The one with the lowest entity ID, so the choice doesn't change from frame to frame.
         flecs::entity_t chosen = 0;
@@ -120,6 +120,8 @@ namespace ray
         });
         if (count)
             *count = on;
+        if (chosenOut && chosen)
+            *chosenOut = chosenFog;
         shader::FogConstants constants = chosen ? FogConstantsFrom(chosenFog, global) : shader::FogConstants{};
         // The fog stops at an Ocean's surface (water W3): under water is water, not air.
         world.World().each([&](flecs::entity entity, const Water& water) {

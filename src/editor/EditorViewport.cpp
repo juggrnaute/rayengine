@@ -282,7 +282,10 @@ namespace ray
         }
         DrawNavigation(origin, size);   // (View > Navigation: under the colliders and the game's own drawing)
         if (!m_playing)   // (hidden while playing: 2026-10-20)
+        {
+            DrawVolumes(origin, size);
             DrawColliders(origin, size);
+        }
         else
         {
             m_viewer.SetColliderOutlined({});
@@ -397,6 +400,9 @@ namespace ray
             stack.pop_back();
             if (const auto own = m_viewer.WorldBounds(e))
                 bounds = bounds | *own;
+            // (A Volume has no mesh: its box.)
+            if (const Volume* volume = e.try_get<Volume>(); volume && volume->present && e.has<WorldTransform>())
+                bounds = bounds | box3(float3(-0.5f), float3(0.5f)) * e.get<WorldTransform>().value;
             SceneWorld::ForEachChild(e, [&](flecs::entity child) {
                 const PartOf* part = child.try_get<PartOf>();
                 if (withHung || (part && part->owner == owner))
@@ -603,8 +609,14 @@ namespace ray
             else
             {
                 // A click: pick what's under the cursor.
-                m_viewer.RequestPick(float2((m_clickStart.x - origin.x) / size.x, (m_clickStart.y - origin.y) / size.y));
-                m_pickPending = true;
+                // (A Volume's edge first: nothing else shows where its box is.)
+                if (const flecs::entity volume = VolumeEdgeAt(origin, size, m_clickStart))
+                    SelectClicked(volume);
+                else
+                {
+                    m_viewer.RequestPick(float2((m_clickStart.x - origin.x) / size.x, (m_clickStart.y - origin.y) / size.y));
+                    m_pickPending = true;
+                }
                 m_drag = Drag::None;
             }
             break;
@@ -677,20 +689,24 @@ namespace ray
         if (!m_pickPending)
             return;
         m_pickPending = false;
+        SelectClicked(hit->instance);
+    }
 
+    void Editor::SelectClicked(flecs::entity instance)
+    {
         std::vector<std::string> selection = m_scene->Selection();
-        if (hit->instance)
+        if (instance)
         {
             // Unity's prefab picking: a click selects the instance placed in the scene (a wall);
             // clicking again on it (or with it or one of its parts selected) selects the part under
             // the cursor (its torch).
             const SceneDocument& document = m_scene->Document();
-            const flecs::entity owner = SceneDocument::OwnerOf(hit->instance);
+            const flecs::entity owner = SceneDocument::OwnerOf(instance);
             const std::string ownerId = document.AddressOf(owner);
             std::string id = ownerId;
-            if (SceneDocument::IsPart(hit->instance) && !selection.empty()
+            if (SceneDocument::IsPart(instance) && !selection.empty()
                 && (selection.back() == ownerId || selection.back().rfind(ownerId + "/", 0) == 0))
-                id = document.AddressOf(hit->instance);
+                id = document.AddressOf(instance);
             auto it = std::find(selection.begin(), selection.end(), id);
             if (m_pickToggle)
             {

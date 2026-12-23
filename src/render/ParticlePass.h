@@ -67,6 +67,8 @@ namespace ray
             nvrhi::ITexture* arrivingDirection = nullptr;
             nvrhi::ITexture* skyAverage = nullptr;
             nvrhi::ITexture* integrated = nullptr;   // the fog's (FogPass::Integrated: transmittance in a), P3
+            nvrhi::IBuffer* volumeBoxes = nullptr;   // the scene's Volumes' boxes and texture (null: none)
+            nvrhi::ITexture* volumeShape = nullptr;
             nvrhi::ITexture* smokeVolume = nullptr;  // the smoke's (FogPass::SmokeVolume), P3
             // The G-buffer's positions (LightingPass::GetGBufferPosition): particles behind a mirror
             // hidden by it (the distances are to what the mirror shows). Null: none.
@@ -165,7 +167,9 @@ namespace ray
         nvrhi::TextureHandle m_framebufferFor;   // (held, so a new texture can't come back at its address)
         nvrhi::BindingSetHandle m_drawSet;
         nvrhi::TextureHandle m_drawSetFor;
-        nvrhi::TextureHandle m_drawSetArriving, m_drawSetDirection, m_drawSetSky, m_drawSetIntegrated, m_drawSetSmoke, m_drawSetPosition, m_drawSetSkyRay;
+        nvrhi::TextureHandle m_drawSetArriving, m_drawSetDirection, m_drawSetSky, m_drawSetIntegrated, m_drawSetSmoke, m_drawSetVolumes, m_drawSetPosition, m_drawSetSkyRay;
+        nvrhi::BufferHandle m_noVolumeBoxes;
+        nvrhi::BufferHandle m_drawSetVolumeBoxes;
         nvrhi::TextureHandle m_noGrid;   // (a 1 x 1 x 1 black grid, and a black sky, when there's none)
         nvrhi::TextureHandle m_noSky;
         nvrhi::SamplerHandle m_linear;

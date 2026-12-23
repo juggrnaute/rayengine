@@ -180,6 +180,8 @@ namespace ray
                 defines += " -D RAY_RUNS_POST";
             if (kinds & kRunsCompute)
                 defines += " -D RAY_RUNS_COMPUTE";
+            if (kinds & kRunsVolumes)
+                defines += " -D RAY_RUNS_VOLUMES";
             return defines;
         }
 
@@ -223,6 +225,8 @@ namespace ray
                     kinds |= kRunsPost;
                 else if (word == "compute")
                     kinds |= kRunsCompute;
+                else if (word == "volumes")
+                    kinds |= kRunsVolumes;
                 else if (word != "none")
                 {
                     if (why)
@@ -337,6 +341,7 @@ namespace ray
                 || ((line.kinds & kRunsClouds) && model == ShadingModel::Clouds)
                 || ((line.kinds & kRunsParticles) && model == ShadingModel::Particles)
                 || ((line.kinds & kRunsPost) && model == ShadingModel::Post)
+                || ((line.kinds & kRunsVolumes) && model == ShadingModel::Volume)
                 || line.compute == int(i);   // (a kernel's line: its own shader alone)
             if (!runs)
                 continue;
@@ -408,7 +413,18 @@ namespace ray
         ShaderPassChoice passes;
         const PathTraceSettings settings;
         passes.computeVersions = !settings.ptPipeline || !settings.gbufferPipeline;
+        passes.skin = passes.hair = true;   // (any of its scenes may have some)
         return passes;
+    }
+
+    bool IsSkinPass(const std::string& line)
+    {
+        return line.substr(0, line.find(' ')) == "lighting/SkinLight.hlsl";
+    }
+
+    bool IsHairPass(const std::string& line)
+    {
+        return line.substr(0, line.find(' ')) == "lighting/HairLight.hlsl";
     }
 
     bool IsReferencePass(const std::string& line)
@@ -438,7 +454,8 @@ namespace ray
             if (line.empty() || line[0] == '#' || line[0] == '/' || space == std::string::npos)
                 continue;
             std::set<std::filesystem::path> seen;
-            if ((!choice.computeVersions && IsComputeVersionPass(line)) || (!choice.reference && IsReferencePass(line)))
+            if ((!choice.computeVersions && IsComputeVersionPass(line)) || (!choice.reference && IsReferencePass(line))
+                || (!choice.skin && IsSkinPass(line)) || (!choice.hair && IsHairPass(line)))
                 continue;
             if (ReachesSceneAccess(shadersDir, shadersDir / line.substr(0, space), memo, seen))
                 passes.push_back(line);
@@ -621,6 +638,8 @@ namespace ray
         // (Whether the sometimes-needed passes are the project's: else the engine's copies above stand in.)
         std::filesystem::remove(result.output / "computeversions.txt", ec);
         std::filesystem::remove(result.output / "reference.txt", ec);
+        std::filesystem::remove(result.output / "skin.txt", ec);
+        std::filesystem::remove(result.output / "hair.txt", ec);
         if (result.ok)
         {
             for (const auto& [line, key] : toCompile)
@@ -631,6 +650,10 @@ namespace ray
                 std::ofstream(result.output / "computeversions.txt", std::ios::binary) << "compiled with the project's shaders\n";
             if (passes.reference)
                 std::ofstream(result.output / "reference.txt", std::ios::binary) << "compiled with the project's shaders\n";
+            if (passes.hair)
+                std::ofstream(result.output / "hair.txt", std::ios::binary) << "compiled with the project's shaders\n";
+            if (passes.skin)
+                std::ofstream(result.output / "skin.txt", std::ios::binary) << "compiled with the project's shaders\n";
             result.passes = passes;
             result.hitsApart = true;
         }
@@ -670,7 +693,10 @@ namespace ray
         ShaderPassChoice have;
         have.computeVersions = std::filesystem::exists(output / "computeversions.txt", ec);
         have.reference = std::filesystem::exists(output / "reference.txt", ec);
-        if ((passes.computeVersions && !have.computeVersions) || (passes.reference && !have.reference))
+        have.skin = std::filesystem::exists(output / "skin.txt", ec);
+        have.hair = std::filesystem::exists(output / "hair.txt", ec);
+        if ((passes.computeVersions && !have.computeVersions) || (passes.reference && !have.reference) || (passes.skin && !have.skin)
+            || (passes.hair && !have.hair))
             return std::nullopt;
         ShaderBuildResult result;
         result.ok = true;

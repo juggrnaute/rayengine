@@ -141,6 +141,16 @@ namespace ray
                         }
                         header.opacityTexture = tokens[i + 2];
                         i += 2;
+                        if (i + 1 < tokens.size() && tokens[i + 1] == "or")
+                        {
+                            if (i + 2 >= tokens.size() || !IsIdentifier(tokens[i + 2]))
+                            {
+                                error = "`or` names the opacity map Opacity reads instead where it's set: cutout from BaseColorMap or OpacityMap";
+                                return false;
+                            }
+                            header.opacityMap = tokens[i + 2];
+                            i += 2;
+                        }
                     }
                 }
                 else if (tokens[i] == "animated")
@@ -171,6 +181,14 @@ namespace ray
                         header.model = ShadingModel::Standard;
                     else if (tokens[i + 1] == "Translucent")
                         header.model = ShadingModel::Translucent;
+                    else if (tokens[i + 1] == "Cloth")
+                        header.model = ShadingModel::Cloth;
+                    else if (tokens[i + 1] == "Hair")
+                        header.model = ShadingModel::Hair;
+                    else if (tokens[i + 1] == "HairSimple")
+                        header.model = ShadingModel::HairSimple;
+                    else if (tokens[i + 1] == "Skin")
+                        header.model = ShadingModel::Skin;
                     else if (tokens[i + 1] == "Transparent")
                         header.model = ShadingModel::Transparent;
                     else if (tokens[i + 1] == "Sky")
@@ -187,9 +205,11 @@ namespace ray
                         header.model = ShadingModel::SurfaceEffect;
                     else if (tokens[i + 1] == "Compute")
                         header.model = ShadingModel::Compute;
+                    else if (tokens[i + 1] == "Volume")
+                        header.model = ShadingModel::Volume;
                     else
                     {
-                        error = "unknown shading model \"" + tokens[i + 1] + "\" (the engine has: Standard, Translucent, Transparent, Sky, Clouds, Particles, Decal, Post, SurfaceEffect, Compute)";
+                        error = "unknown shading model \"" + tokens[i + 1] + "\" (the engine has: Standard, Translucent, Cloth, Skin, Hair, HairSimple, Transparent, Sky, Clouds, Particles, Decal, Post, SurfaceEffect, Compute, Volume)";
                         return false;
                     }
                     ++i;
@@ -211,6 +231,7 @@ namespace ray
                 : header.model == ShadingModel::Post                    ? "a Post shader"
                 : header.model == ShadingModel::SurfaceEffect                   ? "a Surface Effect shader"
                 : header.model == ShadingModel::Compute                 ? "a Compute shader"
+                : header.model == ShadingModel::Volume                  ? "a Volume shader"
                                                                         : "a Particles shader";
             if (!IsSurfaceModel(header.model) && header.cutout)
             {
@@ -530,7 +551,7 @@ namespace ray
             }
             // The functions' names: the generated code renames them per shader, so a property with one
             // of these names would break every pass's compile.
-            for (const char* reserved : { "Surface", "Opacity", "Lean", "Deform", "Sky", "SkyDetail", "Clouds", "Particle", "Post", "SurfaceEffect", "main" })
+            for (const char* reserved : { "Surface", "Opacity", "Lean", "Deform", "Sky", "SkyDetail", "Clouds", "Particle", "Post", "SurfaceEffect", "Volume", "main" })
                 if (tokens[2] == reserved)
                 {
                     error = "\"" + tokens[2] + "\" is the name of a shader function; give the property another name";
@@ -747,6 +768,9 @@ namespace ray
     bool ParseShaderHeader(std::string_view text, ShaderHeader& header, std::vector<std::string>& errors)
     {
         header = ShaderHeader();
+        header.volumeGlows = text.find(".emission") != std::string_view::npos;
+        for (const char* moving : { ".time", "SurfaceTime", "Wind", "ComputeTexture", "ComputeBuffer" })
+            header.volumeMoves = header.volumeMoves || text.find(moving) != std::string_view::npos;
         bool sawShader = false;
         int lineNumber = 0;
         std::string pendingSection;   // a [Section] line's label, for the next property
@@ -857,6 +881,8 @@ namespace ray
         const bool computeLines = !header.computeTextures.empty() || !header.computeBuffers.empty() || !header.kernels.empty();
         if (sawShader && header.model != ShadingModel::Compute && computeLines)
             errors.push_back("[Texture], [Buffer] and [Kernel] lines are for a Compute shader (model Compute)");
+        header.traces = header.model == ShadingModel::Compute
+            && (text.find("TraceScene") != std::string_view::npos || text.find("#include") != std::string_view::npos);
         if (sawShader && header.model == ShadingModel::Compute && errors.empty())
         {
             if (header.kernels.empty())
@@ -912,6 +938,9 @@ namespace ray
             const ShaderProperty* texture = header.Find(header.opacityTexture);
             if (!texture || texture->type != ShaderPropertyType::Texture)
                 errors.push_back("`cutout from " + header.opacityTexture + "`: the shader has no texture property called that");
+            const ShaderProperty* map = header.opacityMap.empty() ? nullptr : header.Find(header.opacityMap);
+            if (!header.opacityMap.empty() && (!map || map->type != ShaderPropertyType::Texture || !map->channel))
+                errors.push_back("`or " + header.opacityMap + "`: the shader has no texture property called that with `channel`");
         }
         // A Clouds shader's block is half a block (the engine's block holds it, after its own values:
         // every pass reads it there; kCloudBlockWords): its properties must fit.
@@ -1067,6 +1096,14 @@ namespace ray
         {
         case ShadingModel::Translucent:
             return "Translucent";
+        case ShadingModel::Cloth:
+            return "Cloth";
+        case ShadingModel::Hair:
+            return "Hair";
+        case ShadingModel::HairSimple:
+            return "HairSimple";
+        case ShadingModel::Skin:
+            return "Skin";
         case ShadingModel::Transparent:
             return "Transparent";
         case ShadingModel::Sky:
@@ -1083,6 +1120,8 @@ namespace ray
             return "SurfaceEffect";
         case ShadingModel::Compute:
             return "Compute";
+        case ShadingModel::Volume:
+            return "Volume";
         case ShadingModel::Standard:
         default:
             return "Standard";

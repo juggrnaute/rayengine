@@ -57,7 +57,7 @@ namespace ray
     using TextureRecordFor = std::function<const AssetRecord*(const Guid&)>;
 
     // The pack for a material with `values` on the shader `header`: its `channel` textures that are set
-    // (and pictures the compressor reads), each given a channel: Height Map alpha, the others red, green,
+    // (and pictures the compressor reads), each given a channel: Height Map alpha (without one, Opacity Map), the others red, green,
     // blue in the header's order. False (no pack) when they come from fewer than two textures, or there
     // are more than four. `find` gives a texture's record by GUID.
     bool PlanTexturePack(const ShaderHeader& header, const MaterialValues& values, const TextureRecordFor& find, TexturePack& pack);

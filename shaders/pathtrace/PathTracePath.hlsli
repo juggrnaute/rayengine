@@ -8,6 +8,8 @@
 #define RAY_PATH_TRACE_PATH_HLSLI
 
 #include "pathtrace/ReferenceParticles.hlsli"   // (sharp particles, P5d)
+#include "pathtrace/ReferenceSkin.hlsli"
+#include "pathtrace/ReferenceHair.hlsli"
 #include "sky/SkyDetail.hlsli"
 
 // The sun met along `dir`: seen (the drawn disc: Angular Diameter) until the path has scattered; then
@@ -71,6 +73,8 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
     const bool cloudsVolume = CloudsVolumetric();
     const float2 cloudCentre = g_Const.cameraPosition.xz;
     bool leftCloud = false;
+    SkinWalk skinWalk = (SkinWalk)0;   // (under skin: decision 0027)
+    uint hairMeetings = 0;             // (strands of hair met: decision 0029)
 
     for (uint bounce = 0; bounce <= g_Const.maxBounces; bounce++)
     {
@@ -79,12 +83,34 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
         const TracedSurface traced = TraceSurface(origin, dir, coneWidth, coneSpread);
         const bool hitSurface = traced.hit;
 
+        // Under skin (ReferenceSkin.hlsli): a step of its walk, or out through the surface, which then sends
+        // the light on evenly every way (below, as a white surface). The whole walk counts as one bounce.
+        bool outOfSkin = false;
+        if (skinWalk.on)
+        {
+            const float reach = hitSurface ? traced.t : 1.0e30;
+            const float3 ahead = dir;
+            const float t = SkinStep(skinWalk, reach, rng, dir);
+            if (t < 0.0)
+                break;
+            outOfSkin = t >= reach && traced.surface.skin;
+            if (!outOfSkin)
+            {
+                // (Only skin lets it out: eyes and teeth inside a head are passed through.)
+                origin += ahead * (t >= reach ? t + c_SkinInset : t);
+                --bounce;   // (the loop's count put back: at 0 it wraps, and wraps again)
+                continue;
+            }
+            skinWalk.on = false;
+            throughput *= skinWalk.carried;
+        }
+
         // The volumetric clouds: does the path stop in them on its way? Then it walks through them,
         // stop by stop (each scattering by the droplets' phase function, the sun sampled at each,
         // its light dimmed by the cloud on the way out), until it leaves their slab, down into the
         // scene or up to the sky, which the next turn of this loop traces. The walk's hundreds of
         // stops count as one bounce: a thick cloud's whiteness is many scatterings, not a few.
-        if (cloudsVolume && !insideTransparent && !leftCloud)
+        if (cloudsVolume && !insideTransparent && !leftCloud && !outOfSkin)
         {
             float t = CloudCollision(origin, dir, hitSurface ? traced.t : CLOUD_REACH, cloudCentre, coneWidth, coneSpread, rng);
             if (t < -1.5)
@@ -141,21 +167,25 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
         // Does the path scatter in the fog before it gets there? (The sky counts as 10 km away,
         // as in the real-time composite.)
         float fogT = -1.0;
-        if (g_Scene.fog.enabled != 0 && !insideTransparent)   // (no fog inside glass)
+        float3 fogColor = g_Scene.fog.albedo;
+        bool fogGlows = false;   // (a Shader of the Fog's own can give it light)
+        if (g_Scene.fog.enabled != 0 && !insideTransparent && !outOfSkin)   // (no fog inside glass)
         {
             const float reach = hitSurface ? traced.t : 1.0e4;
             const float tau = -log(1.0 - NextFloat(rng));
-            fogT = FogScatterDistance(g_Scene.fog, origin, dir, reach, tau);
+            fogT = ReferenceFogScatter(origin, dir, reach, tau, rng, fogColor, fogGlows);
         }
         // Smoke (P5d, ReferenceSmoke.hlsli): does the path stop in it before the fog or the surface?
         float3 smokeColour = 0.0;
-        const float smokeT = insideTransparent ? -1.0
-            : SmokeCollision(origin, dir, fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e30), rng, smokeColour);
+        const float smokeT = insideTransparent || outOfSkin ? -1.0
+            : MediumCollision(origin, dir, fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e30), rng, smokeColour);
+        if (g_Scene.volumeCount != 0u && !insideTransparent && !outOfSkin)   // (the Volumes' own light, up to there)
+            radiance += throughput * VolumesGlow(origin, dir, smokeT >= 0.0 ? smokeT : (fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e30)), rng);
         // Sharp particles on the way (P5d, ReferenceParticlesAlong): seen from the camera, and the
         // reflected ones in mirrors and through glass and water, until the path first scatters. Their
         // glow is added, what's behind dimmed by them; or the path scatters off a lit one.
         ParticleScatter atParticle = (ParticleScatter)0;
-        if (!scatteredBefore && !insideTransparent)
+        if (!scatteredBefore && !insideTransparent && !outOfSkin)
         {
             const float reach = smokeT >= 0.0 ? smokeT : (fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e30));
             atParticle = ReferenceParticlesAlong(origin, dir, reach, bounce == 0, throughput, radiance, rng);
@@ -169,9 +199,13 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
             atParticle.t = smokeT;
             atParticle.forward = FOG_SMOKE_ANISOTROPY;
         }
+        // The fog's own light (its Shader's), up to where the path stops. (Off a lit particle or in the
+        // smoke, the throughput already has its colour: the glow in front of it is tinted a little.)
+        if (fogGlows)
+            radiance += throughput * ReferenceFogGlow(origin, dir, atParticle.scattered ? atParticle.t : (fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e4)), rng);
         // Point and Spot lights' spheres on the way (LocalLightsMet), up to where the path scatters in
         // the fog (or off a particle), or else to the surface.
-        if (g_Scene.localLightCount > 0 && !cameraChain && lastVertex != c_FromFog && !viaMirror)
+        if (g_Scene.localLightCount > 0 && !cameraChain && lastVertex != c_FromFog && !viaMirror && !outOfSkin)
         {
             const float reach = atParticle.scattered ? atParticle.t : (fogT >= 0.0 ? fogT : (hitSurface ? traced.t : 1.0e30));   // (or in the smoke)
             radiance += throughput * LocalLightsMet(origin, dir, reach, lastPosition, lastVertex == c_FromSurface, lastBsdfPdf,
@@ -207,7 +241,7 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
                 const float3 position = origin + dir * t;
                 coneWidth += t * coneSpread;
                 coneSpread = RAY_CONE_BOUNCE_SPREAD;
-                throughput *= g_Scene.fog.albedo;   // what scatters rather than being absorbed
+                throughput *= fogColor;   // what scatters rather than being absorbed
                 lightsSampled = g_Const.lightCount > 0;
                 if (lightsSampled)
                     radiance += throughput * FogDirectLight(position, dir, rng);
@@ -229,7 +263,7 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
         // extinction, picked evenly; weighed by all three's (the chance over the colours), so each
         // colour fades and scatters as its own.
         bool fadedInWater = false;
-        if (insideTransparent && any(waterScattering > 0.0))
+        if (insideTransparent && any(waterScattering > 0.0) && !outOfSkin)
         {
             const float reach = hitSurface ? traced.t : 1.0e30;
             const float pick = NextFloat(rng);
@@ -315,7 +349,7 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
         }
 
         coneWidth += traced.t * coneSpread;
-        if (insideTransparent && !fadedInWater)
+        if (insideTransparent && !fadedInWater && !outOfSkin)
             throughput *= exp(-absorption * traced.t);
         SurfaceHit hit = traced.surface;
         // Foam on water (W2, surface/Cover.h): covered in that share of paths, as the real-time
@@ -325,6 +359,80 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
             MakeCoverSurface(hit);
         if (hit.material.roughness > 0.1)
             coneSpread = RAY_CONE_BOUNCE_SPREAD;   // (mirror-smooth: reflections stay as sharp as the camera sees)
+
+        // Hair (ReferenceHair.hlsli): scattered as a strand scatters it, and on to the next.
+        if (hit.hair && !outOfSkin)
+        {
+            if (!lightsSampled)
+                radiance += throughput * hit.material.emissiveColor;
+            lightsSampled = false;
+            const HairHit strand = MeetStrand(hit, dir, rng);
+            if (sun)
+                radiance += throughput * SunAtHair(strand, rng);
+            if (g_Scene.localLightCount > 0)
+                radiance += throughput * LocalLightsAtHair(strand, rng);
+            const float4 u4 = float4(NextFloat(rng), NextFloat(rng), NextFloat(rng), NextFloat(rng));
+            const float3 to = HairDraw(strand.strand, strand.meeting, u4);
+            float chance;
+            const float3 light = HairScattered(strand.strand, strand.meeting, to, chance);
+            if (!(chance > 0.0) || ++hairMeetings > c_HairMeetings)
+                break;
+            throughput *= light / chance;
+            if (hairMeetings > 6u)   // (ended by chance once little is left, the rest weighted up)
+            {
+                const float keep = min(2.0 * max(throughput.r, max(throughput.g, throughput.b)), 0.98);
+                if (NextFloat(rng) >= keep)
+                    break;
+                throughput /= keep;
+            }
+            lastVertex = c_FromSurface;
+            lastBsdfPdf = chance;
+            lastPosition = strand.middle;
+            scatteredBefore = true;
+            viaMirror = false;
+            cameraChain = false;
+            sunSampledInWater = false;
+            coneSpread = RAY_CONE_BOUNCE_SPREAD;
+            dir = normalize(HairToWorld(strand, to));
+            origin = HairLeave(strand, dir);
+            --bounce;   // (not counted as a bounce: hair is as fair as it is with as many as it takes)
+            continue;
+        }
+
+        // Skin: its shine as any surface's, or in under it, by chance (what goes in is what the shine leaves, as
+        // Standard's diffuse light has it). And out of it: a plain white surface, met from inside.
+        if (outOfSkin)
+        {
+            hit.geometryNormal = -hit.geometryNormal;
+            hit.smoothNormal = -hit.smoothNormal;
+            hit.shadingNormal = -hit.shadingNormal;
+            hit.lift = 0.0;   // (worked out for the other side)
+            hit.material.diffuseAlbedo = 1.0;
+            hit.material.specularF0 = 0.0;
+            hit.material.roughness = 1.0;
+            hit.material.emissiveColor = 0.0;
+        }
+        else if (hit.skin && hit.frontFace && any(hit.transmission > SKIN_MIN_DISTANCE))
+        {
+            if (!lightsSampled)
+                radiance += throughput * hit.material.emissiveColor;
+            lightsSampled = false;
+            hit.material.emissiveColor = 0.0;
+            const float shine = Luminance(hit.material.specularF0);
+            const float shines = clamp(2.0 * shine / max(shine + Luminance(hit.material.diffuseAlbedo), 1e-6), 0.2, 0.8);
+            if (NextFloat(rng) >= shines)
+            {
+                throughput *= (1.0 - hit.material.specularF0) / (1.0 - shines);
+                skinWalk = SkinEnter(hit, rng, origin, dir);
+                cameraChain = false;
+                scatteredBefore = true;
+                viaMirror = false;
+                --bounce;   // (coming out is the bounce)
+                continue;
+            }
+            throughput /= shines;
+            hit.material.diffuseAlbedo = 0.0;
+        }
 
         if (!lightsSampled)
             radiance += throughput * hit.material.emissiveColor;
@@ -381,7 +489,7 @@ float3 TracePath(float3 origin, float3 dir, inout Rng rng)
         BrdfSurface surface;
         surface.normal = hit.shadingNormal;
         surface.geoNormal = hit.smoothNormal;   // (the surface light treats as real: SceneAccess.hlsli)
-        surface.viewDir = -dir;
+        surface.viewDir = outOfSkin ? hit.shadingNormal : -dir;   // (evenly every way: seen from anywhere outside)
         surface.diffuseAlbedo = hit.material.diffuseAlbedo;
         surface.diffuseTransmission = hit.diffuseTransmission;
         surface.specularF0 = hit.material.specularF0;

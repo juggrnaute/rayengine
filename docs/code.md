@@ -36,7 +36,7 @@ where the editor can see it, save it and put it back on Stop.
 
 ## Recipes
 
-Each recipe is a complete example: copy it whole into a `.cpp` file under `Code/` (the reference
+Each recipe is a complete example: copy it whole into a `.cpp` file in `Assets` (the reference
 page's **Copy** button beside each), save (it builds and loads by itself), and add the component to
 an object.
 First time writing code for a project? [Setting up](#setting-up) and [a first component and
@@ -511,8 +511,8 @@ for the health and **Text** for the coins (Create > UI makes the Screen too, the
 player keeps its numbers in a component of its own; the HUD's Screen holds `Hud`, with the player
 and the two dragged in, and shows them. The text changes only when the count does.
 
-**Or let the editor do it:** Hierarchy > Create > Recipes > **HUD** writes this code into your `Code`
-folder (as `Hud.cpp`), waits for it to build, and makes the HUD with its bar, text and fields set up;
+**Or let the editor do it:** Hierarchy > Create > Recipes > **HUD** writes this code into `Assets/Code`
+(as `Hud.cpp`), waits for it to build, and makes the HUD with its bar, text and fields set up;
 then drag the player into its **Player** and give the player a **Player Stats**.
 
 ```cpp
@@ -575,7 +575,7 @@ license or only those asking for attribution. Working them out reads the game's 
 time the page opens in the editor can take a moment; a built game reads them from its pack.
 
 **Or let the editor do it:** Hierarchy > Create > Recipes > **Pause Menu** writes this recipe and the
-next (`PauseMenu.cpp`, `SettingsMenu.cpp`) into your `Code` folder, waits for them to build, and
+next (`PauseMenu.cpp`, `SettingsMenu.cpp`) into `Assets/Code`, waits for them to build, and
 makes the three pages in the scene, laid out, every field filled in: press Play and Esc.
 
 ```cpp
@@ -1189,7 +1189,7 @@ RAY_SYSTEM(CollectCoins, ray::Phase::AfterGameplay, (ray::Object self, const Coi
 Walk around the scene as a player: WASD walks, Shift runs, Space jumps, the mouse looks around;
 or with a controller, the left stick walks (pushed part way, slowly), pressing it in runs, A jumps,
 the right stick looks around. (Hierarchy > Create > Recipes > **First Person Player** does these
-steps for you: the code into your `Code` folder as `FirstPerson.cpp`, built, and the player made where
+steps for you: the code into `Assets/Code` as `FirstPerson.cpp`, built, and the player made where
 the Scene view looks.)
 Set it up in the editor:
 
@@ -1280,7 +1280,7 @@ controller: the left stick runs (pushed part way, walks), the right stick circle
 jumps. The camera is
 pulled in before walls, the ground and trees, so it never looks through them; and the character
 blends from its idle to its run as it speeds up. (Hierarchy > Create > Recipes > **Third Person
-Player** does steps 1 and 3 for you, the code into your `Code` folder as `ThirdPerson.cpp`: then put
+Player** does steps 1 and 3 for you, the code into `Assets/Code` as `ThirdPerson.cpp`: then put
 your character under it and pick its clips.) Set it up in the editor:
 
 1. An object for the player (Hierarchy > Create > Group), where the player starts, with a
@@ -1497,8 +1497,8 @@ Particle Emitters kept over the camera, not across the world. In a storm a light
 thunder follows. It needs no shader of yours: the wet ground and the lying snow are the engine's
 Weather effect (`docs/shaders.md`, "Surface effects"), whose **Wetness** and **Snow** this turns.
 
-**Or let the editor do it:** Hierarchy > Create > Recipes > **Weather** writes this code into your `Code`
-folder if it isn't there and makes a Weather object with its Rain, Snow and Lightning under it, each
+**Or let the editor do it:** Hierarchy > Create > Recipes > **Weather** writes this code into `Assets/Code`
+if it isn't there and makes a Weather object with its Rain, Snow and Lightning under it, each
 dragged into its field; **Atmosphere** is filled in too when the scene has an object with Clouds.
 
 By hand:
@@ -1734,6 +1734,103 @@ RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRi
 The boat has no Rigidbody here (it is moved by the code). One walker for each pool: the shader has one
 Poke. For more, give the shader more Poke settings and loop over them.
 
+### Guards that see the player
+
+Up to 64 guards, each seeing its target only when nothing is in the way, with every look traced on the
+graphics card against the scene as it is drawn (things with no Collider too). For a guard or two,
+`ray::Physics::Raycast` is simpler and answers at once; this is for many, or for hiding behind things
+physics doesn't know. An answer is two or three frames old.
+
+1. Make a shader file from the shader guide's **Line Of Sight** (`docs/shaders.md`, "A recipe: line of
+   sight for a crowd").
+2. An empty object with a **Compute Pass** using it (**When** as it is, Before Rendering), and **Sight**
+   on the same object.
+3. **Guard** on each guard: drag that object into its **Sight**, and the player into its **Target**.
+4. Play, select a guard, and watch **Sees** in the Inspector as the player goes behind a wall. A line from
+   its eyes to the player is green when it sees, red when something is in the way. No line: it isn't looking.
+   The player is farther than **Range** or not in front of it (its front is +Z), its **Sight** or **Target** is
+   empty, or the object with Sight has no Sight component.
+
+```cpp
+#include <rayengine/RayEngine.h>
+
+// One end of a look, as the shader's uint4 buffers hold it: a place, and the object there.
+struct LookPoint
+{
+    ray::Vec3 at;
+    uint32_t object = 0;                // ray::Object::ShaderId; 0: nobody
+};
+
+// On the object with the Compute Pass (the shader guide's Line Of Sight): gathers every guard's look,
+// sends them together, and hands the answers back.
+struct Sight
+{
+    static constexpr int kMost = 64;    // as many as the shader's buffers hold
+    float targetHeight = 1.2f;          // metres above a target's place: its chest
+    int count = 0;                      // (from here on not listed: the systems' own)
+    LookPoint from[kMost];
+    LookPoint to[kMost];
+};
+RAY_COMPONENT(Sight, targetHeight);
+
+// On each guard.
+struct Guard
+{
+    ray::Object sight;                  // the object with Sight, dragged in
+    ray::Object target;                 // who it looks for: the player, dragged in
+    float eyeHeight = 1.6f;             // metres above its place
+    float range = 20.f;                 // metres
+    float angle = 110.f;                // degrees, all it sees from side to side
+    bool sees = false;                  // whether it sees its target now (watch it in the Inspector)
+};
+RAY_COMPONENT(Guard, sight, target, eyeHeight, range, angle, sees);
+
+// First, the answers that have arrived: to looks of a few frames ago.
+RAY_SYSTEM(AnswerSight, ray::Phase::Input, (const ray::ComputePass& pass, const Sight& sight))
+{
+    const ray::ComputeRead seen = pass.ReadBack("Seen");
+    for (int i = 0; i < seen.width; ++i)
+        if (Guard* guard = ray::Object::FromShaderId(uint32_t(seen.WholeAt(i, 0, 0))).Get<Guard>())
+            guard->sees = seen.WholeAt(i, 0, 1) != 0;
+}
+
+// Then each guard asks, if its target is near enough and in front of it.
+RAY_SYSTEM(LookForTarget, ray::Phase::Gameplay, (ray::Object self, Guard& guard))
+{
+    Sight* sight = guard.sight.Get<Sight>();
+    const ray::Vec3 eye = self.WorldPosition() + ray::Vec3::Up() * guard.eyeHeight;
+    const ray::Vec3 chest = guard.target.WorldPosition() + ray::Vec3::Up() * (sight ? sight->targetHeight : 0.f);
+    const ray::Vec3 way = chest - eye;
+    const float inFront = ray::Dot(way.Normalized(), self.WorldRotation().Rotate(ray::Vec3::Forward()));
+    if (!sight || !guard.target.Valid() || way.Length() > guard.range || inFront < std::cos(guard.angle * 0.5f * 3.14159265f / 180.f))
+    {
+        guard.sees = false;
+        return;
+    }
+    // Drawn while playing in the editor: green when it sees, red when something is in the way.
+    ray::Debug::Line(eye, chest, guard.sees ? ray::Color{ 0.f, 1.f, 0.f } : ray::Color{ 1.f, 0.f, 0.f });
+    if (sight->count < Sight::kMost)
+    {
+        sight->from[sight->count] = { eye, self.ShaderId() };
+        sight->to[sight->count] = { chest, guard.target.ShaderId() };
+        ++sight->count;
+    }
+}
+
+// Last, all of them are sent (the places nobody took this frame say so: nobody).
+RAY_SYSTEM(SendLooks, ray::Phase::AfterGameplay, (const ray::ComputePass& pass, Sight& sight))
+{
+    for (int i = sight.count; i < Sight::kMost; ++i)
+        sight.from[i] = sight.to[i] = LookPoint();
+    pass.Write("LookFrom", sight.from, Sight::kMost);
+    pass.Write("LookTo", sight.to, Sight::kMost);
+    sight.count = 0;
+}
+```
+
+`guard.sees` is then a switch like any other: give the guard a [Nav Agent](#an-enemy-that-finds-its-way)
+and set its destination while it's on. A guard's eyes look along its front (+Z).
+
 ### Animate a character by how it moves
 
 A character that stands, walks and runs as it moves, and falls when in the air: the blend follows its
@@ -1957,23 +2054,23 @@ RAY_SYSTEM(WalkByCode, ray::Phase::Gameplay, (const ray::NavAgent& agent, const 
 ## Setting up
 
 You need Visual Studio with its C++ workload ("Desktop development with C++" in the Visual Studio Installer). The editor
-finds it by itself, including an editor unzipped from a shared build; without it, Code > Build says what to install and
+finds it by itself, including an editor unzipped from a shared build; without it, the Console says what to install and
 the scene runs on without the project's code.
 
-1. **A new project comes with a `Code/` folder** (beside `Assets/`; the Explorer shows it between
-   Assets and Engine) holding two files: `CMakeLists.txt` (leave it as it is: every `.cpp` and `.h`
-   in the folder is built) and an example, `Spin.cpp`. In a project made before, **Explorer > Code >
-   right-click > Create Code Folder** makes it. Either way it builds as the project opens; the Console shows the
-   build's messages.
-2. **Explorer > Code > right-click > Open in Visual Studio** opens the code with the engine's headers set up, so
-   autocomplete knows `ray::` and everything in it.
-3. **Explorer > Code > right-click > Create > Component** makes a new file with a component and
-   its system ready to fill in, named as you ask (`Health` makes `Health.cpp`, `struct Health` and
-   `UpdateHealth`). Add other `.cpp` and `.h` files anywhere under `Code/`, in folders if you like.
-4. **Building happens by itself.** The editor builds the code when it opens the project (before
-   the scene loads, so your components are known when it does), and again whenever you save a file
-   under `Code/`: a few seconds later the new code is running in the editor. **Build** (the same
-   right-click menu) does the same by hand; hovering over Code says whether the code is loaded. See [Changing code while the editor runs](#changing-code-while-the-editor-runs).
+1. **Explorer > right-click a folder > Create > Component** makes a new file there with a component and its system
+   ready to fill in, named as you ask (`Health` makes `Health.cpp`, `struct Health` and `UpdateHealth`), and opens it.
+   Code lives in `Assets` with everything else, in whatever folders suit you: every `.cpp` and `.h` file there is
+   built together. (Not in a folder whose name ends in `~` or starts with a dot.) A new project has none.
+2. **Right-click a code file (or Assets) > Open in Visual Studio** opens all the project's code with the engine's
+   headers set up, so autocomplete knows `ray::` and everything in it. Make new files in the Explorer, not in Visual
+   Studio, which would put them in the project's `Cache`.
+3. **Building happens by itself.** The editor builds the code when it opens the project (before
+   the scene loads, so your components are known when it does), and again whenever you save a code
+   file: a few seconds later the new code is running in the editor. **Build Code** (the same
+   right-click menu) does the same by hand; a code file's Inspector says whether the code is loaded. See [Changing code while the editor runs](#changing-code-while-the-editor-runs).
+
+To use a header from another folder, write its path from Assets: `#include "Player/Health.h"`. An add-on's
+code (`docs/assets.md`, "Add-ons") is built together with yours, and its headers are found the same way.
 
 ### Working with a coding agent
 
@@ -2020,7 +2117,7 @@ later, builds the code in the background (the Console shows it), then swaps the 
 
 ## A first component and system
 
-The example `Spin.cpp` makes things turn. First the data, a component:
+An example, `Spin.cpp`, makes things turn. First the data, a component:
 
 ```cpp
 #include <rayengine/RayEngine.h>
@@ -2439,7 +2536,8 @@ from the Explorer, saying so in the Console.
 
 ### A game's files
 
-A small game's `Code/` folder might read:
+A small game's code might be a folder `Assets/Code` (or be spread among the things it's for: `Assets/Player/Player.cpp`
+beside the player's prefab):
 
 ```
 Code/
@@ -3159,6 +3257,7 @@ shader guide, "Compute shaders"). `enabled` and `when` are fields; its calls:
 |---|---|
 | `SetValue(property, value)`, `Value(property)` | a number setting of its shader (`[Property] float`), by its name there; its kernels see it this frame. False if there is no such setting |
 | `SetColor(property, colour)` | a colour setting, linear |
+| `Write(buffer, elements, count)`, `Write(buffer, vector)` | puts a list at the start of one of its shader's `[Buffer]`s before its kernels run this frame: rays to trace, places to paint. Elements are plain values as many bytes as the buffer's: `float` for `float`, `ray::Vec3` for `float3`, a struct of a `ray::Vec3` and a `uint32_t` for `uint4`. False (the Console says why) if they don't fit |
 | `Restart()` | clears its textures and buffers and runs its `once` kernels again. Play and Stop do it to every pass |
 | `ReadBack(resource)` | what its kernels wrote into the texture or buffer of that name, as a `ray::ComputeRead` |
 
@@ -3174,6 +3273,9 @@ exactly). It is good for this frame only.
   small `[Buffer]`.
 - **Setting values doesn't start a simulation over**: `once` kernels don't run again for it while playing.
 - What the code sets lasts until Stop.
+- **Objects in a shader** are whole numbers: `object.ShaderId()` to send one, `ray::Object::FromShaderId(id)` for one
+  read back (a ray's `SceneHit.object`; not Valid if it's gone since). Read them with `WholeAt`, not `At`. They
+  aren't kept between plays: don't save them.
 
 ### The scene (`Scene.h`)
 

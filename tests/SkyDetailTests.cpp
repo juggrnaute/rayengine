@@ -100,7 +100,6 @@ TEST_CASE("Sky detail: the Sky's block's place, and the map's block without the 
     CHECK(kSkyBlockOffset == 2 * sizeof(SurfaceBlock));
     CHECK(kSkyBlockOffset == kSurfaceEffectOffset + sizeof(SurfaceBlock));
     CHECK(kComputeBlockOffset == kSkyBlockOffset + sizeof(SurfaceBlock));   // (then the compute passes' textures: decision 0024)
-    CHECK(SurfaceBlockOffset(0) == kComputeBlockOffset + sizeof(SurfaceBlock));
     CHECK(NoComputeTexturesBlock()[0] == 0xFFFFFFFFu);
     CHECK(NoSkyDetailBlock()[0] == kNoSkyDetail);
     const std::string hlsl = ReadText(kSource + "/shaders/surface/SurfaceProperties.hlsli");

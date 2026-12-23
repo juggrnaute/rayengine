@@ -11,6 +11,10 @@
 // names one ("model Standard").
 #define SHADING_MODEL_STANDARD 0
 #define SHADING_MODEL_TRANSLUCENT 1   // thin surfaces light comes through: leaves, paper, cloth (S4b)
+#define SHADING_MODEL_CLOTH 3         // fabric: a soft sheen instead of a reflection, light through thin ones (decision 0026)
+#define SHADING_MODEL_SKIN 4          // light goes in and comes out somewhere else: skin, wax, marble (decision 0027)
+#define SHADING_MODEL_HAIR 5          // a strand of hair or fur (decision 0029)
+#define SHADING_MODEL_HAIR_SIMPLE 6   // hair cards: flat strips with strands painted on them (decision 0029)
 #define SHADING_MODEL_TRANSPARENT 2   // see-through, bending the light: glass, water, ice, gems (S5)
 
 // Where the ray hit, as the shader sees it.
@@ -41,7 +45,7 @@ struct SurfaceOutput
     float3 normal;          // world space, unit length (SampleNormal); the smooth normal by default
     float3 emission;        // light the surface gives off, linear, any brightness
     float  opacity;         // 1 solid (Cutout reads the Opacity function instead)
-    float3 transmission;    // Translucent: the colour of the light from behind that comes through (0 to 1);
+    float3 transmission;    // Translucent, Cloth and HairSimple: the colour of the light from behind that comes through (0 to 1);
                             // Transparent: the colour light takes going through (thin: one pass;
                             // solid: after transmissionDistance inside)
     float  ior;             // Transparent: index of refraction (1.5 glass, 1.33 water, 1.31 ice, 2.42 diamond)
@@ -50,6 +54,14 @@ struct SurfaceOutput
                             // scatters rather than absorbs, per colour (0 none: glass; water's turquoise
                             // glow, water/WaterLight.h)
     bool   thin;            // Transparent: a thin sheet (a window pane as one quad): no bending, no depth
+    float3 sheen;           // Cloth: the colour and strength of the light its fibres catch at the edges (0 none);
+                            // `roughness` is how wide it spreads (0.2 a sharp rim: velvet; 1 an even haze: wool)
+    float3 scatterDistance; // Skin: how far light spreads under the surface before it comes out, metres, per colour
+                            // (skin: red about 0.0037, green 0.0014, blue 0.0007)
+    float  hairRoughnessAround;   // Hair: how widely light spreads round the strand, 0 to 1 (`roughness` is along it)
+    float  hairTilt;        // Hair: how far the strand's scales lean towards its tip, radians (a person's: about 0.035)
+    float3 hairDirection;   // HairSimple: the way the strands on the card run, root to tip, world space (down the texture by default)
+    float  shine;           // HairSimple: how strong the highlights are, 0 none to 1 real hair's (the default)
     float  coat;            // Standard: a clear lacquer layer on top, 0 none to 1 full (car paint, varnish; S6)
     float  coatRoughness;   // Standard: how rough the coat is (0 mirror-smooth)
     // Transparent: an opaque, rough layer over part of the surface (water W2: foam; frost or dirt on
@@ -186,6 +198,12 @@ SurfaceOutput DefaultSurfaceOutput(SurfaceInput input)
     o.transmissionDistance = 1.0;
     o.scattering = 0.0;
     o.thin = false;
+    o.sheen = 0.0;
+    o.scatterDistance = float3(0.00367, 0.00137, 0.00068);
+    o.hairRoughnessAround = 0.3;
+    o.hairTilt = 0.035;
+    o.hairDirection = dot(input.tangent.xyz, input.tangent.xyz) > 0.0 ? cross(input.normal, input.tangent.xyz) * input.tangent.w : float3(0.0, 1.0, 0.0);
+    o.shine = 1.0;
     o.coat = 0.0;
     o.coatRoughness = 0.1;
     o.cover = 0.0;
@@ -281,6 +299,9 @@ float3 TemperatureColour(float kelvin)
 //   float2 SampleChannels(SurfaceTexture a, SurfaceTexture b, SurfaceInput input)
 //     two such maps, with one read when they share a texture (Roughness and Metallic: their numbers
 //     are used instead where HasTexture is false).
+//   float SampleOpacity(SurfaceTexture color, SurfaceTexture map, SurfaceInput input)
+//     for an Opacity function: `map`'s channel where the material has one (an Opacity Map, a `channel`
+//     property), else `color`'s alpha (`cutout from color or map` on the [Shader] line).
 //   float3 SampleNormal(SurfaceTexture map, SurfaceInput input)
 //   float3 SampleNormalStrength(SurfaceTexture map, SurfaceInput input, float strength)
 //     a normal map's normal at the hit, in world space (OpenGL-style maps, green up, as Blender

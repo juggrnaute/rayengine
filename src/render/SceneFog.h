@@ -14,7 +14,10 @@ namespace ray
     // surface (hasFloor, floorHeight).
     // `global`: the game's graphics settings' Fog Quality (ray::Graphics; Low to Ultra), which a fog
     // whose Quality is Global follows. A fog with a Quality of its own keeps it.
-    shader::FogConstants SceneFog(SceneWorld& world, size_t* count = nullptr, HeightFog::Quality global = HeightFog::Quality::High);
+    // `chosen`: gets the one that counts, for its Shader (untouched with none). FogConstants.shaded is left 0:
+    // the viewer sets it once it has found the shader.
+    shader::FogConstants SceneFog(SceneWorld& world, size_t* count = nullptr, HeightFog::Quality global = HeightFog::Quality::High,
+        HeightFog* chosen = nullptr);
 
     // How finely the lit fog is computed: Height Fog's Quality preset, or Custom's own values.
     struct FogGrid

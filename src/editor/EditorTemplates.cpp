@@ -1,7 +1,7 @@
 // RayEngine - the editor's ready-made objects with their code (U4d, docs/plans/ui.md): Create > Recipes >
 // HUD, Pause Menu, First Person Player and Third Person Player. Each does a guide
 // recipe's steps for you (2026-11-13: "doing the steps the human would do (described in the
-// recipe)"): its code into Code/ if it isn't there, a wait while it builds, then the recipe's objects made in
+// recipe)"): its code into Assets/Code if it isn't there, a wait while it builds, then the recipe's objects made in
 // the scene, plain Empties with their components, every field it drags in filled. The recipes themselves: editor/CodeTemplates.
 
 #include "editor/Editor.h"
@@ -85,8 +85,7 @@ namespace ray
             return;
         }
         // Write its files (not over one there already: it's yours), then build.
-        const std::filesystem::path code = m_viewer.ProjectFolder() / "Code";
-        const bool newFolder = !m_viewer.HasCode();
+        const std::filesystem::path code = m_viewer.AssetsFolder() / "Code";
         std::error_code ec;
         std::filesystem::create_directories(code, ec);
         for (const CodeTemplateFile& file : recipe.files)
@@ -94,29 +93,20 @@ namespace ray
             const std::filesystem::path path = code / file.name;
             if (std::filesystem::exists(path, ec))
             {
-                log::info("%s: Code/%s is there already, kept as it is.", recipe.name, file.name);
+                log::info("%s: Assets/Code/%s is there already, kept as it is.", recipe.name, file.name);
                 continue;
             }
             std::ofstream out(path, std::ios::binary);
             out << file.code;
             if (!out)
             {
-                log::error("%s: couldn't write Code/%s.", recipe.name, file.name);
+                log::error("%s: couldn't write Assets/Code/%s.", recipe.name, file.name);
                 return;
             }
-            log::info("%s: wrote Code/%s (the guide's \"%s\").", recipe.name, file.name, recipe.recipe);
+            log::info("%s: wrote Assets/Code/%s (the guide's \"%s\").", recipe.name, file.name, recipe.recipe);
         }
-        if (newFolder)
-        {
-            // (The Code folder's CMake file and its example, Spin.cpp, beside them; then built.)
-            std::string error;
-            if (!m_viewer.CreateCodeFolder(error))
-            {
-                log::error("%s: couldn't make the Code folder: %s.", recipe.name, error.c_str());
-                return;
-            }
-        }
-        else if (!m_viewer.CodeBuilding())
+        m_viewer.RefreshAssetsNow({ "Code" });
+        if (!m_viewer.CodeBuilding())
             m_viewer.BuildCode();   // (else the watcher builds again after the build that's running)
         log::info("%s: building its code; placed once it's built.", recipe.name);
         m_templateWaiting = index;

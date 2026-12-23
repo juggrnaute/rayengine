@@ -28,4 +28,6 @@ namespace ray
     // A Decal (decals D1): its box 1 m wide and high and half a metre deep, `material` on it (none: it
     // draws nothing until one on a Decal shader is picked).
     PrefabFileData DecalObject(const Guid& material);
+    // A Volume (decision 0025): a box 4 m wide and long and 2 m high standing on the ground, the engine's Mist in it.
+    PrefabFileData VolumeObject();
 }

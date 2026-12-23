@@ -22,8 +22,8 @@ the **Hierarchy** (left):
 - **Sun**: a Directional Light;
 - **Water**: the sea.
 
-The **Explorer** (below the Scene) holds the project's files: `Materials` and `Scenes` under Assets, your
-`Code`, and the engine's own meshes and shaders. The **Inspector** (right) shows whatever is selected.
+The **Explorer** (below the Scene) holds the project's files: `Materials` and `Scenes` under Assets, and
+the engine's own meshes and shaders. The **Inspector** (right) shows whatever is selected.
 More: [The editor](editor.md), "Layout".
 
 ## 2. The Scene view's tools
@@ -101,7 +101,7 @@ More: [The editor](editor.md), "Sculpting a terrain", "Trees", "Grass and Detail
 ## 6. A first-person player and a pause menu
 
 The engine writes these for you from its recipes:
-- **Hierarchy > Create > Recipes > First Person Player** puts the code into your `Code` folder as
+- **Hierarchy > Create > Recipes > First Person Player** puts the code into `Assets/Code` as
   `FirstPerson.cpp`, builds it, and makes the player where the Scene view looks (with a Character and a
   Head with a Camera). Press **Play**: W, A, S, D walk, Shift runs, Space jumps, the mouse looks. Esc
   gives the mouse back to the editor.
@@ -135,6 +135,8 @@ in the Scene**: the part under the cursor takes it.
 - **M_Mirror**: a perfect mirror;
 - **M_Emissive**: a surface that glows and lights what's around it, with no light component at all;
 - **M_Translucent**: light passing through, as through leaves or paper;
+- **M_Cloth**: fabric, a pale curtain that lets some light through;
+- **M_Eye**: a hazel eye: put it on the engine's Sphere (for an eye model, turn its Sphere Mapping off);
 - also **M_Grass** (for grass) and **M_Decal** (for decals).
 
 Put M_Emissive on a cube in a dark corner and watch it light the walls; put a mirror and a glass sphere

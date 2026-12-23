@@ -53,6 +53,7 @@ float NextFloat(inout Rng rng)
     return float(rng.state >> 8) * (1.0 / 16777216.0);
 }
 
+#include "pathtrace/ReferenceFog.hlsli"     // (the fog, with a Shader of its own or without: decision 0025)
 #include "pathtrace/ReferenceSmoke.hlsli"   // (smoke, P5d: a medium the paths go through)
 
 // ---- Sampling -------------------------------------------------------------------
@@ -136,8 +137,8 @@ float3 DirectLightScattered(float3 position, float3 dir, float g, inout Rng rng)
     RAY_QUERY_PROCEED(query, 0.0, RAY_CONE_BOUNCE_SPREAD)   // (Cutout: light through the holes)
     if (query.CommittedStatus() != COMMITTED_NOTHING)
         return 0.0;
-    return chosenLight / chosenTarget * (weightSum / 4.0) * FogTransmittance(g_Scene.fog, position, ray.Direction, distance)
-        * SmokeTransmittanceTraced(position, ray.Direction, distance, rng);   // (and the smoke's: P5d)
+    return chosenLight / chosenTarget * (weightSum / 4.0) * ReferenceFogTransmittance(position, ray.Direction, distance, rng)
+        * MediumTransmittanceTraced(position, ray.Direction, distance, rng);   // (and the smoke's: P5d)
 }
 
 float3 FogDirectLight(float3 position, float3 dir, inout Rng rng)
@@ -313,8 +314,8 @@ float3 SunArriving(float3 origin, float3 dir, inout Rng rng)
     if (query.CommittedStatus() != COMMITTED_NOTHING)
         return 0.0;
     const float3 sun = g_Scene.sun.irradiance * CloudSunReference(origin, dir, rng)   // (the clouds' shadow: K4a, K4b)
-        * SmokeTransmittanceTraced(origin, dir, 1.0e30, rng);                          // (and the smoke's: P5d)
-    return g_Scene.fog.enabled != 0 ? sun * FogTransmittance(g_Scene.fog, origin, dir, 1.0e4) : sun;   // (10 km, as the sky)
+        * MediumTransmittanceTraced(origin, dir, 1.0e30, rng);                          // (and the smoke's: P5d)
+    return g_Scene.fog.enabled != 0 ? sun * ReferenceFogTransmittance(origin, dir, 1.0e4, rng) : sun;   // (10 km, as the sky)
 }
 
 // Multiple importance sampling (the balance heuristic): a light at a surface can be found two
@@ -361,24 +362,29 @@ float3 SunInFog(float3 position, float3 dir, inout Rng rng)
 // evenly from the last localLightCount of the light list, a point of its visible cap, a shadow ray
 // (glass blocks it, as for the sun: paths through glass meet the sphere instead), the fog on the
 // way, weighed against the BRDF's rays meeting it (MisWeight).
-float3 LocalLightsAtSurface(float3 position, float lift, BrdfSurface surface, inout Rng rng)
+bool LocalLightChosen(float3 position, inout Rng rng, out SphereLightSample s, out float3 dir, out float distance, out float neePdf)
 {
+    s = (SphereLightSample)0;
+    dir = 0.0;
+    distance = neePdf = 0.0;
     const uint count = g_Scene.localLightCount;
     const float pick = NextFloat(rng);
     const float2 u = float2(NextFloat(rng), NextFloat(rng));
     if (count == 0 || count > g_Const.lightCount)
-        return 0.0;
+        return false;
     const uint index = g_Const.lightCount - count + min(uint(pick * count), count - 1);
-    const SphereLightSample s = SampleSphereLight(t_Lights[index], position, u);
+    s = SampleSphereLight(t_Lights[index], position, u);
     if (!(s.solidAnglePdf > 0.0))
-        return 0.0;
+        return false;
     const float3 toLight = s.position - position;
-    const float distance = length(toLight);
-    const float3 dir = toLight / distance;
-    const float3 f = BrdfEvaluateTimesCos(surface, dir);
-    if (all(f <= 0.0))
-        return 0.0;
-    const float3 origin = LeaveSurface(position, surface.geoNormal, lift, dir);
+    distance = length(toLight);
+    dir = toLight / distance;
+    neePdf = s.solidAnglePdf / float(count);
+    return true;
+}
+
+float3 LocalLightArriving(float3 origin, SphereLightSample s, float3 dir, float distance, inout Rng rng)
+{
     RayDesc ray;
     ray.Origin = origin;
     ray.Direction = dir;
@@ -389,11 +395,24 @@ float3 LocalLightsAtSurface(float3 position, float lift, BrdfSurface surface, in
     RAY_QUERY_PROCEED(query, 0.0, RAY_CONE_BOUNCE_SPREAD)   // (through Cutout holes)
     if (query.CommittedStatus() != COMMITTED_NOTHING)
         return 0.0;
-    float3 arriving = s.radiance * SmokeTransmittanceTraced(origin, dir, ray.TMax, rng);   // (the smoke's shadow: P5d)
+    float3 arriving = s.radiance * MediumTransmittanceTraced(origin, dir, ray.TMax, rng);   // (the smoke's shadow: P5d)
     if (g_Scene.fog.enabled != 0)
-        arriving *= FogTransmittance(g_Scene.fog, origin, dir, distance);
-    const float neePdf = s.solidAnglePdf / float(count);
-    return f * arriving * MisWeight(neePdf, BrdfPdf(surface, dir)) / neePdf;
+        arriving *= ReferenceFogTransmittance(origin, dir, distance, rng);
+    return arriving;
+}
+
+float3 LocalLightsAtSurface(float3 position, float lift, BrdfSurface surface, inout Rng rng)
+{
+    SphereLightSample s;
+    float3 dir;
+    float distance, neePdf;
+    if (!LocalLightChosen(position, rng, s, dir, distance, neePdf))
+        return 0.0;
+    const float3 f = BrdfEvaluateTimesCos(surface, dir);
+    if (all(f <= 0.0))
+        return 0.0;
+    return f * LocalLightArriving(LeaveSurface(position, surface.geoNormal, lift, dir), s, dir, distance, rng)
+        * MisWeight(neePdf, BrdfPdf(surface, dir)) / neePdf;
 }
 
 // The light of every Point and Spot light a ray meets before `maxT` (they don't block each other,

@@ -53,7 +53,12 @@ struct SurfaceHit
     bool   frontFace;       // the ray hit the side the triangle faces: going into a closed mesh
     bool   thin;            // a thin sheet: no bending, no depth
     float  ior;             // index of refraction
-    float3 transmission;    // the colour light takes going through (thin: one pass; solid: after transmissionDistance)
+    float3 transmission;    // the colour light takes going through (thin: one pass; solid: after transmissionDistance);
+                            // skin's: how far its light spreads, metres, per colour
+    bool   hair;            // the Hair shading model (decision 0029), a strand: `transmission` is then the way it runs, to its tip,
+                            // `transmissionDistance` its tube's corners' distance from its axis, and `scattering` its
+                            // roughness round it (x) and its scales' lean (y)
+    bool   skin;            // the Skin shading model (decision 0027): its diffuse light comes out somewhere else
     float  transmissionDistance;
     float3 scattering;      // solid only: the scattered share of what the inside takes out (water/WaterLight.h)
     // Standard's Clear Coat (S6): a lacquer layer on top (0 none), and its roughness.
@@ -69,6 +74,7 @@ struct SurfaceHit
 };
 
 // ---- The surface shaders (decision 0004, docs/shaders.md) ----
+#include "HairStrands.hlsli"
 #include "surface/Surface.hlsli"
 #include "surface/RayCone.h"
 
@@ -109,6 +115,20 @@ float4 SampleTexture(SurfaceTexture map, SurfaceInput input)
 float SampleChannel(SurfaceTexture map, SurfaceInput input)
 {
     return TextureChannel(map, SampleTexture(map, input));
+}
+
+// How solid a Cutout surface is at a hit: its Opacity Map's channel where it has one, else its colour's alpha; kept at about the
+// same coverage at smaller mips, as SampleTexture keeps an alpha.
+float SampleOpacity(SurfaceTexture color, SurfaceTexture map, SurfaceInput input)
+{
+    if (map.index < 0)
+        return SampleTexture(color, input).a;
+    Texture2D image = t_BindlessTextures[NonUniformResourceIndex(uint(map.index))];
+    uint width, height, levels;
+    image.GetDimensions(0, width, height, levels);
+    const float lod = RayConeTextureLod(input.textureLod, float(width), float(height));
+    const float value = TextureChannel(map, image.SampleLevel(s_MaterialSampler, input.uv, lod));
+    return s_SurfaceCoverage ? saturate(value * (1.0 + 0.25 * max(lod, 0.0))) : value;
 }
 
 // Two single-value maps at a hit, read once when they share a texture (the engine packs a material's
@@ -642,15 +662,32 @@ SurfaceHit GetSurfaceHitWithShader(uint instanceIndex, uint geometryInBlas, uint
             hit.material.diffuseAlbedo = WetAlbedo(hit.material.diffuseAlbedo, wetness);
             hit.material.baseColor = WetAlbedo(hit.material.baseColor, wetness);
             hit.material.roughness = WetRoughness(hit.material.roughness, wetness);
-            hit.material.specularF0 = max(hit.material.specularF0, WetFilm(wetness) * 0.02);
+            // (Wet cloth: darker, its sheen lying flat; no film shines on it.)
+            if (shadingModel == SHADING_MODEL_CLOTH)
+            {
+                hit.material.roughness = max(hit.material.roughness, BRDF_CLOTH_MIN_ROUGHNESS);
+                hit.material.specularF0 *= 1.0 - 0.8 * saturate(wetness);
+            }
+            else if (shadingModel != SHADING_MODEL_HAIR_SIMPLE)   // (its highlights shine already)
+                hit.material.specularF0 = max(hit.material.specularF0, WetFilm(wetness) * 0.02);
         }
     }
     hit.thin = surface.thin;
     hit.ior = max(surface.ior, 1.0);
-    hit.transmission = saturate(surface.transmission);
+    hit.skin = shadingModel == SHADING_MODEL_SKIN;
+    hit.transmission = hit.skin ? max(surface.scatterDistance, 0.0) : saturate(surface.transmission);
     hit.transmissionDistance = max(surface.transmissionDistance, 1e-4);
     hit.scattering = hit.transparent && !hit.thin ? saturate(surface.scattering) : 0.0;
-    hit.coat = shadingModel == SHADING_MODEL_STANDARD ? saturate(surface.coat) : 0.0;
+    hit.hair = shadingModel == SHADING_MODEL_HAIR;
+    if (hit.hair)
+    {
+        const float3 way = dot(tangent.xyz, tangent.xyz) > 0.0 ? tangent.xyz : normalize(p1 - p0);
+        hit.transmission = way;
+        hit.transmissionDistance = HairTubeRadius(p0, p1, p2, way);
+        hit.scattering = float3(saturate(surface.hairRoughnessAround), surface.hairTilt, 0.0);
+    }
+    // (Cloth, decision 0026, is marked in the coat's place: BrdfCloth.h.)
+    hit.coat = shadingModel == SHADING_MODEL_STANDARD ? saturate(surface.coat) : shadingModel == SHADING_MODEL_CLOTH ? BRDF_CLOTH_COAT : 0.0;
     hit.coatRoughness = saturate(surface.coatRoughness);
     hit.cover = hit.transparent ? saturate(surface.cover) : 0.0;
     hit.coverColor = saturate(surface.coverColor);
@@ -658,11 +695,18 @@ SurfaceHit GetSurfaceHitWithShader(uint instanceIndex, uint geometryInBlas, uint
     hit.coverBreakup = saturate(surface.coverBreakup);
     // (Unit length, whatever the shader returned: the G-buffer carries the lift in its length.)
     hit.shadingNormal = dot(surface.normal, surface.normal) > 0 ? normalize(surface.normal) : hit.smoothNormal;
+    if (shadingModel == SHADING_MODEL_HAIR_SIMPLE)   // (hair cards: which way the strands run, and their shine, in the coat's place: BrdfHair.h)
+    {
+        hit.coat = BrdfHairCoat(hit.shadingNormal, surface.hairDirection);
+        hit.coatRoughness = saturate(surface.shine);
+    }
     // Leaves, glass and cut-out cards keep the flat triangle: they're thin sheets lit from both
     // sides, often with normals bent on purpose, where a lift would start rays past their
     // neighbours and the smooth normal would call light from behind light from in front.
     const bool cutout = abs(asfloat(t_SurfaceProperties.Load(s_SurfaceBlock + 4))) > 0.0;   // (word 1: the Alpha Clip, 0 unless Cutout; its sign is Ignore Surface Effect)
-    if (shadingModel != SHADING_MODEL_STANDARD || cutout)
+    // (Cloth that lets no light through is a solid garment, as Standard is.)
+    const bool thinSheet = shadingModel != SHADING_MODEL_STANDARD && !hit.skin && !hit.hair && !(shadingModel == SHADING_MODEL_CLOTH && !any(hit.diffuseTransmission > 0.0));
+    if (thinSheet || cutout)
     {
         hit.smoothNormal = hit.geometryNormal;
         hit.lift = 0.0;

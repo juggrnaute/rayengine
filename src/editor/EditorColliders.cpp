@@ -24,6 +24,8 @@ namespace ray
     {
         constexpr ImU32 kColliderColour = IM_COL32(110, 235, 120, 230);
         constexpr ImU32 kDecalColour = IM_COL32(235, 190, 90, 230);   // (a selected Decal's box and the way it projects)
+        constexpr ImU32 kVolumeColour = IM_COL32(200, 160, 245, 240);        // (a selected Volume's box)
+        constexpr ImU32 kVolumeFaint = IM_COL32(200, 160, 245, 90);          // (any other's)
         constexpr ImU32 kSoundColour = IM_COL32(110, 180, 245, 230);   // (a selected Sound Source's Near and Far)
         constexpr ImU32 kTriggerColour = IM_COL32(110, 235, 120, 120);   // (fainter: things pass through)
         constexpr int kSegments = 32;
@@ -74,6 +76,92 @@ namespace ray
                 }
             }
         };
+    }
+
+    namespace
+    {
+        // The corners of a box in the unit cube round an object, `in` in from each side (as a share of it), in the world.
+        void BoxCorners(const affine3& toWorld, const float3& in, float3 corners[8])
+        {
+            for (int i = 0; i < 8; ++i)
+            {
+                const float3 side((i & 1) ? 1.f : -1.f, (i & 2) ? 1.f : -1.f, (i & 4) ? 1.f : -1.f);
+                corners[i] = toWorld.transformPoint(side * (0.5f - in));
+            }
+        }
+        template <typename Edge>
+        void BoxEdges(const Edge& edge)
+        {
+            for (int i = 0; i < 8; ++i)
+                for (int bit : { 1, 2, 4 })
+                    if (!(i & bit))
+                        edge(i, i | bit);
+        }
+    }
+
+    void Editor::DrawVolumes(const ImVec2& origin, const ImVec2& size)
+    {
+        const EditorCamera& camera = m_viewer.Camera();
+        Painter paint{ ImGui::GetWindowDrawList(), origin, float2(size.x, size.y), camera.Position(), camera.Forward(), camera.Up(),
+            camera.verticalFovDegrees, float3(0.f), quat::identity(), kVolumeFaint, 1.5f * m_scale };
+        paint.drawList->PushClipRect(origin, ImVec2(origin.x + size.x, origin.y + size.y), true);
+        m_viewer.World().World().each([&](flecs::entity entity, const Volume& volume) {
+            if (!volume.present || !m_viewer.World().InCurrentStage(entity) || !SceneWorld::ActiveInHierarchy(entity) || !entity.has<WorldTransform>())
+                return;
+            // Selected: it, or the object it's part of or hangs under.
+            bool selected = false;
+            if (m_scene)
+                for (flecs::entity e = entity; e && e.is_alive() && !selected; e = SceneWorld::ParentOf(e))
+                {
+                    const std::string address = m_scene->Document().AddressOf(e);
+                    selected = !address.empty() && std::find(m_scene->Selection().begin(), m_scene->Selection().end(), address) != m_scene->Selection().end();
+                }
+            const affine3& toWorld = entity.get<WorldTransform>().value;
+            float3 corners[8];
+            BoxCorners(toWorld, float3(0.f), corners);
+            paint.colour = selected ? kVolumeColour : kVolumeFaint;
+            BoxEdges([&](int a, int b) { paint.Line(corners[a], corners[b]); });
+            if (!selected || !(volume.edgeFade > 0.f))
+                return;
+            // Where it's at full strength: inside its Edge Fade (nowhere when that takes up the whole box).
+            const float3 metres = max(float3(length(toWorld.m_linear.row0), length(toWorld.m_linear.row1), length(toWorld.m_linear.row2)), float3(1e-4f));
+            const float3 in = float3(volume.edgeFade) / metres;
+            if (in.x >= 0.5f || in.y >= 0.5f || in.z >= 0.5f)
+                return;
+            BoxCorners(toWorld, in, corners);
+            paint.colour = kVolumeFaint;
+            BoxEdges([&](int a, int b) { paint.Dashed(corners[a], corners[b]); });
+        });
+        paint.drawList->PopClipRect();
+    }
+
+    flecs::entity Editor::VolumeEdgeAt(const ImVec2& origin, const ImVec2& size, const ImVec2& mouse)
+    {
+        const EditorCamera& camera = m_viewer.Camera();
+        const float2 viewport(size.x, size.y), at(mouse.x - origin.x, mouse.y - origin.y);
+        flecs::entity found;
+        float nearest = 6.f * m_scale;   // (pixels: about the line's own width either side)
+        m_viewer.World().World().each([&](flecs::entity entity, const Volume& volume) {
+            if (!volume.present || !m_viewer.World().InCurrentStage(entity) || !SceneWorld::ActiveInHierarchy(entity) || !entity.has<WorldTransform>())
+                return;
+            float3 corners[8];
+            BoxCorners(entity.get<WorldTransform>().value, float3(0.f), corners);
+            BoxEdges([&](int a, int b) {
+                float2 pa, pb;
+                if (!ProjectToViewport(camera.Position(), camera.Forward(), camera.Up(), camera.verticalFovDegrees, viewport, corners[a], pa)
+                    || !ProjectToViewport(camera.Position(), camera.Forward(), camera.Up(), camera.verticalFovDegrees, viewport, corners[b], pb))
+                    return;
+                const float2 along = pb - pa;
+                const float t = std::clamp(dot(at - pa, along) / std::max(dot(along, along), 1e-6f), 0.f, 1.f);
+                const float distance = length(at - (pa + along * t));
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    found = entity;
+                }
+            });
+        });
+        return found;
     }
 
     void Editor::DrawColliders(const ImVec2& origin, const ImVec2& size)

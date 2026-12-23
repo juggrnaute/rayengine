@@ -165,6 +165,7 @@ TEST_CASE("Compute shaders: the generated code declares a kernel's resources and
     CHECK(warnings[0].find("RippleHeight") != std::string::npos);
 
     const std::string generated = GenerateSurfaceShaders(shaders);
+    CHECK(generated.find("#define RAY_COMPUTE_BUF_Points(index) asfloat(LoadComputeBuffer(96, index, 4096, 16).xyzw)\n") != std::string::npos);
     CHECK(generated.find("#define RAY_COMPUTE_TEX_RippleHeight 0\n") != std::string::npos);
     CHECK(generated.find("#define RAY_COMPUTE_TEX_Mask 2\n") != std::string::npos);
     CHECK(generated.find("#if defined(RAY_RUNS_COMPUTE) && RAY_COMPUTE_SHADER == 1\n") != std::string::npos);
@@ -228,27 +229,39 @@ TEST_CASE("Compute shaders: the shader guide's recipes compile as pasted")
     const std::string scanner = GuideBlock("// [Shader] name \"Scanner Pulse\" model Compute");
     REQUIRE_FALSE(pool.empty());
     REQUIRE_FALSE(scanner.empty());
+    const std::string sight = GuideBlock("// [Shader] name \"Line Of Sight\" model Compute");
+    REQUIRE_FALSE(sight.empty());
+    // (Not the guide's: a Post shader and a surface shader reading buffers, of each kind of element.)
+    const std::string reader = "// [Shader] name \"Buffer Reader\" model Post\n"
+                               "float3 Post(PostInput input)\n{\n    return input.color + ComputeBuffer(Seen, 3).y + ComputeBuffer(LookFrom, input.pixel.x).x;\n}\n";
     const std::filesystem::path work = std::filesystem::temp_directory_path() / ("ray-compute-" + Guid::Generate().ToString());
     std::filesystem::create_directories(work / "Assets");
     {
         std::ofstream(work / "Assets" / "Ripples.surface.hlsl", std::ios::binary) << ripples;
         std::ofstream(work / "Assets" / "RippledPool.surface.hlsl", std::ios::binary) << pool;
         std::ofstream(work / "Assets" / "ScannerPulse.surface.hlsl", std::ios::binary) << scanner;
+        std::ofstream(work / "Assets" / "LineOfSight.surface.hlsl", std::ios::binary) << sight;
+        std::ofstream(work / "Assets" / "BufferReader.surface.hlsl", std::ios::binary) << reader;
     }
     SurfaceShaderLibrary library;
     std::vector<std::string> warnings;
     library.Load(kSource / "shaders" / "library", "library/", warnings);
     library.AddProjectShaders({ { "Ripples.surface.hlsl", work / "Assets" / "Ripples.surface.hlsl", Guid::Generate() },
                                   { "RippledPool.surface.hlsl", work / "Assets" / "RippledPool.surface.hlsl", Guid::Generate() },
-                                  { "ScannerPulse.surface.hlsl", work / "Assets" / "ScannerPulse.surface.hlsl", Guid::Generate() } },
+                                  { "ScannerPulse.surface.hlsl", work / "Assets" / "ScannerPulse.surface.hlsl", Guid::Generate() },
+                                  { "LineOfSight.surface.hlsl", work / "Assets" / "LineOfSight.surface.hlsl", Guid::Generate() },
+                                  { "BufferReader.surface.hlsl", work / "Assets" / "BufferReader.surface.hlsl", Guid::Generate() } },
         warnings);
     REQUIRE(warnings.empty());
-    int index = -1, scannerIndex = -1;
+    int index = -1, scannerIndex = -1, sightIndex = -1;
     for (size_t i = 0; i < library.Shaders().size(); ++i)
         if (library.Shaders()[i].header.model == ShadingModel::Compute)
-            (library.Shaders()[i].header.name == "Scanner Pulse" ? scannerIndex : index) = int(i);
+            (library.Shaders()[i].header.name == "Scanner Pulse" ? scannerIndex : library.Shaders()[i].header.name == "Line Of Sight" ? sightIndex : index) = int(i);
     REQUIRE(index >= 0);
     REQUIRE(scannerIndex >= 0);
+    REQUIRE(sightIndex >= 0);
+    CHECK(library.Shaders()[size_t(sightIndex)].header.traces);
+    CHECK_FALSE(library.Shaders()[size_t(index)].header.traces);
     const ShaderBuildResult result = RunShaderBuild(setup, work / "Cache", library.Shaders());
     INFO(result.log);
     CHECK(result.ok);
@@ -256,6 +269,7 @@ TEST_CASE("Compute shaders: the shader guide's recipes compile as pasted")
     CHECK(std::filesystem::exists(result.output / "compute" / ("ComputeShaderC" + std::to_string(index) + "K1.bin")));
     // (The scanner calls what the frame gives a kernel: FrameSurfaceAt, TraceScene, ReadPicture, WritePicture.)
     CHECK(std::filesystem::exists(result.output / "compute" / ("ComputeShaderC" + std::to_string(scannerIndex) + "K0.bin")));
+    CHECK(std::filesystem::exists(result.output / "compute" / ("ComputeShaderC" + std::to_string(sightIndex) + "K0.bin")));
     std::error_code ec;
     std::filesystem::remove_all(work, ec);
 #endif

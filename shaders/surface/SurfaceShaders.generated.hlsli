@@ -13,20 +13,21 @@
 #define Deform Deform_0
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
-#define RoughnessMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
-#define Roughness SurfaceFloat(7)
-#define MetallicMap MakeSurfaceTexture(SurfaceInt(8), float4(1.0, 1.0, 1.0, 1.0))
-#define Metallic SurfaceFloat(9)
-#define NormalMap MakeSurfaceTexture(SurfaceInt(10), float4(0.5, 0.5, 1.0, 1.0))
-#define NormalStrength SurfaceFloat(11)
-#define HeightMap MakeSurfaceTexture(SurfaceInt(12), float4(1.0, 1.0, 1.0, 1.0))
-#define Height SurfaceFloat(13)
-#define Emission SurfaceFloat3(14)
-#define EmissionStrength SurfaceFloat(17)
-#define EmissionTemperature SurfaceFloat(18)
-#define EmissionMap MakeSurfaceTexture(SurfaceInt(19), float4(1.0, 1.0, 1.0, 1.0))
-#define Coat SurfaceFloat(20)
-#define CoatRoughness SurfaceFloat(21)
+#define OpacityMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
+#define RoughnessMap MakeSurfaceTexture(SurfaceInt(7), float4(1.0, 1.0, 1.0, 1.0))
+#define Roughness SurfaceFloat(8)
+#define MetallicMap MakeSurfaceTexture(SurfaceInt(9), float4(1.0, 1.0, 1.0, 1.0))
+#define Metallic SurfaceFloat(10)
+#define NormalMap MakeSurfaceTexture(SurfaceInt(11), float4(0.5, 0.5, 1.0, 1.0))
+#define NormalStrength SurfaceFloat(12)
+#define HeightMap MakeSurfaceTexture(SurfaceInt(13), float4(1.0, 1.0, 1.0, 1.0))
+#define Height SurfaceFloat(14)
+#define Emission SurfaceFloat3(15)
+#define EmissionStrength SurfaceFloat(18)
+#define EmissionTemperature SurfaceFloat(19)
+#define EmissionMap MakeSurfaceTexture(SurfaceInt(20), float4(1.0, 1.0, 1.0, 1.0))
+#define Coat SurfaceFloat(21)
+#define CoatRoughness SurfaceFloat(22)
 #include "library/Standard.surface.hlsl"
 #undef Surface
 #undef Opacity
@@ -34,6 +35,7 @@
 #undef Deform
 #undef BaseColorMap
 #undef BaseColor
+#undef OpacityMap
 #undef RoughnessMap
 #undef Roughness
 #undef MetallicMap
@@ -97,22 +99,23 @@
 #define Deform Deform_2
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
-#define TransmissionColor SurfaceFloat3(6)
-#define Translucency SurfaceFloat(9)
-#define TranslucencyMap MakeSurfaceTexture(SurfaceInt(10), float4(1.0, 1.0, 1.0, 1.0))
-#define RoughnessMap MakeSurfaceTexture(SurfaceInt(11), float4(1.0, 1.0, 1.0, 1.0))
-#define Roughness SurfaceFloat(12)
-#define NormalMap MakeSurfaceTexture(SurfaceInt(13), float4(0.5, 0.5, 1.0, 1.0))
-#define NormalStrength SurfaceFloat(14)
-#define HeightMap MakeSurfaceTexture(SurfaceInt(15), float4(1.0, 1.0, 1.0, 1.0))
-#define Height SurfaceFloat(16)
-#define VariationColor SurfaceFloat3(17)
-#define Variation SurfaceFloat(20)
-#define VariationSize SurfaceFloat(21)
-#define Emission SurfaceFloat3(22)
-#define EmissionStrength SurfaceFloat(25)
-#define EmissionTemperature SurfaceFloat(26)
-#define EmissionMap MakeSurfaceTexture(SurfaceInt(27), float4(1.0, 1.0, 1.0, 1.0))
+#define OpacityMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
+#define TransmissionColor SurfaceFloat3(7)
+#define Translucency SurfaceFloat(10)
+#define TranslucencyMap MakeSurfaceTexture(SurfaceInt(11), float4(1.0, 1.0, 1.0, 1.0))
+#define RoughnessMap MakeSurfaceTexture(SurfaceInt(12), float4(1.0, 1.0, 1.0, 1.0))
+#define Roughness SurfaceFloat(13)
+#define NormalMap MakeSurfaceTexture(SurfaceInt(14), float4(0.5, 0.5, 1.0, 1.0))
+#define NormalStrength SurfaceFloat(15)
+#define HeightMap MakeSurfaceTexture(SurfaceInt(16), float4(1.0, 1.0, 1.0, 1.0))
+#define Height SurfaceFloat(17)
+#define VariationColor SurfaceFloat3(18)
+#define Variation SurfaceFloat(21)
+#define VariationSize SurfaceFloat(22)
+#define Emission SurfaceFloat3(23)
+#define EmissionStrength SurfaceFloat(26)
+#define EmissionTemperature SurfaceFloat(27)
+#define EmissionMap MakeSurfaceTexture(SurfaceInt(28), float4(1.0, 1.0, 1.0, 1.0))
 #include "library/Translucent.surface.hlsl"
 #undef Surface
 #undef Opacity
@@ -120,6 +123,7 @@
 #undef Deform
 #undef BaseColorMap
 #undef BaseColor
+#undef OpacityMap
 #undef TransmissionColor
 #undef Translucency
 #undef TranslucencyMap
@@ -137,8 +141,57 @@
 #undef EmissionTemperature
 #undef EmissionMap
 
-// ---- Shader 3: Clouds (library/Clouds.surface.hlsl) ----
-#define Clouds Clouds_3
+// ---- Shader 3: Cloth (library/Cloth.surface.hlsl) ----
+#define Surface Surface_3
+#define Opacity Opacity_3
+#define Lean Lean_3
+#define Deform Deform_3
+#define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
+#define BaseColor SurfaceFloat3(3)
+#define OpacityMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
+#define SheenColor SurfaceFloat3(7)
+#define Sheen SurfaceFloat(10)
+#define SheenFromBase SurfaceFloat(11)
+#define RoughnessMap MakeSurfaceTexture(SurfaceInt(12), float4(1.0, 1.0, 1.0, 1.0))
+#define Roughness SurfaceFloat(13)
+#define NormalMap MakeSurfaceTexture(SurfaceInt(14), float4(0.5, 0.5, 1.0, 1.0))
+#define NormalStrength SurfaceFloat(15)
+#define WeaveMap MakeSurfaceTexture(SurfaceInt(16), float4(0.5, 0.5, 1.0, 1.0))
+#define WeaveTiling SurfaceFloat(17)
+#define WeaveStrength SurfaceFloat(18)
+#define TransmissionColor SurfaceFloat3(19)
+#define Translucency SurfaceFloat(22)
+#define Emission SurfaceFloat3(23)
+#define EmissionStrength SurfaceFloat(26)
+#define EmissionTemperature SurfaceFloat(27)
+#define EmissionMap MakeSurfaceTexture(SurfaceInt(28), float4(1.0, 1.0, 1.0, 1.0))
+#include "library/Cloth.surface.hlsl"
+#undef Surface
+#undef Opacity
+#undef Lean
+#undef Deform
+#undef BaseColorMap
+#undef BaseColor
+#undef OpacityMap
+#undef SheenColor
+#undef Sheen
+#undef SheenFromBase
+#undef RoughnessMap
+#undef Roughness
+#undef NormalMap
+#undef NormalStrength
+#undef WeaveMap
+#undef WeaveTiling
+#undef WeaveStrength
+#undef TransmissionColor
+#undef Translucency
+#undef Emission
+#undef EmissionStrength
+#undef EmissionTemperature
+#undef EmissionMap
+
+// ---- Shader 4: Clouds (library/Clouds.surface.hlsl) ----
+#define Clouds Clouds_4
 #define EdgeSharpness SurfaceFloat(2)
 #define WindSpeed SurfaceFloat(3)
 #define WindDirection SurfaceFloat(4)
@@ -262,8 +315,8 @@
 #undef WispsBottom
 #undef WispsTop
 
-// ---- Shader 4: Clouds Simple (library/CloudsSimple.surface.hlsl) ----
-#define Clouds Clouds_4
+// ---- Shader 5: Clouds Simple (library/CloudsSimple.surface.hlsl) ----
+#define Clouds Clouds_5
 #define EdgeSharpness SurfaceFloat(2)
 #define WindSpeed SurfaceFloat(3)
 #define WindDirection SurfaceFloat(4)
@@ -387,11 +440,11 @@
 #undef WispsBottom
 #undef WispsTop
 
-// ---- Shader 5: Decal (library/Decal.surface.hlsl) ----
-#define Surface Surface_5
-#define Opacity Opacity_5
-#define Lean Lean_5
-#define Deform Deform_5
+// ---- Shader 6: Decal (library/Decal.surface.hlsl) ----
+#define Surface Surface_6
+#define Opacity Opacity_6
+#define Lean Lean_6
+#define Deform Deform_6
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
 #define Amount SurfaceFloat(6)
@@ -430,11 +483,56 @@
 #undef EmissionTemperature
 #undef EmissionMap
 
-// ---- Shader 6: Grass (library/Grass.surface.hlsl) ----
-#define Surface Surface_6
-#define Opacity Opacity_6
-#define Lean Lean_6
-#define Deform Deform_6
+// ---- Shader 7: Eye (library/Eye.surface.hlsl) ----
+#define Surface Surface_7
+#define Opacity Opacity_7
+#define Lean Lean_7
+#define Deform Deform_7
+#define SphereMapping SurfaceBool(2)
+#define IrisInner SurfaceFloat3(3)
+#define IrisOuter SurfaceFloat3(6)
+#define IrisMap MakeSurfaceTexture(SurfaceInt(9), float4(1.0, 1.0, 1.0, 1.0))
+#define IrisSize SurfaceFloat(10)
+#define PupilSize SurfaceFloat(11)
+#define LimbalRing SurfaceFloat(12)
+#define IrisDepth SurfaceFloat(13)
+#define Bulge SurfaceFloat(14)
+#define EyeRadius SurfaceFloat(15)
+#define ScleraColor SurfaceFloat3(16)
+#define ScleraMap MakeSurfaceTexture(SurfaceInt(19), float4(1.0, 1.0, 1.0, 1.0))
+#define Bloodshot SurfaceFloat(20)
+#define Wetness SurfaceFloat(21)
+#define FilmRoughness SurfaceFloat(22)
+#define Emission SurfaceFloat3(23)
+#define EmissionStrength SurfaceFloat(26)
+#include "library/Eye.surface.hlsl"
+#undef Surface
+#undef Opacity
+#undef Lean
+#undef Deform
+#undef SphereMapping
+#undef IrisInner
+#undef IrisOuter
+#undef IrisMap
+#undef IrisSize
+#undef PupilSize
+#undef LimbalRing
+#undef IrisDepth
+#undef Bulge
+#undef EyeRadius
+#undef ScleraColor
+#undef ScleraMap
+#undef Bloodshot
+#undef Wetness
+#undef FilmRoughness
+#undef Emission
+#undef EmissionStrength
+
+// ---- Shader 8: Grass (library/Grass.surface.hlsl) ----
+#define Surface Surface_8
+#define Opacity Opacity_8
+#define Lean Lean_8
+#define Deform Deform_8
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
 #define TransmissionColor SurfaceFloat3(6)
@@ -485,8 +583,97 @@
 #undef EmissionTemperature
 #undef EmissionMap
 
-// ---- Shader 7: Particles Sharp (library/ParticlesSharp.surface.hlsl) ----
-#define Particle Particle_7
+// ---- Shader 9: Hair (library/Hair.surface.hlsl) ----
+#define Surface Surface_9
+#define Opacity Opacity_9
+#define Lean Lean_9
+#define Deform Deform_9
+#define Natural SurfaceBool(2)
+#define Melanin SurfaceFloat(3)
+#define Redness SurfaceFloat(4)
+#define BaseColor SurfaceFloat3(5)
+#define Variation SurfaceFloat(8)
+#define Roughness SurfaceFloat(9)
+#define RoundRoughness SurfaceFloat(10)
+#define ScaleTilt SurfaceFloat(11)
+#define Emission SurfaceFloat3(12)
+#define EmissionStrength SurfaceFloat(15)
+#include "library/Hair.surface.hlsl"
+#undef Surface
+#undef Opacity
+#undef Lean
+#undef Deform
+#undef Natural
+#undef Melanin
+#undef Redness
+#undef BaseColor
+#undef Variation
+#undef Roughness
+#undef RoundRoughness
+#undef ScaleTilt
+#undef Emission
+#undef EmissionStrength
+
+// ---- Shader 10: Hair Simple (library/HairSimple.surface.hlsl) ----
+#define Surface Surface_10
+#define Opacity Opacity_10
+#define Lean Lean_10
+#define Deform Deform_10
+#define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
+#define BaseColor SurfaceFloat3(3)
+#define OpacityMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
+#define Natural SurfaceBool(7)
+#define Melanin SurfaceFloat(8)
+#define Redness SurfaceFloat(9)
+#define RoughnessMap MakeSurfaceTexture(SurfaceInt(10), float4(1.0, 1.0, 1.0, 1.0))
+#define Roughness SurfaceFloat(11)
+#define Shine SurfaceFloat(12)
+#define Translucency SurfaceFloat(13)
+#define NormalMap MakeSurfaceTexture(SurfaceInt(14), float4(0.5, 0.5, 1.0, 1.0))
+#define NormalStrength SurfaceFloat(15)
+#define Sideways SurfaceBool(16)
+#define Emission SurfaceFloat3(17)
+#define EmissionStrength SurfaceFloat(20)
+#include "library/HairSimple.surface.hlsl"
+#undef Surface
+#undef Opacity
+#undef Lean
+#undef Deform
+#undef BaseColorMap
+#undef BaseColor
+#undef OpacityMap
+#undef Natural
+#undef Melanin
+#undef Redness
+#undef RoughnessMap
+#undef Roughness
+#undef Shine
+#undef Translucency
+#undef NormalMap
+#undef NormalStrength
+#undef Sideways
+#undef Emission
+#undef EmissionStrength
+
+// ---- Shader 11: Mist (library/Mist.surface.hlsl) ----
+#if defined(RAY_RUNS_VOLUMES)
+#define Volume Volume_11
+#define Patchiness SurfaceFloat(2)
+#define PatchSize SurfaceFloat(3)
+#define Flatness SurfaceFloat(4)
+#define Drift SurfaceFloat(5)
+#define Churn SurfaceFloat(6)
+#include "library/Mist.surface.hlsl"
+#undef Volume
+#undef Patchiness
+#undef PatchSize
+#undef Flatness
+#undef Drift
+#undef Churn
+#endif
+
+// ---- Shader 12: Particles Sharp (library/ParticlesSharp.surface.hlsl) ----
+#define Particle Particle_12
 #define StartColor SurfaceFloat3(2)
 #define EndColor SurfaceFloat3(5)
 #define Brightness SurfaceFloat(8)
@@ -532,8 +719,8 @@
 #undef RotationVariety
 #undef Reflected
 
-// ---- Shader 8: Particles Soft (library/ParticlesSoft.surface.hlsl) ----
-#define Particle Particle_8
+// ---- Shader 13: Particles Soft (library/ParticlesSoft.surface.hlsl) ----
+#define Particle Particle_13
 #define Color SurfaceFloat3(2)
 #define Density SurfaceFloat(5)
 #define StartSize SurfaceFloat(6)
@@ -551,8 +738,8 @@
 #undef FadeIn
 #undef FadeOut
 
-// ---- Shader 9: Particles Solid (library/ParticlesSolid.surface.hlsl) ----
-#define Particle Particle_9
+// ---- Shader 14: Particles Solid (library/ParticlesSolid.surface.hlsl) ----
+#define Particle Particle_14
 #define Size SurfaceFloat(2)
 #define SizeVariety SurfaceFloat(3)
 #define Spin SurfaceFloat(4)
@@ -568,9 +755,54 @@
 #undef Bounce
 #undef Friction
 
-// ---- Shader 10: Sky Atmosphere (library/SkyAtmosphere.surface.hlsl) ----
-#define Sky Sky_10
-#define SkyDetail SkyDetail_10
+// ---- Shader 15: Skin (library/Skin.surface.hlsl) ----
+#define Surface Surface_15
+#define Opacity Opacity_15
+#define Lean Lean_15
+#define Deform Deform_15
+#define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
+#define BaseColor SurfaceFloat3(3)
+#define ScatterDistance SurfaceFloat(6)
+#define ScatterColor SurfaceFloat3(7)
+#define ScatterMap MakeSurfaceTexture(SurfaceInt(10), float4(1.0, 1.0, 1.0, 1.0))
+#define RoughnessMap MakeSurfaceTexture(SurfaceInt(11), float4(1.0, 1.0, 1.0, 1.0))
+#define Roughness SurfaceFloat(12)
+#define Specular SurfaceFloat(13)
+#define NormalMap MakeSurfaceTexture(SurfaceInt(14), float4(0.5, 0.5, 1.0, 1.0))
+#define NormalStrength SurfaceFloat(15)
+#define PoreMap MakeSurfaceTexture(SurfaceInt(16), float4(0.5, 0.5, 1.0, 1.0))
+#define PoreTiling SurfaceFloat(17)
+#define PoreStrength SurfaceFloat(18)
+#define Emission SurfaceFloat3(19)
+#define EmissionStrength SurfaceFloat(22)
+#define EmissionTemperature SurfaceFloat(23)
+#define EmissionMap MakeSurfaceTexture(SurfaceInt(24), float4(1.0, 1.0, 1.0, 1.0))
+#include "library/Skin.surface.hlsl"
+#undef Surface
+#undef Opacity
+#undef Lean
+#undef Deform
+#undef BaseColorMap
+#undef BaseColor
+#undef ScatterDistance
+#undef ScatterColor
+#undef ScatterMap
+#undef RoughnessMap
+#undef Roughness
+#undef Specular
+#undef NormalMap
+#undef NormalStrength
+#undef PoreMap
+#undef PoreTiling
+#undef PoreStrength
+#undef Emission
+#undef EmissionStrength
+#undef EmissionTemperature
+#undef EmissionMap
+
+// ---- Shader 16: Sky Atmosphere (library/SkyAtmosphere.surface.hlsl) ----
+#define Sky Sky_16
+#define SkyDetail SkyDetail_16
 #define Haze SurfaceFloat(2)
 #define GroundColor SurfaceFloat3(3)
 #define Tint SurfaceFloat3(6)
@@ -591,9 +823,9 @@
 #undef StarTwinkle
 #undef StarRotation
 
-// ---- Shader 11: Sky Gradient (library/SkyGradient.surface.hlsl) ----
-#define Sky Sky_11
-#define SkyDetail SkyDetail_11
+// ---- Shader 17: Sky Gradient (library/SkyGradient.surface.hlsl) ----
+#define Sky Sky_17
+#define SkyDetail SkyDetail_17
 #define ZenithColor SurfaceFloat3(2)
 #define HorizonColor SurfaceFloat3(5)
 #define GroundColor SurfaceFloat3(8)
@@ -614,11 +846,11 @@
 #undef SunGlow
 #undef SunGlowSize
 
-// ---- Shader 12: Terrain (library/Terrain.surface.hlsl) ----
-#define Surface Surface_12
-#define Opacity Opacity_12
-#define Lean Lean_12
-#define Deform Deform_12
+// ---- Shader 18: Terrain (library/Terrain.surface.hlsl) ----
+#define Surface Surface_18
+#define Opacity Opacity_18
+#define Lean Lean_18
+#define Deform Deform_18
 #define SlopeSharpness SurfaceFloat(2)
 #define UseParallax SurfaceBool(3)
 #define Emission SurfaceFloat3(4)
@@ -637,11 +869,11 @@
 #undef EmissionTemperature
 #undef TerrainLayers
 
-// ---- Shader 13: Tree Bark (library/TreeBark.surface.hlsl) ----
-#define Surface Surface_13
-#define Opacity Opacity_13
-#define Lean Lean_13
-#define Deform Deform_13
+// ---- Shader 19: Tree Bark (library/TreeBark.surface.hlsl) ----
+#define Surface Surface_19
+#define Opacity Opacity_19
+#define Lean Lean_19
+#define Deform Deform_19
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
 #define RoughnessMap MakeSurfaceTexture(SurfaceInt(6), float4(1.0, 1.0, 1.0, 1.0))
@@ -668,11 +900,11 @@
 #undef EmissionTemperature
 #undef EmissionMap
 
-// ---- Shader 14: Tree Leaves (library/TreeLeaves.surface.hlsl) ----
-#define Surface Surface_14
-#define Opacity Opacity_14
-#define Lean Lean_14
-#define Deform Deform_14
+// ---- Shader 20: Tree Leaves (library/TreeLeaves.surface.hlsl) ----
+#define Surface Surface_20
+#define Opacity Opacity_20
+#define Lean Lean_20
+#define Deform Deform_20
 #define BaseColorMap MakeSurfaceTexture(SurfaceInt(2), float4(1.0, 1.0, 1.0, 1.0))
 #define BaseColor SurfaceFloat3(3)
 #define TransmissionColor SurfaceFloat3(6)
@@ -715,11 +947,11 @@
 #undef EmissionTemperature
 #undef EmissionMap
 
-// ---- Shader 15: Water (library/Water.surface.hlsl) ----
-#define Surface Surface_15
-#define Opacity Opacity_15
-#define Lean Lean_15
-#define Deform Deform_15
+// ---- Shader 21: Water (library/Water.surface.hlsl) ----
+#define Surface Surface_21
+#define Opacity Opacity_21
+#define Lean Lean_21
+#define Deform Deform_21
 #define WaterColor SurfaceFloat3(2)
 #define Clarity SurfaceFloat(5)
 #define ScatterColor SurfaceFloat3(6)
@@ -790,11 +1022,11 @@
 #undef EmissionStrength
 #undef EmissionTemperature
 
-// ---- Shader 16: Water Simple (library/WaterSimple.surface.hlsl) ----
-#define Surface Surface_16
-#define Opacity Opacity_16
-#define Lean Lean_16
-#define Deform Deform_16
+// ---- Shader 22: Water Simple (library/WaterSimple.surface.hlsl) ----
+#define Surface Surface_22
+#define Opacity Opacity_22
+#define Lean Lean_22
+#define Deform Deform_22
 #define WaterColor SurfaceFloat3(2)
 #define Clarity SurfaceFloat(5)
 #define IOR SurfaceFloat(6)
@@ -839,8 +1071,8 @@
 #undef EmissionStrength
 #undef EmissionTemperature
 
-// ---- Shader 17: Weather (library/Weather.surface.hlsl) ----
-#define SurfaceEffect SurfaceEffect_17
+// ---- Shader 23: Weather (library/Weather.surface.hlsl) ----
+#define SurfaceEffect SurfaceEffect_23
 #define Wetness SurfaceFloat(2)
 #define Puddles SurfaceFloat(3)
 #define PuddleSize SurfaceFloat(4)
@@ -854,8 +1086,8 @@
 #undef Snow
 #undef SnowColor
 
-#define SURFACE_SHADER_COUNT 18
-#define SURFACE_SHADER_LIST(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17)
+#define SURFACE_SHADER_COUNT 24
+#define SURFACE_SHADER_LIST(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23)
 
 #if !defined(RAY_RUNS_ONLY) || defined(RAY_RUNS_SURFACES)
 #define RAY_RUNS_SURFACE_FUNCTIONS
@@ -884,43 +1116,73 @@ SurfaceOutput RunSurfaceShader(uint shader, SurfaceInput input, out uint shading
         shadingModel = SHADING_MODEL_TRANSLUCENT;
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 6
-    case 6:
-        Surface_6(input, o);
-        shadingModel = SHADING_MODEL_TRANSLUCENT;
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 3
+    case 3:
+        Surface_3(input, o);
+        shadingModel = SHADING_MODEL_CLOTH;
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 12
-    case 12:
-        Surface_12(input, o);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 7
+    case 7:
+        Surface_7(input, o);
         shadingModel = SHADING_MODEL_STANDARD;
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 13
-    case 13:
-        Surface_13(input, o);
-        shadingModel = SHADING_MODEL_STANDARD;
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 8
+    case 8:
+        Surface_8(input, o);
+        shadingModel = SHADING_MODEL_TRANSLUCENT;
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 14
-    case 14:
-        Surface_14(input, o);
-        shadingModel = SHADING_MODEL_TRANSLUCENT;
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 9
+    case 9:
+        Surface_9(input, o);
+        shadingModel = SHADING_MODEL_HAIR;
+        break;
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 10
+    case 10:
+        Surface_10(input, o);
+        shadingModel = SHADING_MODEL_HAIR_SIMPLE;
         break;
 #endif
 #if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 15
     case 15:
         Surface_15(input, o);
+        shadingModel = SHADING_MODEL_SKIN;
+        break;
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 18
+    case 18:
+        Surface_18(input, o);
+        shadingModel = SHADING_MODEL_STANDARD;
+        break;
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 19
+    case 19:
+        Surface_19(input, o);
+        shadingModel = SHADING_MODEL_STANDARD;
+        break;
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 20
+    case 20:
+        Surface_20(input, o);
+        shadingModel = SHADING_MODEL_TRANSLUCENT;
+        break;
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 21
+    case 21:
+        Surface_21(input, o);
         shadingModel = SHADING_MODEL_TRANSPARENT;
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 16
-    case 16:
-        Surface_16(input, o);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 22
+    case 22:
+        Surface_22(input, o);
         shadingModel = SHADING_MODEL_TRANSPARENT;
         break;
 #endif
-    case 5:   // (a Decal shader: no surface of its own)
+    case 6:   // (a Decal shader: no surface of its own)
         shadingModel = SHADING_MODEL_STANDARD;
         break;
     case 0:
@@ -943,9 +1205,9 @@ SurfaceOutput RunDecalShader(uint shader, SurfaceInput input, SurfaceOutput unde
     o.opacity = 0.0;
     switch (shader)
     {
-    case 5:
+    case 6:
         o.opacity = 1.0;
-        Surface_5(input, o);
+        Surface_6(input, o);
         break;
     default:
         break;
@@ -960,8 +1222,8 @@ void RunSurfaceEffect(uint shader, SurfaceInput input, inout SurfaceOutput o)
 {
     switch (shader)
     {
-    case 17:
-        SurfaceEffect_17(input, o);
+    case 23:
+        SurfaceEffect_23(input, o);
         break;
     default:
         break;
@@ -988,13 +1250,21 @@ float RunSurfaceOpacity(uint shader, SurfaceInput input)
     case 2:
         return Opacity_2(input);
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 6
-    case 6:
-        return Opacity_6(input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 3
+    case 3:
+        return Opacity_3(input);
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 14
-    case 14:
-        return Opacity_14(input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 8
+    case 8:
+        return Opacity_8(input);
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 10
+    case 10:
+        return Opacity_10(input);
+#endif
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 20
+    case 20:
+        return Opacity_20(input);
 #endif
     default:
         return 1.0;
@@ -1007,20 +1277,32 @@ float RunSurfaceOpacity(uint shader, SurfaceInput input);
 // Whether a shader is on the Transparent model, without running it (rays passing glass ask).
 bool SurfaceShaderTransparent(uint shader)
 {
-    return shader == 1u || shader == 15u || shader == 16u;
+    return shader == 1u || shader == 21u || shader == 22u;
 }
 
 // Whether a shader's water is the engine's simulated sea (`simulated` on its [Shader] line: light
 // leaving it upwards takes its caustics, water R6).
 bool SurfaceShaderSimulated(uint shader)
 {
+    return shader == 21u;
+}
+
+// Whether a shader is on the Skin model: only skin lets out the light that went into skin (lighting/SkinLight.hlsl).
+bool SurfaceShaderSkin(uint shader)
+{
     return shader == 15u;
+}
+
+// Whether a shader is on the Hair model: what a strand's light goes on to as hair (lighting/HairLight.hlsl).
+bool SurfaceShaderHair(uint shader)
+{
+    return shader == 9u;
 }
 
 // Whether a shader has a Lean function (`lean` on its [Shader] line; Deform D1).
 bool SurfaceShaderLeans(uint shader)
 {
-    return shader == 6u;
+    return shader == 8u;
 }
 
 #ifdef RAY_RUNS_SURFACE_FUNCTIONS
@@ -1030,9 +1312,9 @@ float3 RunLean(uint shader, LeanInput input)
 {
     switch (shader)
     {
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 6
-    case 6:
-        return Lean_6(input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 8
+    case 8:
+        return Lean_8(input);
 #endif
     default:
         return 0.0;
@@ -1045,7 +1327,7 @@ float3 RunLean(uint shader, LeanInput input);
 // Whether a shader has a Deform function (`deform` on its [Shader] line; Deform D2).
 bool SurfaceShaderDeforms(uint shader)
 {
-    return shader == 6u || shader == 13u || shader == 14u || shader == 15u || shader == 16u;
+    return shader == 8u || shader == 19u || shader == 20u || shader == 21u || shader == 22u;
 }
 
 #ifdef RAY_RUNS_SURFACE_FUNCTIONS
@@ -1055,29 +1337,29 @@ void RunDeform(uint shader, inout DeformVertex v, DeformInput input)
 {
     switch (shader)
     {
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 6
-    case 6:
-        Deform_6(v, input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 8
+    case 8:
+        Deform_8(v, input);
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 13
-    case 13:
-        Deform_13(v, input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 19
+    case 19:
+        Deform_19(v, input);
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 14
-    case 14:
-        Deform_14(v, input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 20
+    case 20:
+        Deform_20(v, input);
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 15
-    case 15:
-        Deform_15(v, input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 21
+    case 21:
+        Deform_21(v, input);
         break;
 #endif
-#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 16
-    case 16:
-        Deform_16(v, input);
+#if !defined(RAY_SURFACE_HIT) || RAY_SURFACE_HIT == 22
+    case 22:
+        Deform_22(v, input);
         break;
 #endif
     default:
@@ -1103,10 +1385,10 @@ float3 RunSkyShader(uint shader, SkyInput input)
 {
     switch (shader)
     {
-    case 10:
-        return Sky_10(input);
-    case 11:
-        return Sky_11(input);
+    case 16:
+        return Sky_16(input);
+    case 17:
+        return Sky_17(input);
     default:
         return input.atmosphere;
     }
@@ -1117,8 +1399,8 @@ float3 RunSkyDetail(uint shader, SkyInput input)
 {
     switch (shader)
     {
-    case 10:
-        return SkyDetail_10(input);
+    case 16:
+        return SkyDetail_16(input);
     default:
         return 0.0;
     }
@@ -1135,11 +1417,11 @@ void RunCloudShader(uint shader, CloudInput input, inout CloudOutput o)
 {
     switch (shader)
     {
-    case 3:
-        Clouds_3(input, o);
-        break;
     case 4:
         Clouds_4(input, o);
+        break;
+    case 5:
+        Clouds_5(input, o);
         break;
     default:
         o.density = 0.0;
@@ -1157,14 +1439,14 @@ void RunParticleShader(uint shader, ParticleInput input, inout ParticleOutput o)
 {
     switch (shader)
     {
-    case 7:
-        Particle_7(input, o);
+    case 12:
+        Particle_12(input, o);
         break;
-    case 8:
-        Particle_8(input, o);
+    case 13:
+        Particle_13(input, o);
         break;
-    case 9:
-        Particle_9(input, o);
+    case 14:
+        Particle_14(input, o);
         break;
     default:
         break;
@@ -1187,5 +1469,21 @@ float3 RunPostShader(uint shader, PostInput input)
     }
 }
 #endif
+
+// The project's Volume shaders by number (decision 0025), on the settings set in s_SurfaceBlock
+// (fog/FogShader.hlsli); any other number, and a pass that runs none: `o` as it was.
+void RunVolumeShader(uint shader, VolumeInput input, inout VolumeOutput o)
+{
+#if defined(RAY_RUNS_VOLUMES)
+    switch (shader)
+    {
+    case 11:
+        Volume_11(input, o);
+        break;
+    default:
+        break;
+    }
+#endif
+}
 
 #endif // RAY_SURFACE_SHADERS_GENERATED_HLSLI

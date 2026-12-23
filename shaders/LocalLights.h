@@ -65,6 +65,25 @@ inline TriangleLight MakeSphereLight(float3 position, float3 colour, float inten
 } // namespace ray::shader
 #else
 
+// A sphere light's record written on the graphics card, as MakeSphereLight's (glowing particles, P2b; a Volume's glow, decision
+// 0025): `intensity` rgb, all round.
+TriangleLight GlowSphereLight(float3 centre, float3 intensity, float radius)
+{
+    TriangleLight light;
+    radius = max(radius, 0.001);
+    light.base = centre;
+    light.pad0 = LIGHT_TYPE_SPHERE;
+    light.edge1 = float3(0.0, 0.0, -1.0);
+    light.pad1 = asuint(radius);
+    light.edge2 = float3(-2.0, -2.0, 0.0);   // (a point light: no cone)
+    light.pad2 = 0u;
+    const bool bad = any(isnan(intensity)) || any(isinf(intensity)) || any(isnan(centre)) || any(isinf(centre));
+    intensity = bad ? 0.0 : max(intensity, 0.0);
+    light.radiance = intensity / (3.14159265 * radius * radius);
+    light.pad3 = asuint(dot(intensity, float3(0.2126, 0.7152, 0.0722)) * 2.0);   // (its power, on the triangles' scale)
+    return light;
+}
+
 // How much of a spot's light goes towards a direction from it with cosine `cosAngle` to its axis.
 float SpotFactor(float cosAngle, float cosOuter, float cosInner)
 {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/ParticlePass.h"
+#include "VolumeBoxes.h"
 #include "stats/GpuMemoryTally.h"
 
 #include "render/Zeroed.h"
@@ -128,9 +129,18 @@ namespace ray
             nvrhi::BindingLayoutItem::Texture_SRV(7),
             nvrhi::BindingLayoutItem::Texture_SRV(8),
             nvrhi::BindingLayoutItem::Texture_SRV(9),
+            nvrhi::BindingLayoutItem::StructuredBuffer_SRV(10),   // the Volumes: their boxes and their texture
+            nvrhi::BindingLayoutItem::Texture_SRV(11),
             nvrhi::BindingLayoutItem::Sampler(0),
         };
         m_drawLayout = m_device->createBindingLayout(draw);
+        nvrhi::BufferDesc noVolumes;
+        noVolumes.byteSize = sizeof(shader::VolumeBox);
+        noVolumes.structStride = sizeof(shader::VolumeBox);
+        noVolumes.initialState = nvrhi::ResourceStates::ShaderResource;
+        noVolumes.keepInitialState = true;
+        noVolumes.debugName = "ParticlesNoVolumes";
+        m_noVolumeBoxes = m_device->createBuffer(noVolumes);
         nvrhi::SamplerDesc linear;
         linear.setAllAddressModes(nvrhi::SamplerAddressMode::Clamp);
         linear.setAllFilters(true);
@@ -467,6 +477,8 @@ namespace ray
         nvrhi::ITexture* sky = light.skyAverage ? light.skyAverage : m_noSky.Get();
         nvrhi::ITexture* integrated = light.integrated && light.arriving ? light.integrated : m_noGrid.Get();
         nvrhi::ITexture* smoke = light.smokeVolume ? light.smokeVolume : m_noGrid.Get();
+        nvrhi::IBuffer* volumeBoxes = light.volumeBoxes ? light.volumeBoxes : m_noVolumeBoxes.Get();
+        nvrhi::ITexture* volumes = light.volumeShape ? light.volumeShape : m_noGrid.Get();
         nvrhi::ITexture* position = light.gbufferPosition ? light.gbufferPosition : m_noSky.Get();   // (w 0: no surface)
         nvrhi::ITexture* skyRay = light.skyRay ? light.skyRay : m_noSky.Get();                      // (w 0: no mirror)
         if (m_framebufferFor.Get() != target || !m_framebuffer)
@@ -500,6 +512,7 @@ namespace ray
         }
         if (m_drawSetFor.Get() != viewZ || m_drawSetArriving.Get() != arriving || m_drawSetDirection.Get() != direction
             || m_drawSetSky.Get() != sky || m_drawSetIntegrated.Get() != integrated
+            || m_drawSetVolumes.Get() != volumes || m_drawSetVolumeBoxes.Get() != volumeBoxes
             || m_drawSetSmoke.Get() != smoke || m_drawSetPosition.Get() != position || m_drawSetSkyRay.Get() != skyRay || !m_drawSet)
         {
             m_drawSetFor = viewZ;
@@ -508,6 +521,8 @@ namespace ray
             m_drawSetSky = sky;
             m_drawSetIntegrated = integrated;
             m_drawSetSmoke = smoke;
+            m_drawSetVolumes = volumes;
+            m_drawSetVolumeBoxes = volumeBoxes;
             m_drawSetPosition = position;
             m_drawSetSkyRay = skyRay;
             nvrhi::BindingSetDesc set;
@@ -523,6 +538,8 @@ namespace ray
                 nvrhi::BindingSetItem::Texture_SRV(7, smoke),
                 nvrhi::BindingSetItem::Texture_SRV(8, position),
                 nvrhi::BindingSetItem::Texture_SRV(9, skyRay),
+                nvrhi::BindingSetItem::StructuredBuffer_SRV(10, volumeBoxes),
+                nvrhi::BindingSetItem::Texture_SRV(11, volumes),
                 nvrhi::BindingSetItem::Sampler(0, m_linear),
             };
             m_drawSet = m_device->createBindingSet(set, m_drawLayout);

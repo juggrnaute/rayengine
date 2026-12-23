@@ -5,7 +5,11 @@
 // hit group offset is its mesh's first geometry). The hit shaders hold only our code, so in the end
 // a surface shader can be compiled on its own, without the passes it runs in.
 // Copyright (c) 2026 RayEngine contributors.
-// [Runs apart] surfaces clouds sky
+// [Runs apart] surfaces clouds sky volumes
+
+#ifndef RAY_RUNS_VOLUMES   // (the Fog's Shader)
+#define RAY_RUNS_VOLUMES
+#endif
 
 #pragma pack_matrix(row_major)
 
@@ -43,6 +47,8 @@ struct [raypayload] SurfacePayload
 static const uint PAYLOAD_TRANSPARENT = 1u;
 static const uint PAYLOAD_FRONT_FACE = 2u;
 static const uint PAYLOAD_THIN = 4u;
+static const uint PAYLOAD_SKIN = 8u;
+static const uint PAYLOAD_HAIR = 16u;
 
 // A unit vector in 32 bits (octahedral, 16 bits a side: about 0.005 degrees).
 uint PackUnitVector(float3 n)
@@ -96,6 +102,8 @@ TracedSurface TraceSurface(float3 origin, float3 dir, float coneWidth, float con
         traced.surface.transparent = (payload.transparentFlags & PAYLOAD_TRANSPARENT) != 0;
         traced.surface.frontFace = (payload.transparentFlags & PAYLOAD_FRONT_FACE) != 0;
         traced.surface.thin = (payload.transparentFlags & PAYLOAD_THIN) != 0;
+        traced.surface.skin = (payload.transparentFlags & PAYLOAD_SKIN) != 0;
+        traced.surface.hair = (payload.transparentFlags & PAYLOAD_HAIR) != 0;
         traced.surface.ior = payload.ior;
         traced.surface.transmission = payload.transmission;
         traced.surface.transmissionDistance = payload.transmissionDistance;
@@ -152,7 +160,7 @@ void WriteSurfacePayload(inout SurfacePayload payload, float2 barycentrics, uint
     payload.emission = hit.material.emissiveColor;
     payload.diffuseTransmission = hit.diffuseTransmission;
     payload.transparentFlags = (hit.transparent ? PAYLOAD_TRANSPARENT : 0u) | (hit.frontFace ? PAYLOAD_FRONT_FACE : 0u)
-        | (hit.thin ? PAYLOAD_THIN : 0u);
+        | (hit.thin ? PAYLOAD_THIN : 0u) | (hit.skin ? PAYLOAD_SKIN : 0u) | (hit.hair ? PAYLOAD_HAIR : 0u);
     payload.ior = hit.ior;
     payload.transmission = hit.transmission;
     payload.transmissionDistance = hit.transmissionDistance;

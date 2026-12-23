@@ -157,6 +157,11 @@ struct LightingConstants
     // (LightTree.h's LIGHT_PICKING_*, lighting/OwnLights.hlsli): from the power table or from the light
     // tree. Bits 8 to 15: how many from the list (0: the default count).
     uint   lightPicking;
+    // Volumes (decision 0025, step 2; fog/VolumeBoxes.hlsli): how many the composite looks through, and how many shadow
+    // the light's rays to surfaces. 0: none.
+    uint   volumeCount;
+    uint   volumeShadows;
+    uint2  volumePad;
 };
 
 // the path tracer's paths through the primary surface's mirror left out (biased: the light on what
@@ -392,6 +397,9 @@ struct LightingConstants
 // the camera's pass 2.40 to 2.08 ms on the terrain benchmark, 1.42 to 1.03 on Zero-Day; Don't Reorder Rays took
 // bounce light 3.27 to 11.00: its scattered rays need the regrouping, the camera's are coherent already).
 #define LIGHTING_TEST2_CAMERA_NO_REORDER 4194304u
+// Hair (decision 0029): its light stops after 4 strands instead of 20 (HairLight.hlsl). Dark hair looks the same; fair hair
+// loses light. What the later strands cost.
+#define LIGHTING_TEST2_HAIR_FEW 65536u
 // How far apart, in rendered pixels each way, the far fog's sun weights are worked out.
 #define FOG_FAR_WEIGHT_STEP 4
 // Bounce light's new paths take their first bounce's direction from numbers spread evenly over

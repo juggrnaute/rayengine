@@ -44,11 +44,14 @@ namespace ray
         Font,       // .ttf .otf: a font (game UI's Text)
         Theme,      // .theme: the game UI's named values (scene/Theme.h)
         Sound,      // .wav .ogg .flac .mp3: a sound (audio/SoundSystem.h, docs/plans/sound.md)
+        Code,       // .cpp .h .hpp .inl: the project's code, built into its library (play/CodeBuild)
         Other,      // anything else (a .gltf's .bin buffers, notes, ...): tracked, not imported
     };
 
     const char* AssetTypeName(AssetType type);
     AssetType AssetTypeFromPath(const std::string& path);
+    // A file that is compiled by itself (a .cpp): a project with one has code to build.
+    [[nodiscard]] bool IsCodeSource(const std::string& path);
 
     struct AssetRecord
     {

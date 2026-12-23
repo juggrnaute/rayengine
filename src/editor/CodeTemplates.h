@@ -1,6 +1,6 @@
 // RayEngine - ready-made objects with their code (docs/plans/ui.md, U4d): Hierarchy > Create > Recipes >
 // HUD, Pause Menu, First Person Player and Third Person Player. Each is a guide recipe
-// (docs/code.md) done for you: its code written into the project's Code/ folder when it isn't there,
+// (docs/code.md) done for you: its code written into the project's Assets/Code folder when it isn't there,
 // and the objects the recipe says to set up made in the scene (plain Empties, no prefab), with every
 // field the recipe says to drag in already filled. The code here is the guide's, line for line (a test
 // checks), so the two can't drift. No GPU: tested on its own.
@@ -15,7 +15,7 @@ namespace ray
 {
     struct CodeTemplateFile
     {
-        const char* name;   // "PauseMenu.cpp", in Code/
+        const char* name;   // "PauseMenu.cpp", in Assets/Code
         const char* code;   // the guide's recipe, as is
     };
 

@@ -230,7 +230,7 @@ TEST_CASE("Packs: a project written into one and opened from it as the player do
     WriteFile(project / "Assets/Scenes/Forest.scene.terrain/1a2b3c4d5e6f.bin", "sculpted");
     WriteFile(project / "Assets/Materials/M_Rock.material", "{ \"version\": 1 }");
     WriteFile(project / "UserSettings/EditorLayout.ini", "personal");
-    WriteFile(project / "Code/Coins.cpp", "// code");
+    WriteFile(project / "Assets/Code/Coins.cpp", "// code");
 
     std::ostringstream log;
     const fs::path file = folder / "Out" / "Game.raypack";
@@ -250,7 +250,7 @@ TEST_CASE("Packs: a project written into one and opened from it as the player do
     CHECK(pack->Has("Assets/Models/SM_Cube.fbx.meta"));
     CHECK_FALSE(pack->Has("Assets/Models/SM_Cube.fbx"));     // (the source: its imported form instead)
     CHECK_FALSE(pack->HasFolder("UserSettings"));
-    CHECK_FALSE(pack->HasFolder("Code"));
+    CHECK_FALSE(pack->HasFolder("Assets/Code"));   // (its library goes beside the pack, its source nowhere)
     CHECK(pack->Has("Cache/AssetTable.json"));
 
     // Opened as the player does: the pack in place of a folder that isn't on disk.
@@ -329,7 +329,7 @@ TEST_CASE("Packs: a game takes only what its scenes use, its pictures as compres
     // animations and another character's file that nothing uses.
     const Guid hero = Guid::Generate(), wave = Guid::Generate(), moves = Guid::Generate(), other = Guid::Generate(),
                dances = Guid::Generate();
-    WriteFile(project / "Code" / "Player.cpp", "void Walk(ray::Animator& animator) { animator.Play(\"Run\"); }\n");
+    WriteFile(project / "Assets" / "Code" / "Player.cpp", "void Walk(ray::Animator& animator) { animator.Play(\"Run\"); }\n");
     auto meshFile = [&](const std::string& path, const Guid& guid, const std::string& clip, const Guid& clipGuid, bool slots) {
         WriteFile(project / "Assets" / path, "not a real mesh");
         WriteFile(project / "Assets" / (path + ".meta"), "{ \"guid\": \"" + guid.ToString() + "\", \"clips\": { \"" + clip + "\": \""

@@ -625,6 +625,15 @@ namespace ray
             })
             || !extra("Materials/M_Glass.material", [](MaterialAsset& m) { m.shader = kTransparentShader; }, &glass)
             || !extra("Materials/M_Translucent.material", [](MaterialAsset& m) { m.shader = kTranslucentShader; })   // (2026-10-15)
+            || !extra("Materials/M_Cloth.material", [](MaterialAsset& m) {   // (2026-12-22: the test project's curtain)
+                m.shader = kClothShader;
+                m.Set("BaseColor", MaterialValue::MakeColor(float3(0.75f, 0.72f, 0.66f)));
+                m.Set("Sheen", MaterialValue::MakeFloat(0.2f));
+                m.Set("Roughness", MaterialValue::MakeFloat(0.6f));
+                m.Set("Translucency", MaterialValue::MakeFloat(0.5f));
+                m.Set("TransmissionColor", MaterialValue::MakeColor(float3(1.f, 0.95f, 0.85f)));
+            })
+            || !extra("Materials/M_Eye.material", [](MaterialAsset& m) { m.shader = kEyeShader; })   // (the same day: hazel, for the engine's Sphere)
             || !extra("Materials/M_Grass.material", [](MaterialAsset& m) { m.shader = kGrassShader; })   // (Deform D4, 2026-10-16)
             || !extra("Materials/M_Decal.material", [](MaterialAsset& m) {   // (decals D1: what Create > Decal puts on: a patch of dirt)
                 m.shader = kDecalShader;

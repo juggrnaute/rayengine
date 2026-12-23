@@ -7,7 +7,9 @@
 // then behaves exactly as before it existed. A clear coat (Standard's Clear Coat feature, S6: car
 // paint, varnish) adds a fourth: a smooth-ish GGX reflection on top, 4% head-on like any lacquer,
 // dimming everything under it by what it reflects. It counts as specular light. Coat 0 leaves the
-// rest exactly as without it.
+// rest exactly as without it. Cloth (the Cloth shading model, decision 0026: BrdfCloth.h) has a sheen in
+// place of the specular lobe, marked by its coat (BRDF_CLOTH_COAT). Hair cards (the Hair Simple shading model, decision 0029:
+// BrdfHair.h) have a strand's two highlights there, marked the same way.
 //
 // Below a roughness of 0.05 a reflection lobe is a perfect mirror (BrdfMirror.h; sharp reflections,
 // 2026-10-15): it reflects only the exact mirror direction, so evaluating it towards any light
@@ -22,6 +24,8 @@
 #include <donut/shaders/brdf.hlsli>
 #include "surface/Transparent.hlsli"   // DielectricFresnel
 #include "BrdfMirror.h"
+#include "BrdfCloth.h"
+#include "BrdfHair.h"
 
 static const float c_Pi = 3.14159265;
 static const float c_MinRoughness = BRDF_MIN_ROUGHNESS;
@@ -47,7 +51,7 @@ struct BrdfSurface
     float3 specularF0;
     float  roughness;       // already BrdfRoughness'd (0: a mirror)
     float3 diffuseTransmission;   // Translucent: the light from behind that comes through (0: none)
-    float  coat;            // Clear Coat: 0 none to 1 full
+    float  coat;            // Clear Coat: 0 none to 1 full; BRDF_CLOTH_COAT: cloth (specularF0 its sheen's colour, roughness the sheen's); under -1.5: hair cards (BrdfHair.h)
     float  coatRoughness;   // already BrdfRoughness'd (0: a mirror)
     float  reflectFloor;    // the least chance sampling gives the reflection lobes (BrdfPrimaryReflectFloor at the camera's surface; else 0)
 };
@@ -59,9 +63,35 @@ float SchlickFresnel(float f0, float cosTheta)
     return f0 + (1 - f0) * pow(1 - saturate(cosTheta), 5);
 }
 
-// How much of the light the coat leaves for the layers under it (all of it without a coat).
+// A surface of fibres, cloth or hair cards: what they have in the reflection's place is spread wide, and the diffuse lobe's
+// directions find it.
+bool BrdfIsFibre(float coat)
+{
+    return coat < 0.0;
+}
+
+// How much of even light from the front cloth's sheen or a hair card's highlights send back.
+float3 BrdfFibreReflectance(BrdfSurface s)
+{
+    if (BrdfIsHair(s.coat))
+    {
+        const float2 share = BrdfHairReflectance(dot(BrdfHairAlong(s.normal, s.coat), s.viewDir));
+        return s.coatRoughness * share.x + s.specularF0 * share.y;
+    }
+    return s.specularF0 * BrdfClothReflectance(dot(s.normal, s.viewDir), s.roughness);
+}
+
+// How much of the light the coat, or cloth's sheen, leaves for the layers under it (all of it without
+// either).
 float BrdfCoatAttenuation(BrdfSurface s)
 {
+    if (BrdfIsCloth(s.coat))
+        return 1 - saturate(max(s.specularF0.r, max(s.specularF0.g, s.specularF0.b))) * BrdfClothReflectance(dot(s.normal, s.viewDir), s.roughness);
+    if (BrdfIsHair(s.coat))
+    {
+        const float3 highlights = BrdfFibreReflectance(s);
+        return 1 - saturate(max(highlights.r, max(highlights.g, highlights.b)));
+    }
     return 1 - s.coat * SchlickFresnel(c_CoatF0, dot(s.normal, s.viewDir));
 }
 
@@ -83,6 +113,23 @@ void BrdfEvaluateTimesCosLobes(BrdfSurface s, float3 L, out float3 diffuse, out 
         return;
     }
     diffuse = s.diffuseAlbedo / c_Pi * NdotL * under;
+    if (BrdfIsCloth(s.coat))
+    {
+        base = s.specularF0 * (BrdfClothSheen(saturate(dot(s.normal, normalize(L + s.viewDir))), NdotL, saturate(dot(s.normal, s.viewDir)), s.roughness) * NdotL);
+        return;
+    }
+    if (BrdfIsHair(s.coat))
+    {
+        const float3 along = BrdfHairAlong(s.normal, s.coat);
+        const float sinIn = dot(along, L), sinOut = dot(along, s.viewDir);
+        const float3 roundIn = L - along * sinIn, roundOut = s.viewDir - along * sinOut;
+        const float cosRound = clamp(dot(roundIn, roundOut) / sqrt(max(dot(roundIn, roundIn) * dot(roundOut, roundOut), 1e-10)), -1.0, 1.0);
+        const float2 both = BrdfHairHighlights(sinIn, sinOut, cosRound, s.roughness);
+        // (A strand is round, so its highlights don't fade as the card turns from the light: only at the very edge, so that
+        // there's no line where the light goes behind it.)
+        base = (s.coatRoughness * both.x + s.specularF0 * both.y) * saturate(4 * NdotL);
+        return;
+    }
     if (!BrdfIsMirror(s.roughness))
         base = GGX_times_NdotL(s.viewDir, L, s.normal, s.roughness, s.specularF0) * under;
     if (s.coat > 0 && !BrdfIsMirror(s.coatRoughness))
@@ -118,7 +165,7 @@ void BrdfSkyLightSplit(BrdfSurface s, float3 L, out float3 byLights, out float3 
 {
     float3 diffuse, base, coat;
     BrdfEvaluateTimesCosLobes(s, L, diffuse, base, coat);
-    const float kb = BrdfSkyBySampling(s.roughness);
+    const float kb = BrdfIsFibre(s.coat) ? 0.0 : BrdfSkyBySampling(s.roughness);   // (cloth's sheen, hair's highlights: wide, the lights' whole)
     const float kc = BrdfSkyBySampling(s.coatRoughness);
     bySampling = base * kb + coat * kc;
     byLights = diffuse + base * (1 - kb) + coat * (1 - kc);
@@ -131,9 +178,12 @@ float3 BrdfEvaluateTimesCos(BrdfSurface s, float3 L)
     return diffuse + specular;
 }
 
-// How often sampling picks the specular lobe over the diffuse one.
+// How often sampling picks the specular lobe over the diffuse one. (Never for cloth or hair cards: a
+// sheen is spread over the whole hemisphere, highlights widely, and the diffuse lobe's directions find them well.)
 float BrdfSpecularProbability(BrdfSurface s)
 {
+    if (BrdfIsFibre(s.coat))
+        return 0;
     float spec = Luminance(s.specularF0);
     float diff = Luminance(s.diffuseAlbedo) + Luminance(s.diffuseTransmission);
     return clamp(spec / max(spec + diff, 1e-6), 0.1, 0.9);
@@ -146,7 +196,8 @@ float BrdfTransmissionProbability(BrdfSurface s)
     const float trans = Luminance(s.diffuseTransmission);
     if (!(trans > 0))
         return 0;
-    const float diff = Luminance(s.diffuseAlbedo);
+    // (Cloth's sheen and hair's highlights share the diffuse lobe's directions.)
+    const float diff = Luminance(s.diffuseAlbedo) + (BrdfIsFibre(s.coat) ? Luminance(BrdfFibreReflectance(s)) : 0);
     return (1 - BrdfSpecularProbability(s)) * trans / max(trans + diff, 1e-6);
 }
 

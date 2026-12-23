@@ -868,15 +868,33 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
     surface.material.roughness = BrdfRoughness(hit.material.roughness);   // stored as shaded (0: a mirror): the denoisers see what we shade
     // (The coat dims with what mirrors or glass in front let through, as the rest does, but keeps
     // its colour: an approximation.)
-    surface.material.coat = hit.coat * saturate(Luminance(throughput));
-    surface.material.coatRoughness = BrdfRoughness(hit.coatRoughness);
+    surface.material.coat = BrdfIsFibre(hit.coat) ? hit.coat : hit.coat * saturate(Luminance(throughput));   // (cloth's and hair cards' mark, kept whole)
+    surface.material.coatRoughness = BrdfRoughness(hit.coatRoughness) * (BrdfIsHair(hit.coat) ? saturate(Luminance(throughput)) : 1.0);   // (hair cards: how strong a highlight)
     surface.primary = 1;   // (as the G-buffer's surfaces read back: LoadSurfaceFromGBuffer)
+
+    // (A strand of hair, decision 0029: the point on its axis, facing the camera across the way it runs, which is steadier
+    // from pixel to pixel than its tube's sides; rays of the plain passes leave from outside it, `lift`.)
+    const bool hair = hit.hair;
+    if (hair)
+    {
+        surface.worldPos = hit.position - hit.geometryNormal * (hit.frontFace ? 0.5 : -0.5) * hit.transmissionDistance;
+        const float3 facing = surface.viewDir - hit.transmission * dot(surface.viewDir, hit.transmission);
+        surface.normal = surface.geoNormal = dot(facing, facing) > 1e-8 ? normalize(facing) : surface.viewDir;
+        surface.lift = hit.transmissionDistance * 1.05;
+        surface.material.diffuseTransmission = 0.0;
+    }
 
     u_GBufferPosition[pixel] = float4(surface.worldPos, surface.viewDepth);
     u_GBufferNormal[pixel] = PackGBufferNormal(surface.normal, surface.lift, surface.material.roughness);
     u_GBufferDiffuse[pixel] = uint4(PackDiffuse(surface.material.diffuseAlbedo, surface.material.diffuseTransmission), PackNormal(surface.viewDir));
-    u_GBufferSpecular[pixel] = uint4(PackSpecular(surface.material.specularF0, surface.material.coat, surface.material.coatRoughness),
-        PackNormal(surface.geoNormal));
+    // (Skin, decision 0027: marked for its own pass, SkinLight.hlsl, with how far its light spreads. Not where all of
+    // that is within a pixel: too far away to see, a plain surface looks the same.)
+    const float skinReach = max(hit.transmission.r, max(hit.transmission.g, hit.transmission.b));
+    const bool skin = hit.skin && hit.frontFace && skinReach > SKIN_MIN_DISTANCE
+        && 8.0 * skinReach > 2.0 * travelled * cam.tanHalfFovY / g_Const.viewportSize.y;
+    u_GBufferSpecular[pixel] = uint4(hair ? PackSpecularHair(surface.material.specularF0, hit.transmission, hit.transmissionDistance, hit.scattering.x, hit.scattering.y)
+        : skin ? PackSpecularSkin(surface.material.specularF0, hit.transmission)
+        : PackSpecular(surface.material.specularF0, surface.material.coat, surface.material.coatRoughness), PackNormal(surface.geoNormal));
     u_Lighting[pixel] = float4(min(seen, 65504.0), 1);   // stay finite in 16-bit float
     u_ViewZ[pixel] = surface.viewDepth;
     // The denoiser rebuilds positions from depth, so it sees the reflected surface where it
@@ -885,7 +903,9 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
     const float3 apparentNormal = normalize(mul(toCamera, surface.normal));
     // (With a clear coat, the denoisers are told a roughness between the base's and the coat's, by
     // how much coat: a full lacquer's sharp reflections aren't blurred as the paint under it.)
-    const float denoiserRoughness = lerp(surface.material.roughness, surface.material.coatRoughness, surface.material.coat);
+    // (Cloth's sheen and hair's highlights have nothing sharp in them, whatever their roughness: fully rough to them.)
+    const float denoiserRoughness = BrdfIsFibre(surface.material.coat) ? 1.0
+        : lerp(surface.material.roughness, surface.material.coatRoughness, surface.material.coat);
     // The normal and the roughness as they are (world-space normal, w linear roughness): DLSS Ray Reconstruction's
     // guide, and RayDenoiser's.
     u_DlssNormalRoughness[pixel] = float4(apparentNormal, denoiserRoughness);
@@ -927,7 +947,7 @@ void PickPixelLight(uint2 pixel, PathSurface surface)
     // No BRDF ray from a rough surface (2026-11-13, LightingParameters.h: about 0.9 ms of the pass on
     // the RTX 5050; LIGHTING_TEST2_DI_BRDF_EVERYWHERE: from every surface). The count goes into the
     // samples' weights, so the light stays right on average either way.
-    const bool noBrdfRay = (g_Const.testFlags2 & LIGHTING_TEST2_DI_BRDF_EVERYWHERE) == 0 && surface.material.roughness > DI_BRDF_RAY_MAX_ROUGHNESS
+    const bool noBrdfRay = (g_Const.testFlags2 & LIGHTING_TEST2_DI_BRDF_EVERYWHERE) == 0 && (surface.material.roughness > DI_BRDF_RAY_MAX_ROUGHNESS || BrdfIsFibre(surface.material.coat))
         && !(surface.material.coat > 0.01);
     OwnCandidates candidates = OwnCandidatesFromSettings();
     if (noBrdfRay)

@@ -93,7 +93,7 @@ namespace ray
         const GameAssetUse use = FindGameAssets(*project, assets, options.useOf);
         std::vector<AssetRecord> packed;
         for (const AssetRecord& record : assets.Records())
-            if ((!options.usedOnly && record.file.empty()) || use.assets.count(record.guid))   // (the engine's own: only if used)
+            if ((!options.usedOnly && record.file.empty() && record.type != AssetType::Code) || use.assets.count(record.guid))   // (the engine's own: only if used)
                 packed.push_back(record);
         // Each texture's copy for how the game uses it (made now where missing).
         auto useOf = [&](const Guid& guid) {

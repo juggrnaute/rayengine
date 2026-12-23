@@ -54,18 +54,25 @@ namespace ray
         Compute,        // not a surface: GPU work of the project's own (decision 0024): kernels it lists,
                         // each a `void Name(ComputeInput input)` function run over a grid, on textures and
                         // buffers the engine keeps for it; used by a Compute Pass component
+        Hair,           // a strand of hair or fur (decision 0029)
+        HairSimple,     // hair cards: flat strips with strands painted on them (decision 0029)
+        Skin,           // light goes in and comes out somewhere else (decision 0027): skin, wax, marble
+        Cloth,          // fabric: a soft sheen in place of a reflection, light through thin ones (decision 0026)
+        Volume,         // not a surface: what is in the air at a point (decision 0025): how thick, what
+                        // colour, a glow; a `void Volume(VolumeInput input, inout VolumeOutput o)`
+                        // function; used by a Fog component's Shader
     };
 
     // How many 32-bit words a Clouds shader's block may take (its number, a spare word, then its
     // properties): the second half of the engine's block (EngineBlock.h, CLOUD_BLOCK_OFFSET).
     inline constexpr uint32_t kCloudBlockWords = 64;
 
-    // A model for a mesh's surface (Standard, Translucent, Transparent), not a sky's or clouds'.
+    // A model for a mesh's surface (Standard, Translucent, Cloth, Skin, Hair, HairSimple, Transparent), not a sky's or clouds'.
     inline bool IsSurfaceModel(ShadingModel model)
     {
         return model != ShadingModel::Sky && model != ShadingModel::Clouds && model != ShadingModel::Particles
             && model != ShadingModel::Decal && model != ShadingModel::Post && model != ShadingModel::SurfaceEffect
-            && model != ShadingModel::Compute;
+            && model != ShadingModel::Compute && model != ShadingModel::Volume;
     }
 
     // A [Preset] name for a field of the component a Particles shader sits on rather than one of the
@@ -226,9 +233,17 @@ namespace ray
         // nothing else, so the engine can work out each triangle's solid parts and holes ahead of time
         // from the texture (opacity micromaps). Empty: Opacity is something else, asked on every hit.
         std::string opacityTexture;
+        // `cutout from <Texture> or <Map>`: with <Map> set (a `channel` texture property), Opacity is its channel instead (a separate
+        // opacity map beside the colour's; Hair Simple, 2026-12-23).
+        std::string opacityMap;
         // `animated` on the [Shader] line (Sky and Clouds shaders): it changes with Time, so the sky is drawn
         // again every frame (otherwise only when something it depends on changes).
         bool animated = false;
+        // A Volume shader that gives light (its code sets `.emission`): a Volume component's needs a texture for it.
+        bool volumeGlows = false;
+        // And one that moves or changes by itself (its code reads the time, the wind or a compute pass's texture): a Volume component's is
+        // worked out again every frame, any other only when its box or settings change.
+        bool volumeMoves = false;
         // `atmosphere` on the [Shader] line (Sky shaders): it draws with the engine's Earth air
         // (SkyInput.atmosphere), made from its material's Haze and GroundColor properties (the
         // Directional Light's Sun Through Air uses the same air). Without it there's no atmosphere
@@ -274,6 +289,8 @@ namespace ray
         std::vector<ComputeTexture> computeTextures;
         std::vector<ComputeBuffer> computeBuffers;
         std::vector<ComputeKernel> kernels;
+        // Its text says TraceScene, or includes a file that might: the scene's objects are worked out for it.
+        bool traces = false;
         [[nodiscard]] const ComputeTexture* FindComputeTexture(std::string_view name) const;
         [[nodiscard]] const ComputeBuffer* FindComputeBuffer(std::string_view name) const;
         // A kernel's grid size and thread group (its `over`, `threads` and the resources' sizes; a

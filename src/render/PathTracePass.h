@@ -96,6 +96,9 @@ namespace ray
         bool testNoSkyDetail = false;          // a measurement: the Sky shader's SkyDetail (stars) not run
         bool testNoSurfaceEffect = false;      // a measurement: the scene's Surface Effect not run (surfaces as their own shaders leave them)
         bool testNoPostShader = false;        // a measurement: the project's Post Shader not run (the picture as the engine's effects leave it)
+        bool testNoVolumes = false;           // a measurement: no Volume filled, lit or drawn (decision 0025, step 2)
+        bool testNoVolumeShadows = false;     // and only their shadows on surfaces left out
+        bool testNoFogShader = false;         // a measurement: the Fog's own Shader not run (the even fog; decision 0025)
         bool testNoComputePasses = false;     // a measurement: the project's Compute Passes not run (what they made stays as it was)
         bool testNoUiTextures = false;        // a measurement: no Screen drawn into a texture (the textures' own pictures show)
         bool testNoDecals = false;            // a measurement: no decals drawn (the shaders told there are none)
@@ -109,6 +112,16 @@ namespace ray
         bool testFrostNotBlurred = false;     // frosted glass's blur not run: what it would blur, to look at (LightingPass.cpp's frost)
         bool testFrostReflectionWithGlass = false;   // LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS: frosted glass's reflection blurred with what's seen through it, as before 2026-12-20
         bool testFrostReadsEdges = false;     // LIGHTING_TEST2_FROST_READS_EDGES: frosted glass's blur reads the glass's edge pixels too, as before 2026-12-20
+        // The scene has skin (decision 0027): its diffuse light has a pass of its own (SkinLight.hlsl). testSkinPlain,
+        // a measurement: that pass not run, skin drawn as the plain surface the other passes light.
+        bool skin = false;
+        bool testSkinPlain = false;
+        // And hair (decision 0029): all its light has a pass of its own (HairLight.hlsl). testHairPlain: not run;
+        // testHairFew: its light followed through 4 strands instead of 20.
+        bool hair = false;
+        bool testHairPlain = false;
+        bool testHairFew = false;
+        bool waitForOwnPasses = false;   // (headless: the first frame with skin or hair waits for its shader)
         bool testFrostEachFrame = false;      // LIGHTING_TEST2_FROST_EACH_FRAME: frosted glass's width from each frame alone, as before 2026-12-13
         // The training-data capture's targets (src/capture/Capture.cpp): the camera's jitter within a
         // pixel even with no DLSS-RR, so frames added up are anti-aliased.
@@ -171,6 +184,14 @@ namespace ray
         // Sharp particles in mirrors and through glass and water (P6): this frame's shapes
         // (ParticlePass::Shapes), over particlePool and particleChunks. Null: none this frame.
         nvrhi::rt::IAccelStruct* particleShapes = nullptr;
+        // The scene's Volumes (decision 0025, step 2; render/VolumePass): how many, their boxes, their texture, their glow's and each
+        // one's thickest cell; `volumesVersion` changes with what's in them. 0: none (the rest are then stand-ins).
+        uint32_t volumeCount = 0;
+        nvrhi::IBuffer* volumeBoxes = nullptr;
+        nvrhi::ITexture* volumeShape = nullptr;
+        nvrhi::ITexture* volumeGlow = nullptr;
+        nvrhi::IBuffer* volumeMost = nullptr;
+        uint64_t volumesVersion = 0;
         // The Reference renderer's smoke (P5d): the smoke's volume (FogPass::FillSmoke, over
         // particleSmokeOrigin, Cells and Cell) and its thickest cell (FogPass::SmokeMost). Null: none.
         nvrhi::ITexture* smokeVolume = nullptr;
@@ -181,11 +202,16 @@ namespace ray
         // Each one's part of its entity, for matching lights between lists (LightRemap.h); empty, or
         // shorter: a Point Light's or Spot Light's own. Particle lights (P2b) number theirs.
         std::vector<uint32_t> localLightParts;
-        // Particle lights (particles P2b): the last `particleLightCount` of `localLights` are placeholders
-        // the particles write each frame on the GPU (render/ParticlePass::WriteLights), given the light
-        // buffer and their first light's number; the power table is made again after.
-        uint32_t particleLightCount = 0;
-        std::function<void(nvrhi::ICommandList*, nvrhi::IBuffer*, uint32_t)> writeParticleLights;
+        // Glows as lights: the last of `localLights` are placeholders written each frame on the GPU, given the light buffer
+        // and their first light's number: the particles' (P2b, ParticlePass::WriteLights), then the Volumes' (decision 0025,
+        // VolumePass::WriteLights), in this order. The power table is made again after.
+        struct GlowLights
+        {
+            const char* row = "";   // its row in Stats
+            uint32_t count = 0;
+            std::function<void(nvrhi::ICommandList*, nvrhi::IBuffer*, uint32_t)> write;
+        };
+        std::vector<GlowLights> glowLights;
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
@@ -325,6 +351,10 @@ namespace ray
         // Smoke (P5d): as bound, and as last traced (a change starts the picture over).
         const nvrhi::ITexture* m_boundSmokeVolume = nullptr;
         const nvrhi::IBuffer* m_boundSmokeMost = nullptr;
+        const nvrhi::ITexture* m_boundVolumeShape = nullptr;   // (the Volumes': decision 0025, step 2)
+        const nvrhi::ITexture* m_boundVolumeGlow = nullptr;
+        nvrhi::BufferHandle m_noVolumeBoxes;
+        uint64_t m_lastVolumesVersion = 0;
         nvrhi::TextureHandle m_noSmoke;
         nvrhi::SamplerHandle m_smokeSampler;
         bool m_lastSmoke = false;

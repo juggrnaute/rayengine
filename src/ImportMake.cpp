@@ -127,7 +127,7 @@ namespace ray
         const fs::path p(path);
         const std::string ext = Lower(p.extension().string());
         const std::string stem = Lower(p.stem().string());
-        if (ext == ".fbx" || ext == ".gltf" || ext == ".glb")
+        if (ext == ".fbx" || ext == ".gltf" || ext == ".glb" || ext == ".hair")
             return ImportFileKind::Mesh;
         if (ext == ".bin")
             return ImportFileKind::MeshBuffer;

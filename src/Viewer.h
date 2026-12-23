@@ -429,9 +429,9 @@ namespace ray
         [[nodiscard]] std::string AssetPath(const Guid& guid) const;
         // The open project's folder (empty without a project), e.g. for the editor's layout file.
         [[nodiscard]] std::filesystem::path ProjectFolder() const;
-        // The project's code (gameplay G2, play/): its Code/ folder built when the project opens and
+        // The project's code (gameplay G2, play/): its .cpp and .h files in Assets, built when the project opens and
         // the library loaded before the prefabs are read (so its components are known). Saving a
-        // file under Code/ builds it again and swaps the new library in (G4; a build with errors
+        // file of it builds it again and swaps the new library in (G4; a build with errors
         // leaves the old code running). The build's output goes to the Console.
         [[nodiscard]] bool HasCode() const;
         [[nodiscard]] bool CodeLoaded() const { return m_gameCode && m_gameCode->Loaded(); }
@@ -443,8 +443,6 @@ namespace ray
         // Changes whenever the code is loaded or reloaded.
         [[nodiscard]] uint64_t CodeVersion() const { return m_codeVersion; }
         void BuildCode();
-        // Makes the project's Code/ folder (its CMake file and an example) and builds it.
-        bool CreateCodeFolder(std::string& error);
         // AGENTS.md in the project (agents plan A1): made if `create`, else only its "This machine"
         // section refreshed if there is one.
         bool WriteAgentGuide(bool create, std::string& error);
@@ -1029,12 +1027,13 @@ namespace ray
         // Loads the library (`atLoad`: while the project opens, before the prefabs are read), in
         // place of the one loaded (gameplay G4: rebuilding while the editor runs).
         void ReloadCode(const std::filesystem::path& library, bool atLoad);
-        // Watches the Code folder: a save builds (and then reloads) the code.
+        // Watches the code files: a save builds (and then reloads) the code.
         void WatchCode(float elapsedSeconds);
-        uint64_t m_codeSignature = 0;
-        float m_codeWatchTimer = 0.f;
         double m_codeClock = 0.0;
         double m_codeChangedAt = 0.0;
+        mutable bool m_hasCode = false;            // (HasCode, worked out once a version of the assets)
+        mutable uint64_t m_hasCodeVersion = UINT64_MAX;
+        mutable size_t m_hasCodeCount = 0;
         bool m_codeDirty = false;
         uint64_t m_codeVersion = 0;
         bool m_shadersDirty = false;
@@ -1057,6 +1056,7 @@ namespace ray
         bool m_shaderLoading = false;
         std::optional<ShaderBuildResult> m_shaderLoadResult;
         std::optional<ShaderBuildResult> m_pendingShaderLoad;   // found compiled at start: loaded once the scene is open
+        FogPass::ShaderPipelines m_loadedFog;
         PreparedPipeline m_loadedCamera, m_loadedPath, m_loadedReference;
         std::chrono::steady_clock::time_point m_shaderWorkStart;   // the compile's, then the loading's
         bool m_compilingReference = false;                          // this compile has the reference's passes
@@ -1205,6 +1205,10 @@ namespace ray
         // Simulates this frame's particles (`dt` seconds on) for the camera at `camera`.
         // Glowing particles as lights (P2b): places in the light list for this frame's emitters that light.
         void AddParticleLights(const std::vector<EmitterSeen>& running, const ParticlePlan& plan);
+        // `count` places at the end of the light list for `entity`'s glow, numbered from `part` (matched between lists by both), and the
+        // glowing Volumes' (decision 0025, step 3).
+        void AddGlowLights(uint64_t entity, uint32_t count, uint32_t part);
+        void AddVolumeLights();
         // (The scene Wind's values from the engine block: the smoke's volume follows where it carries them.)
         void SimulateParticles(const donut::math::float3& camera, float dt, float time, const SurfaceBlock& engineBlock,
             const donut::math::float3& windDirection, float windStrength, float gustStrength, float windTurbulence);
@@ -1586,6 +1590,9 @@ namespace ray
         // A project's own full-screen effect (post shaders): the pass, and the first Post Shader
         // component's shader number (-1: none) and settings as a property block.
         std::unique_ptr<class PostShaderPass> m_postShader;
+        // The scene's Volumes (decision 0025, step 2): filled each frame, and their shaders as last resolved.
+        std::unique_ptr<class VolumePass> m_volumes;
+        void UpdateVolumes(const CameraState& camera, const SurfaceBlock& engine);
         struct PostShaderLook
         {
             bool made = false;
@@ -1596,6 +1603,9 @@ namespace ray
             SurfaceBlock block{};
         };
         PostShaderLook m_postShaderLook;
+        std::unordered_map<uint64_t, PostShaderLook> m_volumeLooks;   // by entity
+        float m_volumeReach = 0.f;       // the fog's grid's reach made for them, held steady
+        bool m_warnedVolumes = false;
         const PostShaderLook& ResolvePostShader();
         // A shader's settings as its property block (its textures loaded): a Post Shader's, a Compute Pass's.
         // `what` names the component in warnings.
@@ -1613,12 +1623,22 @@ namespace ray
         void RunComputePasses(uint32_t renderWidth, uint32_t renderHeight, uint32_t outputWidth, uint32_t outputHeight,
             const donut::math::float3& camera, float time, float deltaTime, const SurfaceBlock& engine);
         void RunComputeStage(ComputeFrame frame);
+        // By instance, as the instance list is now: its object and what it hangs under, for TraceScene.
+        nvrhi::IBuffer* ComputeObjects();
+        nvrhi::BufferHandle m_computeObjects;
+        const GpuScene* m_computeObjectsScene = nullptr;
+        uint64_t m_computeObjectsVersion = 0;
         // The scene's Surface Effect (surface effects, 2026-11-26): the first Surface Effect component
         // that is on, its shader's number and settings as the block every pass that shades surfaces
         // reads after the engine's (kSurfaceEffectOffset); no effect: NoSurfaceEffectBlock.
         PostShaderLook m_surfaceEffectLook;
         const PostShaderLook& ResolveSurfaceEffect();
         SurfaceBlock m_surfaceEffectWritten = NoSurfaceEffectBlock();
+        // The Fog's own Shader (decision 0025), the same way; `fog`: the one that counts, null with none.
+        // Its block at kVolumeBlockOffset, as last written: the reference tracer starts again when it changes.
+        PostShaderLook m_fogLook;
+        const PostShaderLook& ResolveFogShader(const HeightFog* fog);
+        SurfaceBlock m_fogBlockWritten{};
         // The Sky's block as last written to the scene's buffer (kSkyBlockOffset): the reference tracer
         // starts again when it changes.
         SurfaceBlock m_skyDetailWritten = NoSkyDetailBlock();

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "project/LicenseReport.h"
+#include "project/Addons.h"
 #include "project/AssetMeta.h"
 #include "project/ThirdParty.h"
 
@@ -18,6 +19,17 @@ namespace ray
             || type == AssetType::Lookup;
     }
 
+    static AssetSource AddonSource(const AddonInfo& info)
+    {
+        AssetSource source;
+        source.assetName = info.name;
+        source.author = info.author;
+        source.license = info.license;
+        source.link = info.link;
+        source.attribution = info.credit;
+        return source;
+    }
+
     LicenseReport MakeLicenseReport(const fs::path& assetsFolder, const AssetDatabase& assets, const std::unordered_set<Guid>* only)
     {
         // The files counted: an object of a split file is its file.
@@ -31,13 +43,21 @@ namespace ray
 
         LicenseReport report;
         std::vector<LicenseGroup> groups;
+        const std::vector<Addon> addons = ListAddons(assetsFolder, assets);
         for (const auto& [path, guid] : assets.Paths())
         {
             const AssetRecord* record = assets.Find(guid);
             if (!record || !record->object.empty() || IsEngineAssetPath(path) || (only && !wanted.count(guid)))
                 continue;
             AssetSource source;
-            if (!ReadMetaSource(MetaPathFor(assetsFolder / FromUtf8(path)), source))
+            bool known = ReadMetaSource(MetaPathFor(assetsFolder / FromUtf8(path)), source);
+            // An add-on's file with no source of its own: the add-on's.
+            if (const Addon* addon = known ? nullptr : AddonOf(addons, path); addon && record->type != AssetType::Other)
+            {
+                source = AddonSource(addon->info);
+                known = true;
+            }
+            if (!known)
             {
                 if (WantsSource(record->type))
                     report.unrecorded.push_back(path);
@@ -65,6 +85,11 @@ namespace ray
             }
             group->paths.push_back(path);   // (Paths() is sorted)
         }
+        // An add-on's code is in every game the project builds, whichever of its assets are used.
+        for (const Addon& addon : addons)
+            if (const AssetSource source = AddonSource(addon.info); addon.code
+                && std::none_of(groups.begin(), groups.end(), [&](const LicenseGroup& g) { return g.source == source; }))
+                groups.push_back({ source, { addon.folder + "/" + kAddonFileName } });
         std::sort(groups.begin(), groups.end(), [](const LicenseGroup& a, const LicenseGroup& b) {
             if (a.source.assetName != b.source.assetName)
                 return a.source.assetName < b.source.assetName;

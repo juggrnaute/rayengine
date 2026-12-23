@@ -453,7 +453,10 @@ switches for measuring, never remembered between runs (so none is left on by mis
   the same as beside the glass, and in a mirror it has the sky's light too.
   **Frosted Sky Blurred Widest**: the sky seen through frosted glass is
   blurred as wide as the blur goes, as before 2026-11-12 (through slightly rough glass, vertical
-  streaks where it met the far trees); normally as blurred as far scenery is. **Sky and Deep Water Held
+  streaks where it met the far trees); normally as blurred as far scenery is. **Skin Drawn Plain**: skin's own light isn't worked
+  out, so skin draws as a plain surface of the same colour (the Skin light row in Stats is what it costs, there only while the scene has
+  a material on the Skin model). **Hair Drawn Plain**: the same for hair (the Hair light row). **Hair's Light Stops After 4 Strands**:
+  real time follows light through 4 strands of hair instead of up to 20, which is cheaper, and too dark in fair hair. **Sky and Deep Water Held
   Still**: the sky's motion, and that of water or glass with nothing behind it, read as none, as before 2026-12-13
   (with RayDenoiser, a deep sea's waves and the sun's glint smeared as the camera moved); normally the sky moves as
   a direction and such water as its surface. **Frosted Glass's Width
@@ -524,6 +527,10 @@ switches for measuring, never remembered between runs (so none is left on by mis
     (Primary rays; Layer: shade for reflections): it has no row of its own. Nothing to see with Stars at 0.
   - **No Post Shader**: a measurement: the project's own full-screen effect (a Post Shader
     component; the shader guide, "Post shaders") isn't run. The "Post shader" row with it on and off.
+  - **No Volumes** and **No Volume Shadows**: measurements: Volumes aren't filled, lit or drawn; or are, but no longer
+    shadow surfaces.
+  - **No Fog Shader**: a measurement: the Fog's own Shader (the shader guide, "Volume shaders") isn't run: the
+    even fog. The "Fog: its shader" row, and "Fog: light (froxel grid)", with it on and off.
   - **No Compute Passes**: a measurement: the project's own GPU work (Compute Pass components; the shader
     guide, "Compute shaders") isn't run; what they last made stays as it was. Their "Compute:" rows with it
     on and off.
@@ -647,19 +654,16 @@ through everything (no collision). Use it for building a scene as well as for lo
 
 ## The project's code
 
-The project's code (`docs/code.md`) is the Explorer's **Code** folder, between Assets and Engine.
-Right-click it:
-- **Create > Component**
-- **Open in Visual Studio** (the solution the build made, with the engine's headers set up)
-- **Build** (by hand; the Console shows the build's messages, and a build that works is loaded at
-  once)
-- **Show in Explorer**
-- **Create Code Folder**, in a project without one (new projects come with it).
+The project's code (`docs/code.md`) is its `.cpp` and `.h` files, anywhere in Assets.
+- **Create > Component**, in any folder's right-click menu, asks for a name and makes `<Name>.cpp` there, a component
+  and its system ready to fill in.
+- Right-click a code file, or Assets: **Open in Visual Studio** (all the project's code, with the engine's headers set
+  up) and **Build Code** (by hand; the Console shows the build's messages, and a build that works is loaded at once).
 
-Hovering over Code says whether the code is loaded and what it has ("Loaded: 3 components, 2
+A code file's Inspector says whether the code is loaded and what it has ("Loaded: 3 components, 2
 systems"). The code is built every time the project opens, before the scene loads (the loading
 screen says "Building the project's code"; if that build fails, the last one that worked is used),
-and again whenever a file under `Code/` is saved.
+and again whenever a code file is saved.
 
 A project's components show in the Inspector like the engine's: numbers, switches, colours and
 positions as usual; a prefab or scene field (`ray::PrefabRef`, `ray::SceneRef`) as a picker, which
@@ -1601,7 +1605,7 @@ fraction of near grass (Widen Up To 1 turns that off).
   has one, white on an Empty and blue on a prefab instance (whose name is blue too):
   - Static Mesh a wireframe box, Camera a video camera;
   - Directional Light a sun, Point Light a light bulb, Spot Light a flashlight;
-  - Sky, Clouds, Fog and Wind (the Atmosphere group) all a cloud (one object usually holds them all), Water waves, Terrain a
+  - Sky, Clouds, Fog and Wind (the Atmosphere group) all a cloud (one object usually holds them all), and so a Volume, Water waves, Terrain a
     mountain;
   - Particle Emitter a flame, Decal a sticker; Sound Source a speaker, Sound Listener an ear;
   - every post effect sliders, every UI component a screen with a pointer;
@@ -1647,6 +1651,18 @@ fraction of near grass (Widen Up To 1 turns that off).
   Post Processing**: an Empty with how the camera sees it (Exposure, Tone Mapping and Bloom, at their
   defaults; the other post effects are added to it). Two objects, not one (until 2026-11-18, one
   Settings), so the world's settings and the camera's are found apart.
+- **Create > Volume** (2026-12-23): an Empty with a **Volume** component: a box of mist, smoke or glow, filled by its **Shader** (the
+  engine's Mist to start with; the shader guide, "Volume shaders"). Position, Rotation and Scale are the box's.
+  - **Color** and **Density** (per metre: at 0.5 you see about 2 m into it), **Edge Fade** (how far in from its sides it thins away),
+    **Detail** (cells along its longest side: 48, 96 or 128), **Max Distance**, and **Lights the Scene** (on: a shader's glow
+    lights what's round it, with shadows; off: it's only seen). Under them the Inspector says how big the
+    box is and how big its cells are, and when they're too coarse to show shapes.
+  - **Seeing the box:** every Volume in the Scene view has a faint purple outline; click an edge of it to select it. Selected, it's
+    brighter, with a dashed inner box where Edge Fade ends and it's at full strength. No outlines while playing, in screenshots or
+    in built games.
+  - At most 8 show at once, those in view first and then the nearest; the Console says when there are more.
+  - View > Debug > Measurements > **No Volumes** and **No Volume Shadows** switch them off to compare. Their shaders' cost is the Stats
+    row "Volumes (their shaders)"; making their glow into lights, "Volumes (lights)"; drawing them is in Composite.
 - **Create > Decal**: an Empty with a **Decal** component: a box that puts its material on the
   surfaces inside it (dirt, grime, a stain, a painted mark), along the way the object faces (its
   +Z). The project's `M_Decal` is on it when the project has one (a new project does); otherwise
@@ -1701,8 +1717,7 @@ fraction of near grass (Widen Up To 1 turns that off).
   **Weather** (since 2026-11-26: a Weather object with its Rain, Snow and Lightning under it, each
   dragged into its field; its **Atmosphere** is filled in with the scene's object that has Clouds,
   which also needs a Surface Effect, Fog and Wind; with none, drag yours in). Each
-  does the recipe's steps: it writes the recipe's code into the project's `Code` folder (making the
-  folder if there isn't one; a file of that name already there is kept as it is), waits while the
+  does the recipe's steps: it writes the recipe's code into the project's `Assets/Code` folder (a file of that name already there is kept as it is), waits while the
   code builds (the Console says so; the item is greyed meanwhile), then makes the recipe's objects in
   the scene, as plain Empties with their components (no prefab: drag the top one into the Explorer to
   make one if you want), every field the recipe says to drag in already filled, all one undo step:
@@ -1924,7 +1939,7 @@ fraction of near grass (Widen Up To 1 turns that off).
   others in this guide, such as Collider, Rigidbody, Character and Camera); a type every selected
   instance already has is greyed. They're in groups, each under a grey header, in this order:
   **Rendering** (Static Mesh, Materials, Camera), **Lights**, **Atmosphere** (Sky, Clouds, Fog,
-  Wind), **Environment** (Water, Terrain), **Effects** (Particle Emitter, Decal), **Post Processing** (in the order the
+  Wind), **Environment** (Water, Terrain), **Effects** (Particle Emitter, Decal, Volume), **Post Processing** (in the order the
   effects run), **Physics** (Collider, Rigidbody, Character), **Animation** (Animator, Socket) and
   **UI**, then **Project**: the components the project's own code makes (`docs/code.md`); the list scrolls. A **Search** field at its top takes typing at once: only the names
   holding what's typed show (any case), as one list with each one's group in grey on its right, and
@@ -2061,7 +2076,7 @@ The asset browser.
   snowy mountain, coral), prefab (stacked boxes, blue as prefab names are), material (a sphere with a
   shine), texture (a picture), mesh (a wireframe box; a figure for a file with animations), sound (a
   speaker), script (a file with code brackets: `.cpp`, `.h`), text (a page: `.txt`, `.md`, `.json`,
-  licences), shader (a square with sparkles), folder (white; shaded inside when it holds something; the Code folder and its files too),
+  licences), shader (a square with sparkles), folder (white; shaded inside when it holds something; code files too),
   theme (a palette), font (a T). A file the
   engine doesn't use and isn't text or code has none. The asset Inspector shows the same icon before
   the asset's name. The icons are Lucide's (ISC licence, in the licenses folder) and two drawn in
@@ -2093,25 +2108,23 @@ The asset browser.
 - **Create > Shader**: a copy of Standard to start from, its name ready to type; the shader's name
   in the Shader list follows its file name (on rename and duplicate too). Saving a shader compiles
   it (`docs/shaders.md`, "Hot reload and errors").
-- **Code**, between Assets and Engine: the project's code files (`.cpp`, `.h`) as a tree, read again
-  every second. Double-click opens a file (in the program Windows uses for it: Visual Studio once
-  it's set up). Right-click: **Create > Component** (asks for a name: a file `<Name>.cpp` with a
-  component and its system ready to fill in, opened), **Open in Visual Studio**, **Build**, **Show
-  in Explorer**, **Rename** and **Delete** (asks first; can't be undone). Code files have no `.meta`
-  files, and saving one doesn't make the engine re-check the assets. Without a Code folder,
-  right-click > **Create Code Folder**. See "The project's code".
+- **Code files** (`.cpp`, `.h`) are assets like the rest: moved, renamed, duplicated and deleted the same way.
+  Double-click opens one (in the program Windows uses for it: Visual Studio once it's set up). **Create >
+  Component** makes one. See "The project's code".
+- **Add-ons**: drop an add-on's folder or `.zip` anywhere on the editor to install or update it (`docs/assets.md`,
+  "Add-ons"). A window says who made it, its license and whether it has code before anything is copied. It goes into a
+  folder of its own in Assets, whose Inspector says what it is.
 - **Engine > Meshes**, below Assets: the engine's own Cube and Sphere, the same in every project,
   read-only (no rename, move, duplicate or delete; their right-click menu says so). Drag one onto a
   Static Mesh's Mesh; set its materials on the object (its Materials), not on the mesh.
 - **Engine > Shaders**, below Assets: the engine's own shaders, read-only. Click one to see it in
   the Inspector (its properties, **Open (read-only)**, **Copy to Assets**); double-click reads one;
-  right-click > **Copy to Assets** puts your own copy in `Assets/Shaders/`. Files under **Code** are
-  selected and shown in the Inspector the same way (their path and **Open**); **Delete** (the key) asks
-  first and sends them to the Recycle Bin, as right-click > Delete does.
+  right-click > **Copy to Assets** puts your own copy in `Assets/Shaders/`.
 - **Drag files in from Windows Explorer**: a small **Import** popup asks first: **Just Copy** (copied
   into the folder under the mouse, as before) or **Open Import Assistant** (copied into
   `Assets/Packages/`, then the Assistant opens on them: see "Import Assistant"); **Always just copy**
-  stops asking (File > **Ask When Files Are Dropped** turns it back on). **Into a folder whose files all
+  stops asking (File > **Ask When Files Are Dropped** turns it back on). With C++ code among the files it always
+  asks, and says so: code in Assets is built and run. **Into a folder whose files all
   share one source** (`docs/assets.md`, "Where an asset came from"), the popup offers it instead: "The
   files already in this folder share a source: Ruins Kit, CC BY. Is it theirs too?" **Use It** (copied
   in with it), **Edit First** (copied in, then the source window, filled in with it, to change before

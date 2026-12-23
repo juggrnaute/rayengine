@@ -33,6 +33,8 @@ static const uint OUT_FRONT_FACE = 1u;       // (in `flags`, out)
 static const uint OUT_TRANSPARENT = 2u;
 static const uint OUT_THIN = 4u;
 static const uint OUT_SIMULATED = 8u;
+static const uint OUT_SKIN = 16u;
+static const uint OUT_HAIR = 32u;
 struct [raypayload] CameraPayload
 {
     uint mode PAYLOAD_MODE;              // MODE_*, and the water's skipped parts (s_OceanSkip) from bit 16
@@ -106,6 +108,8 @@ TracedSurface TracedFromPayload(CameraPayload p)
     hit.transparent = (p.flags & OUT_TRANSPARENT) != 0;
     hit.thin = (p.flags & OUT_THIN) != 0;
     hit.simulated = (p.flags & OUT_SIMULATED) != 0;
+    hit.skin = (p.flags & OUT_SKIN) != 0;
+    hit.hair = (p.flags & OUT_HAIR) != 0;
     hit.ior = throughIor.w;
     hit.transmission = throughIor.xyz;
     hit.transmissionDistance = scatteringDistance.w;
@@ -309,7 +313,8 @@ CameraPayload ClosestHitWithShader(CameraPayload p, float2 barycentrics, uint sh
     objectPos = PreviousObjectPosition(InstanceID(), GeometryIndex(), PrimitiveIndex(), barycentrics, objectPos);
     p.prevPosition = mul(t_Instances[InstanceID()].prevTransform, float4(objectPos, 1.0));
     p.flags = (hit.frontFace ? OUT_FRONT_FACE : 0u) | (hit.transparent ? OUT_TRANSPARENT : 0u)
-        | (hit.thin ? OUT_THIN : 0u) | (hit.simulated ? OUT_SIMULATED : 0u);
+        | (hit.thin ? OUT_THIN : 0u) | (hit.simulated ? OUT_SIMULATED : 0u) | (hit.skin ? OUT_SKIN : 0u)
+        | (hit.hair ? OUT_HAIR : 0u);
     p.position = hit.position;
     p.geometryNormal = PackUnitVector(hit.geometryNormal);
     p.shadingNormal = PackUnitVector(hit.shadingNormal);

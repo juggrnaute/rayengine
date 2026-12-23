@@ -20,6 +20,8 @@
 #include "LocalLights.h"
 #include "LightPick.h"
 #include "SkyParameters.h"
+#include "SkinCurve.h"
+#include "HairPack.h"
 #include "lighting/Random.hlsli"
 
 // ---- Resources (shared by all the lighting passes) -------------------------------------
@@ -280,11 +282,46 @@ uint3 PackSpecular(float3 f0, float coat, float coatRoughness)
                  f32tof16(coatRoughness));
 }
 
+// The same for skin (decision 0027), which has no coat: how far its light spreads for each colour, in the
+// coat's place and in the 16 bits above the coat's roughness, whose highest says skin or hair (0 for every other surface)
+// and whose next says which.
+uint3 PackSpecularSkin(float3 f0, float3 distances)
+{
+    const uint bits = SkinPackDistance(distances.r) | (SkinPackDistance(distances.g) << 10) | (SkinPackDistance(distances.b) << 20);
+    return uint3(f32tof16(f0.r) | (f32tof16(f0.g) << 16), f32tof16(f0.b) | (bits << 16), (bits & 0x3FFF0000u) | 0x80000000u);
+}
+
+bool UnpackSkin(uint3 packed, out float3 distances)
+{
+    const uint bits = (packed.y >> 16) | (packed.z & 0x3FFF0000u);
+    distances = float3(SkinUnpackDistance(bits), SkinUnpackDistance(bits >> 10), SkinUnpackDistance(bits >> 20));
+    return (packed.z & 0xC0000000u) == 0x80000000u;
+}
+
+// The same for hair (decision 0029), and in the coat roughness' 16 bits: HairPack.h.
+uint3 PackSpecularHair(float3 f0, float3 along, float radius, float around, float tilt)
+{
+    const uint bits = HairPackWay(along) | (HairPackShare(around, 63.0) << 24);   // 30 bits
+    const uint more = HairPackRadius(radius) | (HairPackShare(tilt / HAIR_PACK_MOST_TILT, 63.0) << 10);
+    return uint3(f32tof16(f0.r) | (f32tof16(f0.g) << 16), f32tof16(f0.b) | (bits << 16), (bits & 0x3FFF0000u) | 0xC0000000u | more);
+}
+
+bool UnpackHair(uint3 packed, out float3 along, out float radius, out float around, out float tilt)
+{
+    const uint bits = (packed.y >> 16) | (packed.z & 0x3FFF0000u);
+    along = HairUnpackWay(bits);
+    around = float((bits >> 24) & 63u) / 63.0;
+    radius = HairUnpackRadius(packed.z);
+    tilt = float((packed.z >> 10) & 63u) / 63.0 * HAIR_PACK_MOST_TILT;
+    return (packed.z & 0xC0000000u) == 0xC0000000u;
+}
+
 void UnpackSpecular(uint3 packed, out float3 f0, out float coat, out float coatRoughness)
 {
     f0 = float3(f16tof32(packed.x), f16tof32(packed.x >> 16), f16tof32(packed.y));
-    coat = f16tof32(packed.y >> 16);
-    coatRoughness = f16tof32(packed.z);
+    const bool marked = (packed.z & 0x80000000u) != 0u;   // (skin or hair: PackSpecularSkin, PackSpecularHair)
+    coat = marked ? 0.0 : f16tof32(packed.y >> 16);
+    coatRoughness = marked ? 0.0 : f16tof32(packed.z);
 }
 
 // Packs a unit vector into 32 bits (two 16-bit halves of an octahedral encoding).
@@ -313,7 +350,7 @@ struct PathMaterial
     float3 specularF0;
     float  roughness;
     float3 diffuseTransmission;   // Translucent: light from behind that comes through (0 otherwise)
-    float  coat;                  // Standard's Clear Coat (S6): 0 none
+    float  coat;                  // Standard's Clear Coat (S6): 0 none; BRDF_CLOTH_COAT: cloth; under -1.5: hair cards (BrdfHair.h)
     float  coatRoughness;         // BrdfRoughness'd (0: a mirror)
 };
 
@@ -400,7 +437,7 @@ PathMaterial PathGetMaterial(PathSurface surface) { return surface.material; }
 float3 PathGetSurfaceNormal(PathSurface surface) { return surface.normal; }
 float PathGetSurfaceLinearDepth(PathSurface surface) { return surface.viewDepth; }
 float3 PathGetSurfaceViewDir(PathSurface surface) { return surface.viewDir; }
-float PathGetSurfaceRoughness(PathSurface surface) { return surface.material.roughness; }
+float PathGetSurfaceRoughness(PathSurface surface) { return BrdfIsFibre(surface.material.coat) ? 1.0 : surface.material.roughness; }   // (cloth and hair cards scatter every way)
 void PathSetSurfaceNormal(inout PathSurface surface, float3 normal) { surface.normal = normal; }
 void PathSetSurfaceWorldPos(inout PathSurface surface, float3 worldPos) { surface.worldPos = worldPos; }
 
@@ -814,18 +851,32 @@ float PathEvaluateLocalLightSourcePdf(uint lightIndex)
     return LocalLightPickProbability(lightIndex);
 }
 
+// ---- Volumes (decision 0025, step 2) ------------------------------------------------------
+#define VOLUME_BOXES_REGISTER t38
+#define VOLUME_SHAPE_REGISTER t39
+#define VOLUME_GLOW_REGISTER t40
+#define VOLUME_SAMPLER s_FogLinear
+#include "fog/VolumeBoxes.hlsli"
+
 // ---- Smoke's shadows (particles P3b) ------------------------------------------------------
 // How much of the light along the ray from `origin` (unit `dir`) over (0, `tMax`) gets through the
 // smoke's volume (soft particles' smoke, filled this frame before the surfaces' light: LightingPass):
 // the ray's stretch inside the volume's box, looked at every two cells or so (4 to 16 looks), from
 // a start that moves with the ray's origin and the frame (the denoisers smooth the grain). 1 where
 // the ray misses the box: a light ray costs a box test while there's smoke, the looks only through it.
+// And the Volumes' shadows, the same way: a box test each, the looks only through those it meets.
 static bool s_SmokeShadows = true;   // (false: visibility checks that ask only whether any light gets through)
 
 float SmokeShadow(float3 origin, float3 dir, float tMax)
 {
-    if (g_Const.smokeShadows == 0u || !s_SmokeShadows)
+    if ((g_Const.smokeShadows | g_Const.volumeShadows) == 0u || !s_SmokeShadows)
         return 1.0;
+    uint hash = asuint(origin.x) * 73856093u ^ asuint(origin.y) * 19349663u ^ asuint(origin.z) * 83492791u ^ g_Const.frameIndex * 2654435761u;
+    hash = (hash ^ (hash >> 16)) * 2246822519u;
+    const float jitter = float(hash >> 8) * (1.0 / 16777216.0);
+    const float volumes = g_Const.volumeShadows == 0u ? 1.0 : VolumesThrough(g_Const.volumeShadows, origin, dir, tMax, 16u, jitter);
+    if (g_Const.smokeShadows == 0u)
+        return volumes;
     const float3 size = g_Const.smokeCell * float(g_Const.smokeCells);
     const float3 inv = 1.0 / select(abs(dir) > 1e-8, dir, 1e-8);
     const float3 tA = (g_Const.smokeOrigin - origin) * inv;
@@ -835,20 +886,17 @@ float SmokeShadow(float3 origin, float3 dir, float tMax)
     const float enter = max(max(low.x, max(low.y, low.z)), 0.0);
     const float leave = min(min(high.x, min(high.y, high.z)), tMax);
     if (!(leave > enter))
-        return 1.0;
+        return volumes;
     const float cell = min(g_Const.smokeCell.x, min(g_Const.smokeCell.y, g_Const.smokeCell.z));
     const uint steps = clamp(uint(ceil((leave - enter) / (2.0 * cell))), 4u, 16u);
     const float step = (leave - enter) / float(steps);
-    uint hash = asuint(origin.x) * 73856093u ^ asuint(origin.y) * 19349663u ^ asuint(origin.z) * 83492791u ^ g_Const.frameIndex * 2654435761u;
-    hash = (hash ^ (hash >> 16)) * 2246822519u;
-    const float jitter = float(hash >> 8) * (1.0 / 16777216.0);
     float depth = 0.0;
     for (uint i = 0; i < steps; ++i)
     {
         const float3 uvw = (origin + dir * (enter + step * (float(i) + jitter)) - g_Const.smokeOrigin) / size;
         depth += t_SmokeVolume.SampleLevel(s_FogLinear, uvw, 0).x;
     }
-    return exp(-depth * step);
+    return exp(-depth * step) * volumes;
 }
 
 // ---- Ray tracing ------------------------------------------------------------------------

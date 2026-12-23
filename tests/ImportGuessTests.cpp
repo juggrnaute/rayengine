@@ -197,7 +197,10 @@ TEST_CASE("Import guesses: a pack's materials, their slots, and what's left over
     CHECK(guesses.materials[1].shader == kTransparentShader);
     CHECK(guesses.materials[1].shaderConfidence == ImportConfidence::Guess);
     CHECK(guesses.materials[2].shader == kTranslucentShader);
-    // Left over: the smaller size, the occlusion map, the opacity map (kept), the unknown one.
+    REQUIRE(slot(guesses.materials[2], "OpacityMap"));
+    CHECK(slot(guesses.materials[2], "OpacityMap")->channel == 0);
+    CHECK(guesses.materials[2].cutout);
+    // Left over: the smaller size, the occlusion map, the unknown one.
     auto unused = [&](const std::string& path) -> const UnusedTexture* {
         for (const UnusedTexture& u : guesses.unused)
             if (u.path == path)
@@ -207,10 +210,45 @@ TEST_CASE("Import guesses: a pack's materials, their slots, and what's left over
     REQUIRE(unused("Textures/2K/T_Column_01_BaseColor.png"));
     REQUIRE(unused("Textures/T_Column_01_AO.png"));
     CHECK(unused("Textures/T_Column_01_AO.png")->why.find("path tracer") != std::string::npos);
-    REQUIRE(unused("Textures/Leaf_Opacity.png"));
-    CHECK(unused("Textures/Leaf_Opacity.png")->needed);
+    CHECK_FALSE(unused("Textures/Leaf_Opacity.png"));
     REQUIRE(unused("Textures/Rock_Tex3.png"));
     CHECK_FALSE(unused("Textures/Rock_Tex3.png")->needed);
+}
+
+TEST_CASE("Import guesses: hair cards, and an opacity map's channel")
+{
+    ImageLook shape;   // white, its shape in its alpha
+    shape.known = shape.grey = shape.usesAlpha = shape.flat = true;
+    shape.mean[0] = shape.mean[1] = shape.mean[2] = 1.f;
+    shape.lowestAlpha = 0;
+    TextureInput alpha{ "Textures/Eyelash_Opacity.png", 1024, 1024 };
+    alpha.look = shape;
+    TextureInput solid{ "Textures/Skull_Opacity.png", 1024, 1024 };
+    solid.look = shape;
+    solid.look.usesAlpha = false;
+    solid.look.lowestAlpha = 255;
+    const ImportGuesses guesses = GuessImport({ Input("Textures/Hair_Long_BaseColor.png", Stone()), Input("Textures/Hair_Long_Opacity.png", GreyNoise()),
+        Input("Textures/Eyelash_BaseColor.png", Stone()), alpha, Input("Textures/Skull_BaseColor.png", Stone()), solid }, {});
+    auto material = [&](const std::string& name) -> const MaterialGuess& {
+        for (const MaterialGuess& m : guesses.materials)
+            if (m.name == name)
+                return m;
+        FAIL("no material " << name);
+        return guesses.materials[0];
+    };
+    auto channel = [](const MaterialGuess& m) {
+        for (const SlotGuess& s : m.slots)
+            if (s.property == "OpacityMap")
+                return int(s.channel);
+        return -1;
+    };
+    CHECK(material("Hair_Long").shader == kHairSimpleShader);
+    CHECK(material("Hair_Long").cutout);
+    CHECK(channel(material("Hair_Long")) == 0);
+    CHECK(material("Eyelash").shader == kHairSimpleShader);
+    CHECK(channel(material("Eyelash")) == 3);
+    CHECK_FALSE(material("Skull").cutout);   // (solid all over: exporters write one for every material)
+    CHECK(channel(material("Skull")) == -1);
 }
 
 TEST_CASE("Import guesses: a Specular map with unrelated channels is the metal-rough packed map")

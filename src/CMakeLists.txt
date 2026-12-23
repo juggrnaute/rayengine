@@ -118,6 +118,10 @@ set(RAY_SOURCES
     render/SceneParticles.cpp
     render/SceneDecals.cpp
     render/SceneDecals.h
+    render/SceneVolumes.cpp
+    render/SceneVolumes.h
+    render/VolumePass.cpp
+    render/VolumePass.h
     render/SceneParticles.h
     render/SwashPass.cpp
     render/SwashPass.h
@@ -177,6 +181,7 @@ set(RAY_SOURCES
     assets/StarterCube.cpp
     assets/ImportGltf.cpp
     assets/ImportFbx.cpp
+    assets/ImportHair.cpp
     assets/MeshCache.h
     assets/MeshCache.cpp
     assets/TextureCompress.h
@@ -253,6 +258,8 @@ set(RAY_SOURCES
     project/ThirdParty.cpp
     project/ThirdParty.h
     project/AssetFiles.h
+    project/Addons.cpp
+    project/Addons.h
     project/AssetFiles.cpp
     project/Trash.h
     project/Trash.cpp
@@ -402,6 +409,7 @@ set(RAY_SOURCES
     editor/EditorCapture.cpp
     editor/EditorAgents.cpp
     editor/EditorAbout.cpp
+    editor/EditorAddons.cpp
     editor/EditorPluginInstall.cpp
     editor/EditorAudioSettings.cpp
     editor/EditorMixer.cpp

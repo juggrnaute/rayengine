@@ -129,6 +129,12 @@ namespace ray
     extern const Guid kSkyAtmosphereShader; // the library's Sky Atmosphere (lights and sky K3)
     extern const Guid kCloudsShader;          // the library's Clouds (volumetric: lights and sky K4b, decision 0016)
     extern const Guid kCloudsSimpleShader;    // the library's Clouds Simple (lights and sky K4a)
+    extern const Guid kClothShader;           // the library's Cloth (decision 0026)
+    extern const Guid kHairShader;            // the library's Hair (decision 0029)
+    extern const Guid kHairSimpleShader;      // the library's Hair Simple: cards (decision 0029)
+    extern const Guid kSkinShader;            // the library's Skin (decision 0027)
+    extern const Guid kEyeShader;             // the library's Eye, on Standard
+    extern const Guid kMistShader;      // the library's Mist: a Fog's Shader to start from (none until one is picked)
     extern const Guid kWeatherShader;         // the library's Weather: a Surface Effect's shader until another is picked
     extern const Guid kTerrainShader;       // the library's Terrain (terrain T1)
     extern const Guid kParticlesSharpShader;  // the library's Particles Sharp (particles P1)
@@ -154,8 +160,8 @@ namespace ray
     using SurfaceBlock = std::array<uint32_t, kSurfaceBlockWords>;
     // On the GPU the buffer starts with one block of the engine's own values for every shader
     // (word 0: Time, in seconds; SurfaceProperties.hlsli), then the materials' blocks by number.
-    // (Three blocks between: the Surface Effect's, the Sky's and the Compute Passes' textures, below.)
-    inline uint64_t SurfaceBlockOffset(uint32_t number) { return (uint64_t(number) + 4) * sizeof(SurfaceBlock); }
+    // (Four blocks between: the Surface Effect's, the Sky's, the Compute Passes' textures and the Fog's Shader's, below.)
+    inline uint64_t SurfaceBlockOffset(uint32_t number) { return (uint64_t(number) + 5) * sizeof(SurfaceBlock); }
     // The block between the engine's and the first material's: the scene's Surface Effect's (its
     // shader's number in word 0, kNoSurfaceEffect for none, then its settings as a material's). In
     // every property buffer, so the blocks after it are where SurfaceBlockOffset says in each.
@@ -181,10 +187,15 @@ namespace ray
         block[0] = kNoSkyDetail;
         return block;
     }
-    // The block after that: the project's Compute Passes' textures (decision 0024), one word each in the
-    // order ComputeTextureSlots gives, its bindless index (-1: none made yet; it reads as black). Every
+    // The block after that: the project's Compute Passes' textures and buffers (decision 0024), one word
+    // each: textures in the order ComputeTextureSlots gives, then buffers from kComputeBufferWord, its bindless index (-1: none made yet; it reads as black). Every
     // shader's ComputeTexture(Name) reads its word. In every property buffer, as the Sky's.
     inline constexpr uint64_t kComputeBlockOffset = 3 * sizeof(SurfaceBlock);
+    inline constexpr uint32_t kComputeBufferWord = 96;   // the first buffer's word (so at most 96 textures and 32 buffers)
+    // The block after that: the Fog's Shader's (a Volume shader, decision 0025), its number in word 0, then
+    // its settings as a material's. Read only while the fog has one (FogConstants.shaded), so any numbers do
+    // without. In every property buffer, as the Sky's.
+    inline constexpr uint64_t kVolumeBlockOffset = 4 * sizeof(SurfaceBlock);
     inline SurfaceBlock NoComputeTexturesBlock()
     {
         SurfaceBlock block;
@@ -194,13 +205,17 @@ namespace ray
     // A Compute shader's texture that other shaders can read: shader `shader`'s texture number `texture`,
     // `name` its name (ComputeTexture(name)). A name is the first Compute shader's that has it (in the
     // shaders' order); a later one with the same name isn't readable by name (`warnings` says so), and
-    // r32ui textures aren't (whole numbers, not something to sample). At most kSurfaceBlockWords.
+    // r32ui textures aren't (whole numbers, not something to sample). At most kComputeBufferWord.
     struct ComputeTextureSlot
     {
         size_t shader = 0;
         size_t texture = 0;
         std::string name;
     };
+    // The same for its buffers (ComputeBuffer(name, index)): `texture` the buffer's number among the
+    // shader's; its word is kComputeBufferWord + its place in the list.
+    std::vector<ComputeTextureSlot> ComputeBufferSlots(const std::vector<SurfaceShader>& shaders,
+        std::vector<std::string>* warnings = nullptr);
     std::vector<ComputeTextureSlot> ComputeTextureSlots(const std::vector<SurfaceShader>& shaders,
         std::vector<std::string>* warnings = nullptr);
 

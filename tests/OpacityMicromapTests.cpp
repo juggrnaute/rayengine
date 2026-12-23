@@ -215,6 +215,9 @@ TEST_CASE("Opacity micromaps: an image's alpha is read; no alpha reads as solid"
     REQUIRE(image.height == 1);
     CHECK(image.alpha[0] == 40);
     CHECK(image.alpha[1] == 200);
+    // An opacity map's: the channel asked for (a TGA is blue, green, red), inverted if asked.
+    CHECK(DecodeAlpha(tga.data(), tga.size(), 0).alpha[0] == 30);
+    CHECK(DecodeAlpha(tga.data(), tga.size(), 1, true).alpha[1] == 255 - 60);
     // 24 bits: no alpha, all solid.
     std::vector<uint8_t> rgb = { 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0x20, 1, 2, 3 };
     image = DecodeAlpha(rgb.data(), rgb.size());

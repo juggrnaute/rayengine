@@ -292,7 +292,10 @@ set_target_properties(harfbuzz PROPERTIES FOLDER "Third Party")
 # Every shader's model (decision 0011: 6.9, for opacity micromaps), the engine's and a project's.
 set(RAY_SHADER_MODEL 6_9)
 # (16-bit types stay on: nothing of ours is known to need them, but turning them off is untested.)
-set(RAY_SHADER_OPTIONS "-enable-16bit-types")
+# (-fspv-max-id: for Vulkan only, DirectX's compiler passes over it. Room for numbers while a pass that holds every
+# library shader is being compiled: with Skin, 2026-12-22, the camera's went over the default. The finished
+# shader is numbered again, 142,000 of the 4,194,303 a driver has to take.)
+set(RAY_SHADER_OPTIONS "-enable-16bit-types -fspv-max-id FFFFFF")
 if (APPLE)
     # Metal has neither opacity micromaps nor ray reordering, and Apple's converter refuses a shader that asks for them.
     string(APPEND RAY_SHADER_OPTIONS " -DRAY_METAL -DRAYQUERY_FLAG_ALLOW_OPACITY_MICROMAPS=RAYQUERY_FLAG_NONE")

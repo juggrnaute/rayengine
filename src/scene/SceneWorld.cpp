@@ -99,6 +99,7 @@ namespace ray
         m_world.component<MeshAsset>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<MaterialSlots>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<HeightFog>().add(flecs::OnInstantiate, flecs::Inherit);
+        m_world.component<Volume>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<DirectionalLight>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<PointLight>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<SpotLight>().add(flecs::OnInstantiate, flecs::Inherit);

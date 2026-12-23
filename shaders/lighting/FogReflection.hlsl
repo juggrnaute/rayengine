@@ -35,6 +35,8 @@ void main(uint2 pixel : SV_DispatchThreadID)
     // skipped (most of the cost goes there). From roughness 0.4 (2026-10-19, was 0.6: a forest's
     // leaves and grass at 0.55 ran it on nearly every pixel, 1.4 ms at 1080p); a clear coat
     // smoother than that still reflects it.
+    if (BrdfIsFibre(s.coat))   // (a sheen or hair's highlights, not a reflection)
+        return;
     if (s.roughness > 0.4 && (s.coat <= 0.0 || s.coatRoughness > 0.4))
         return;
     RandomState rng = RandomStart(pixel, g_Const.frameIndex, 31);

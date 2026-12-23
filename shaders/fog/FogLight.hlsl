@@ -98,7 +98,7 @@ float3 SampleLight(float3 position, inout uint rng, inout float through, out flo
         return 0.0;
     through += 1.0;
     direction = towards;
-    const float dimmed = FogTransmittance(g_Fog.fog, position, direction, distance)   // by the fog on the way
+    const float dimmed = FogTransmittanceShaded(position, direction, distance)   // by the fog on the way
         * SmokeTransmittance(position, direction, distance);                         // and the smoke (P3)
     return chosenRadiance * glass / FogLuminance(chosenRadiance) * (weightSum / float(g_Fog.candidates)) * dimmed;
 }
@@ -112,7 +112,7 @@ float3 SampleSun(float3 position, inout uint rng)
     const float3 glass = TraceTransmittance(position, dir, SUN_DISTANCE, true);   // (leaf edges from the micromaps: fog light is soft)
     if (!any(glass > 0.0))
         return 0.0;
-    return g_Fog.sun.irradiance * glass * FogTransmittance(g_Fog.fog, position, dir, 1.0e4)   // (10 km: as the sky)
+    return g_Fog.sun.irradiance * glass * FogTransmittanceShaded(position, dir, 1.0e4)   // (10 km: as the sky)
         * CloudSunTransmittance(position, dir)   // (the clouds' shadow: K4a)
         * SmokeTransmittance(position, dir, 1.0e4);   // (the smoke's: P3)
 }
@@ -132,7 +132,7 @@ float3 SampleSky(float3 position, inout uint rng, out float3 direction)
     if (!any(glass > 0.0))
         return 0.0;
     const float3 sky = t_SkyEnvironment.SampleLevel(s_Linear, SkyDirectionToUv(direction), 0).rgb;
-    return max(sky, 0.0) * 6.28318531 * glass * FogTransmittance(g_Fog.fog, position, direction, 1.0e4)
+    return max(sky, 0.0) * 6.28318531 * glass * FogTransmittanceShaded(position, direction, 1.0e4)
         * SmokeTransmittance(position, direction, 1.0e4);
 }
 
@@ -210,12 +210,16 @@ void main(uint3 cell : SV_DispatchThreadID)
                 spray = max(spray, SprayAt(GridToWorld(float3(cell) + float3(0.5, 0.5, float(m) / 8.0))));
         // (Spray over the surf, R5: lit where there's any, with the fog or without.)
         skip = most <= g_Fog.fog.density * FOG_EMPTY_FRACTION && spray < 1e-4;
+        // (A Shader of the Fog's own: what it says of the cell, wherever the even fog is.)
+        if (g_Fog.fog.shaded != 0u)
+            skip = t_FogShader[cell].a <= 1e-6 && spray < 1e-4;
         // (Lit particles in it, P2a: lit, with the fog or without.)
         if (skip && g_Fog.particlesOn != 0u && t_ParticleCells[cell] != 0u)
             skip = false;
         // (Smoke in it, P3: lit, with the fog or without. Its volume's cells are much smaller than a
         // far cell: looked for at the corners, through the middle and across it.)
-        if (skip && g_Fog.smokeOn != 0u)
+        // (A Volume in it: the same.)
+        if (skip && (g_Fog.smokeOn | g_Fog.volumeCount) != 0u)
         {
             float3 low = 1e30, high = -1e30;
             for (uint c2 = 0; c2 < 8; ++c2)
@@ -231,6 +235,8 @@ void main(uint3 cell : SV_DispatchThreadID)
                     if (SmokeDensityAt(GridToWorld(float3(cell) + at)) > 1e-4)
                         skip = false;
                 }
+            if (skip)
+                skip = !VolumesInCell(cell, low, high);
         }
     }
     if (skip)
@@ -261,6 +267,8 @@ void main(uint3 cell : SV_DispatchThreadID)
             float3 at = float3(cell) + jitter;
             at.z = FogSampleSlice(float(cell.z), jitter.z, ownFarthest);   // in front of this column's farthest surface (F4e)
             const float3 position = GridToWorld(at);
+            const float3 before = s0;
+            float sky = 0.0;
             if (g_Fog.lightCount > 0)
             {
                 float3 direction;
@@ -284,7 +292,16 @@ void main(uint3 cell : SV_DispatchThreadID)
                 s1 += FogLuminance(light) * direction;
             }
             else if (skyLight)
-                seen += SkySeen(position, rng);   // (how much of the sky it sees: its own shadow ray)
+                sky = SkySeen(position, rng);   // (how much of the sky it sees: its own shadow ray)
+            // (In a Volume, light scatters on and on: that much more arrives, from all round, so s1 stays. Its share of the sky
+            // can pass 1 for it.)
+            if (g_Fog.volumeCount != 0u)
+            {
+                const float3 again = VolumesScatteredAgain(g_Fog.volumeCount, position, float2(FogRandom(rng), FogRandom(rng)));
+                s0 = before + (s0 - before) * again;
+                sky *= FogLuminance(again);
+            }
+            seen += sky;
         }
         s0 /= float(max(g_Fog.samples, 1u));
         s1 /= float(max(g_Fog.samples, 1u));

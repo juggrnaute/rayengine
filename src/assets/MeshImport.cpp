@@ -19,7 +19,7 @@ namespace ray
     bool IsMeshFile(const std::filesystem::path& path)
     {
         const std::string ext = LowerExtension(path);
-        return ext == ".gltf" || ext == ".glb" || ext == ".fbx";
+        return ext == ".gltf" || ext == ".glb" || ext == ".fbx" || ext == ".hair";
     }
 
     bool ImportMeshFile(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings)
@@ -31,8 +31,10 @@ namespace ray
             ok = ImportGltf(path, mesh, error, warnings);
         else if (ext == ".fbx")
             ok = ImportFbx(path, mesh, error, warnings);
+        else if (ext == ".hair")
+            ok = ImportHair(path, mesh, error, warnings);
         else
-            error = "not a mesh file (expected .fbx, .gltf or .glb)";
+            error = "not a mesh file (expected .fbx, .gltf, .glb or .hair)";
         if (!ok)
             return false;
 
@@ -42,7 +44,8 @@ namespace ray
             mesh = MeshData();
             return false;
         }
-        ComputeTangents(mesh);   // (for normal maps; the file's own are ignored: MikkTSpace on ours is what bakers expect)
+        if (ext != ".hair")   // (a strand's run along it: ImportHair)
+            ComputeTangents(mesh);   // (for normal maps; the file's own are ignored: MikkTSpace on ours is what bakers expect)
         return true;
     }
 }

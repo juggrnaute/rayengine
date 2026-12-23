@@ -107,9 +107,9 @@ void Surface(SurfaceInput input, inout SurfaceOutput o)
 ### The header
 Comment lines at the top, read by the engine without compiling the shader (the material Inspector
 is built from them, and so is the code that hands each material's values to the shader):
-- `// [Shader] name "Name" model Standard [cutout [from Texture]] [lean] [deform] [terrain] [soft]`: the shader's name, its shading
-  model (`Standard`, `Translucent` or `Transparent` for a surface; `Sky`, `Clouds` or `Particles` for those components; `Decal`; `Post` for a full-screen effect, see "Post shaders"; `SurfaceEffect` for a step after every surface's shader, see "Surface effects"), `cutout` if it has an `Opacity` function (see
-  "Cutout"; `cutout from BaseColorMap` if that function is just that texture's alpha), `lean` if it has a `Lean` function (see "Moving in the wind"), `deform` if it has
+- `// [Shader] name "Name" model Standard [cutout [from Texture [or Map]]] [lean] [deform] [terrain] [soft]`: the shader's name, its shading
+  model (`Standard`, `Translucent`, `Cloth`, `Skin`, `Hair`, `HairSimple` or `Transparent` for a surface; `Sky`, `Clouds` or `Particles` for those components; `Decal`; `Post` for a full-screen effect, see "Post shaders"; `SurfaceEffect` for a step after every surface's shader, see "Surface effects"), `cutout` if it has an `Opacity` function (see
+  "Cutout"; `cutout from BaseColorMap` if that function is just that texture's alpha, `cutout from BaseColorMap or OpacityMap` with an opacity map), `lean` if it has a `Lean` function (see "Moving in the wind"), `deform` if it has
   a `Deform` function (see "Moving vertices") and `terrain` if it is a Terrain component's shader
   (see "Terrain shaders"). Property names can't be these functions' names. The library's shaders also give a fixed `id "<32 hex digits>"`, which
   material files store; a project's own shaders (S3) get theirs from their `.meta` sidecar, like
@@ -236,7 +236,13 @@ sees `geometryNormal` (the flat triangle) and `normal` (smooth) as before.
 | `normal` | the smooth normal | world space, unit length |
 | `emission` | black | light given off, any brightness |
 | `opacity` | 1 | (not read: Cutout asks the `Opacity` function) |
-| `transmission` | black | Translucent: the colour of the light from behind that comes through (0 to 1). Transparent: the colour light takes going through (thin: one pass; solid: after `transmissionDistance` inside) |
+| `sheen` | black | Cloth: the colour and strength of the light its fibres catch at the edges |
+| `transmission` | black | Translucent, Cloth and HairSimple: the colour of the light from behind that comes through (0 to 1). Transparent: the colour light takes going through (thin: one pass; solid: after `transmissionDistance` inside) |
+| `scatterDistance` | (0.00367, 0.00137, 0.00068) | Skin: how far light spreads under the surface before it comes out, metres, per colour. 0: a plain surface |
+| `hairRoughnessAround` | 0.3 | Hair: how widely light spreads round a strand, 0 to 1 (`roughness` is how widely along it) |
+| `hairTilt` | 0.035 | Hair: how far a strand's scales lean towards its tip, in radians |
+| `hairDirection` | down the texture | HairSimple: the way the strands painted on the card run, root to tip, world space |
+| `shine` | 1 | HairSimple: how strong the highlights are, 0 none to 1 real hair's |
 | `ior` | 1.5 | Transparent: index of refraction: 1.5 glass, 1.33 water, 1.31 ice, 2.42 diamond |
 | `transmissionDistance` | 1 | Transparent, solid: metres inside before the light has the `transmission` colour |
 | `scattering` | black | Transparent, solid: of the light the inside takes out of a beam (what `transmission` and `transmissionDistance` say), the share it scatters rather than absorbs, per colour, 0 to 1. Black for glass; water's makes it glow from inside (the Water shader's **Scatter Color**, "Light inside water" below). Costs a ray towards the sun per pixel seen through it, in real time |
@@ -391,6 +397,21 @@ leaves, shinier, whatever its shader said (decision 0015). A shader can't see or
   arrives. Everywhere the lighting reads it: the light sampling picks lights behind a leaf,
   its bounce paths and the reference's paths go through, shadow rays leave from the right side,
   and the denoisers count it as diffuse light.
+- **Cloth** (2026-12-22, decision 0026): fabric: cotton, wool, denim, felt, velvet. `baseColor` as
+  Standard's, and instead of a reflection a **sheen**: the soft light fibres catch at the edges, in the
+  colour and strength of `sheen`, `roughness` how wide it spreads (0.2, the least, a tight rim: velvet; 1 a haze
+  all over: wool). `transmission` lets light through from behind, as Translucent's (a curtain, a thin
+  shirt). `metallic`, `specular` and the coat aren't read. What the sheen takes is left out of the cloth
+  under it, so white cloth never gives back more light than it gets. Silk and satin shine along their
+  threads, which this doesn't do: use Standard for them.
+- **Skin** (2026-12-22, decision 0027): skin, wax, marble: Standard's surface (no metals), but the light that isn't
+  reflected goes in, wanders under the surface and comes out somewhere else, `scatterDistance` metres off or so, each colour its own.
+  Shadows on a face get soft, warm edges and thin parts glow against the light. The base colour is still the colour it
+  has in even light. The mesh must be closed, with its normals pointing out, and modelled at its real size. The Reference
+  follows the light through the mesh. Real time finds one place nearby for each pixel each frame and lights that instead (the **Skin light**
+  row in Stats, there only while the scene has a material on this model): on a face the two look alike; a thin ear against the sun
+  glows about a quarter less in real time. Skin seen in a rough reflection, or that bounced light meets, is plain in real time, and so is skin so far away
+  that the scattering is smaller than a pixel. The coat isn't read.
 - **Transparent** (S5a): see-through things that bend the light: glass, water, ice, clear
   plastic, gems. No diffuse colour: at each point the light either reflects (how much from `ior`
   by Fresnel's law: 4% head-on for glass, all of it at grazing angles, and all of it inside past
@@ -424,7 +445,19 @@ leaves, shinier, whatever its shader said (decision 0015). A shader can't see or
   the softness changes with them. With DLSS Ray Reconstruction, fog in front of the glass doesn't dim that
   reflection. The light on what the glass mirrors, as against lamps and sky seen in it, is still blurred with what's
   seen through.) It is a second blur: the "Frosted glass" line shows both. Past six glass surfaces, glass turns into a surface light glows through.
-- *(later, with characters)* Cloth, Hair, Eye and Subsurface (skin, wax, marble).
+- **Hair** (2026-12-22, decision 0029): one strand of hair or fur. Light glances off it (a white highlight), goes through
+  it (hair glows with the light behind it), or comes back off its far wall (a second, coloured highlight nearer the root), and what is
+  left goes on to the next strand. `baseColor` is the colour a mass of it looks. For meshes made of strands (`.hair` files,
+  `docs/assets.md`): the mesh's tangent has to run along the strand, from root to tip. The
+  Reference follows light through up to 200 strands, real time through up to 20 (the **Hair light** row in Stats; there only while
+  the scene has hair). In real time the strands after the first take the first one's colour and roughness. Hair
+  seen in a reflection, or that bounced light meets, is plain in real time, so skin under thin hair is a little darker than in the
+  Reference.
+- **HairSimple** (2026-12-23, decision 0029): hair cards, flat strips with many strands painted on them. `baseColor` lit as a soft
+  surface, light from behind coming through (`transmission`), and a strand's two highlights in place of a reflection: a white one,
+  and a wider one in the hair's colour, both stretched across the strands. `hairDirection` says which way the strands run and
+  `shine` how strong the highlights are. For models that come with cards; strands on the Hair model look better, up close most of all. It's
+  lit with everything else, in no pass of its own.
 
 **Features, not shaders** (2026-10-14; spec 03): Emission (every model; every library
 shader has Emission, Emission Strength and an Emission Map), Cutout (a material's Surface, on any
@@ -454,8 +487,9 @@ float Opacity(SurfaceInput input)
   picture, faster; it needs a GPU and driver with opacity micromaps (the log says at start), and
   costs a moment when the scene loads (the log says how long). If `Opacity` does anything else (a
   second texture, a number it multiplies by, the time), leave `from` out: the engine would trust
-  the texture and get the holes wrong. All the library's Cutout-capable shaders have
-  `cutout from BaseColorMap`. Bounce light goes further: it settles even the edges from the
+  the texture and get the holes wrong. With a separate opacity map, declare it with `channel`, `return
+  SampleOpacity(LeafMap, HolesMap, input);` and say `cutout from LeafMap or HolesMap`: the map where a material has one, else the first
+  texture's alpha. The library's Cutout-capable shaders have `cutout from BaseColorMap`; Standard, Translucent, Cloth and Hair Simple `or OpacityMap`. Bounce light goes further: it settles even the edges from the
   micromaps (each tiny piece solid or empty by the texture at its middle), so `Opacity` doesn't run
   for it at all; the camera, shadows and sharp reflections still ask it at the edges.
 - Far away, textures read inside `Opacity` keep their coverage (2026-10-19): a smaller mip's
@@ -468,7 +502,8 @@ float Opacity(SurfaceInput input)
 - Keep `Opacity` cheap: a texture read, maybe times a number. It gets `position`, the triangle's
   `geometryNormal` (also as `normal`: the smooth normal isn't worked out for it), `uv`,
   `rayDirection`, `textureLod` and `time`.
-- Standard's is its Base Color Map's alpha.
+- Standard's is its **Opacity Map**, or without one its Base Color Map's alpha. Setting an Opacity Map in the Inspector sets Surface to
+  Cutout. It reads the map's red channel; pick Alpha under **Channel** for a picture whose shape is in its alpha.
 - Not yet: the editor's selection outline treats holes as solid (clicks go through a micromap's
   holes, not yet through the unsure edges); the ray tracing pipeline version of the reference (off
   by default) treats Cutout surfaces as solid except where micromaps say otherwise.
@@ -1227,6 +1262,250 @@ Limits and costs:
   little arithmetic: a surface under four decals runs four of them.
 - At most 8 decals over one point.
 
+## Volume shaders (`model Volume`)
+*(2026-12-22, decision 0025.)* A shader on the **Volume** model says what is in the air at a point: how
+thick it is, its colour, and whether it glows. The engine does the rest: lights it, shadows it, and draws
+light shafts through it. It goes in one of two places:
+
+- **The Fog's Shader** gives the whole scene's fog a shape: mist in drifting patches, a layer over a swamp.
+- **A Volume** (Create > Volume) is a box of its own, with much finer cells: mist in one hollow, smoke, a portal. See "In a
+  box of its own: the Volume component" below.
+
+To use one on the fog, pick it in the **Shader** dropdown at the end of the **Fog** component. **None** (the default) is
+the engine's even fog, and costs nothing. **Mist** is in the library, ready to pick; one of your own is
+a file in the project ending `.surface.hlsl` (Explorer > right click > Create > Shader, then paste over
+what it holds). Its settings show under the dropdown and belong to the component. In files:
+`"shader" : "<GUID>"` and `"shader.PatchSize" : 20`; code changes them while playing with
+`SetShaderValue("HeightFog", "PatchSize", 20.0f)`.
+
+```hlsl
+// [Shader] name "Ground Mist" model Volume
+// [Property] float Top = 1.5 range(0.1, 20) "Top (m)" "The height the mist stops at."
+// [Property] float Thickness = 0.15 range(0, 2) "Thickness (per m)"
+
+// A thin layer of mist with a rolling top, whatever the Fog's own heights say.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float roll = ValueNoise(input.position.xz * 0.2 + input.time * 0.1);
+    const float top = Top * (0.5 + roll);
+    o.density = input.density + Thickness * smoothstep(top, top * 0.3, input.position.y);
+}
+```
+
+`Volume` is given a point (`VolumeInput`):
+
+| Field | What it is |
+| --- | --- |
+| `position` | where in the world, in metres |
+| `density` | how thick the Fog has it there (from its Attenuation Distance and heights), per metre |
+| `color` | the Fog's Albedo |
+| `time` | seconds, running (as `SurfaceInput.time`) |
+| `footprint` | how much space the answer stands for, in metres across |
+| `local` | in a Volume: where in its box, 0 to 1 along each side (`y` 0 at the bottom, 1 at the top). In the Fog, 0.5 |
+
+and changes what it wants of `o` (`VolumeOutput`), which starts as the Fog has it, so an empty function
+is the even fog:
+
+| Field | What it is |
+| --- | --- |
+| `density` | how thick, per metre: 0 is clear air, 0.01 you see about 100 m, 1 about a metre |
+| `color` | the share of light it scatters rather than soaks up, 0 to 1: near 1 for mist, dark for smoke |
+| `emission` | light of its own, per metre looked through; 0 to start with |
+
+- **Large, soft shapes.** It runs once for each cell of the fog's grid. Near the camera a cell is a few
+  centimetres across; 100 m away, a metre or two. Detail smaller than a cell only shimmers as the camera
+  moves: hand `input.footprint` to the noise functions (divided by your scale) and they leave it out.
+  The Fog's **Quality** makes the cells finer.
+- **Where it shows.** In what the camera sees directly, out to the Fog's **Max Distance**. Beyond that,
+  and in mirrors, the fog is the Fog's own, even one. So multiply `input.density` by something that is 1 on average,
+  as Mist does, and the far fog carries on from the near; or, for fog of your own making in one
+  place, set the Fog's Attenuation Distance high, so its own is nearly clear.
+- **Its shadows** fall on itself and on the fog under it, for the first 64 m of the light's way and as far
+  as the camera sees. Light on surfaces is dimmed as by the even fog.
+- **`emission` is seen but lights nothing** round it: put a Point Light there too.
+- **Never read the camera's place** to decide the fog: it would swim as the camera moves. Nothing is
+  given for it.
+- It can read textures (`SampleTextureLevel(Map, uv, 0)`), the scene's wind (`SurfaceWind()`), the noise
+  functions, and what a compute pass made (`ComputeTexture`, `ComputeBuffer`).
+- The Reference renderer runs the shader itself, all the way to the horizon, so it shows what the
+  real-time fog should look like. It is slower with one.
+- **Cost**: the Stats panel's **Fog: its shader** row, and a little more in **Fog: light (froxel grid)**. It
+  goes with the Fog's Quality, the resolution, and how much noise the shader adds up (estimated 0.1 to
+  0.4 ms for three octaves at High; not measured yet). It takes video memory while one is on: about 66 MB at High
+  rendering 1920 x 1080, a third of that at Balanced. View > Debug > Measurements > **No Fog Shader** turns
+  it off to compare.
+
+### In a box of its own: the Volume component
+*(2026-12-23.)* **Create > Volume** makes a box, 4 m across and 2 m high, with the engine's Mist in it. The object's Position,
+Rotation and Scale are the box's: Scale (4, 2, 4) is 4 x 2 x 4 m. Its **Shader** takes the same files as the Fog's, with
+`input.density` and `input.color` the component's **Density** and **Color** (the Fog has nothing to do with it, and the scene needs
+none). With no Shader it's even mist.
+
+- **Fine cells.** **Detail** is how many cells lie along the box's longest side: Low 48, Medium 96, High 128. A 2 m box at Medium
+  has 2 cm cells; a 20 m one, 20 cm. The Inspector says how big they are. For things up to about 20 m: wide mist belongs on the Fog.
+- **Edge Fade** thins it towards each side, so the box itself never shows. A shader that stops short of the sides on its
+  own (as the portal below) can have it near 0.
+- **When it's worked out.** Every frame if the shader moves (it reads `input.time`, `SurfaceWind()` or a compute pass's
+  texture or buffer); otherwise only when something about the box changes, so one that stands still costs only its drawing.
+- **It shadows** the ground, objects and itself, and shows in mirrors.
+- **At most 8 at once**: those in view first, then the nearest. The Console says when there are more. Past its **Max Distance** one isn't
+  there and costs nothing.
+- **`emission` lights what's round it**, with shadows: no Point Light needed. In real time the box is split into chunks (4 along its
+  longest side, at most 64), each a small round light as bright as the glow in it, so the light flickers and moves with
+  the shader. **Lights the Scene** on the component turns that off, and the glow is only seen (the Reference always lights with it).
+  Glow finer than a chunk lights as if it were spread out in it: close to a surface, its light is softer than it should be.
+- **Cost** (estimates; not measured yet): 0.1 to 0.3 ms to fill one that moves (Stats: **Volumes (their shaders)**), and 0.3 to 0.5 ms
+  to draw one covering a third of a 1920 x 1080 picture. One that fills the screen, or several behind each other, can pass 1 ms.
+  Lighting the scene with a glow: about 0.1 ms for all of them (Stats: **Volumes (lights)**), and many small lights can add grain.
+  Video memory: about 7 MB for a cube at Medium and 17 MB at High; twice that when one glows. View > Debug > Measurements > **No Volumes**
+  turns them off to compare.
+- Code changes its settings while playing: `SetShaderValue("Volume", "Strength", 20.0f)`.
+
+### Swamp mist
+For a Volume lying on the ground: scale it wide and low, (8, 1, 8), with its bottom at the ground. A Density of 4 and a near-white
+Color suit it.
+
+```hlsl
+// [Shader] name "Swamp Mist" model Volume
+// [Property] float Size = 1.2 range(0.1, 10) "Patch Size (m)"
+// [Property] float Rise = 0.15 range(0, 2) "Rise (m/s)"
+// [Property] float Tendrils = 0.5 range(0, 1) "Tendrils" "How far up wisps reach out of the layer on the ground."
+
+// A layer lying on the bottom of the box, with wisps curling up out of it.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    float3 p = input.position / Size;
+    p.y -= input.time * Rise / Size;
+    p.xz += (ValueNoise3D(p * 0.6 + input.time * 0.04) - 0.5) * 1.5;   // (curls)
+    const float wisps = smoothstep(0.4, 0.65, FractalNoise3D(p, 3, input.footprint / Size));
+    const float height = input.local.y;                                  // (0 at the bottom of the box, 1 at its top)
+    const float top = lerp(0.2, 0.2 + 0.8 * Tendrils, wisps);
+    o.density *= smoothstep(top, 0.0, height) * lerp(0.3, 1.5, wisps);
+}
+```
+
+### A portal
+For a Volume scaled thin along its Z, (2, 3, 0.4), with an Edge Fade of 0.05, a Density of 0.5 and Detail on High. It lights the
+room in its own colors.
+
+```hlsl
+// [Shader] name "Portal" model Volume
+// [Property] color Rim = (0.15, 0.45, 1) "Rim"
+// [Property] color Heart = (0.6, 0.2, 1) "Heart"
+// [Property] float Strength = 12 range(0, 200) "Strength"
+// [Property] float Spin = 0.6 range(-5, 5) "Spin"
+// [Property] float Twist = 5 range(0, 20) "Twist" "How tightly the arms wind in towards the middle."
+
+// A turning disc of glow, facing along the box's Z: scale the box thin that way (2 x 3 x 0.4).
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float2 at = input.local.xy * 2.0 - 1.0;
+    const float out01 = length(at);                                      // (0 in the middle, 1 at the sides)
+    const float turn = Twist * (1.0 - out01) - Spin * input.time;
+    const float2 turned = float2(at.x * cos(turn) - at.y * sin(turn), at.x * sin(turn) + at.y * cos(turn));
+    const float arms = smoothstep(0.35, 0.75, FractalNoise3D(float3(turned * 3.0, input.local.z + input.time * 0.2), 3, 0.0));
+    const float rim = smoothstep(0.55, 0.8, out01) * smoothstep(0.98, 0.85, out01);
+    const float disc = smoothstep(0.98, 0.8, out01);
+    o.density *= disc * (0.3 + arms);
+    o.emission = (Rim * (3.0 * rim * (0.5 + arms)) + Heart * (disc * arms)) * Strength;
+}
+```
+
+### A flame
+Real depth, from any side, with smoke that the flame lights from inside; for a small campfire or a torch, the **Flames** particles are
+cheaper. Scale the Volume (1, 2, 1) with its bottom on the ground, with an Edge Fade of 0.05, a Density of 6 and a dark grey Color for the smoke.
+
+```hlsl
+// [Shader] name "Flame" model Volume
+// [Property] color Hot = (1, 0.55, 0.15) "Hot" "Its middle."
+// [Property] color Cool = (1, 0.12, 0.01) "Cool" "Its edges and tips."
+// [Property] float Strength = 40 range(0, 500) "Strength"
+// [Property] float Size = 0.35 range(0.02, 5) "Flame Size (m)" "How big its tongues are."
+// [Property] float Rise = 1.6 range(0, 10) "Rise (m/s)"
+// [Property] float Smoke = 0.5 range(0, 1) "Smoke" "How thick the smoke over it is, of the component's Density."
+
+// Tongues of flame rising out of the bottom of the box, with smoke over them that they light from below.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float height = input.local.y;                                  // (0 at the bottom of the box, 1 at its top)
+    float3 p = input.position / Size;
+    p.y -= input.time * Rise / Size;                                     // (up it goes)
+    float2 side = input.local.xz * 2.0 - 1.0;                            // (0 in the middle, 1 at the sides)
+    side.x += (ValueNoise3D(p * 0.4) - 0.5) * 1.2 * height;              // (swaying more the higher it is)
+    side.y += (ValueNoise3D(p * 0.4 + 17.0) - 0.5) * 1.2 * height;
+    const float noise = FractalNoise3D(p * float3(1.0, 0.5, 1.0), 4, input.footprint / Size);
+    const float width = lerp(0.9, 0.35, saturate(height * 1.2));
+    const float heat = saturate(1.15 - length(side) / width + (noise - 0.5) * 2.4 - height * 0.85) * smoothstep(0.0, 0.06, height);
+    o.emission = lerp(Cool, Hot, heat) * (heat * heat * Strength);
+    o.density *= Smoke * smoothstep(0.2, 0.6, height) * smoothstep(1.0, 0.4, length(side)) * smoothstep(0.3, 0.6, noise);
+}
+```
+
+### Swamp gas
+Glowing wisps that rise and fade, for one place. Set **Centre** to where they should be. By day it takes a
+higher **Strength** to show than at night.
+
+```hlsl
+// [Shader] name "Swamp Gas" model Volume
+// [Property] float CentreX = 0 "Centre X (m)"
+// [Property] float CentreY = 1 "Centre Y (m)"
+// [Property] float CentreZ = 0 "Centre Z (m)"
+// [Property] float Radius = 5 range(0.5, 50) "Radius (m)"
+// [Property] color Glow = (0.2, 1, 0.45) "Glow"
+// [Property] float Strength = 2 range(0, 50) "Strength"
+
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float3 from = input.position - float3(CentreX, CentreY, CentreZ);
+    const float inside = saturate(1.0 - length(from) / Radius);
+    if (inside <= 0.0)
+        return;   // the Fog's own, everywhere else
+    const float scale = Radius * 0.3;
+    const float3 p = float3(input.position.x, input.position.y - input.time * 0.4, input.position.z) / scale;
+    const float wisps = smoothstep(0.5, 0.75, FractalNoise3D(p, 3, input.footprint / scale)) * inside;
+    o.density += wisps * 0.3;
+    o.emission += Glow * (Strength * wisps);
+}
+```
+
+### Mist that parts round the player
+The game's code can change a shader's settings each frame: here, where the player is.
+
+```hlsl
+// [Shader] name "Parting Mist" model Volume
+// [Property] float PlayerX = 0 "Player X"
+// [Property] float PlayerZ = 0 "Player Z"
+// [Property] float Clear = 3 range(0, 30) "Clear (m)" "How far round the player the mist is gone."
+
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float away = length(input.position.xz - float2(PlayerX, PlayerZ));
+    o.density *= smoothstep(Clear * 0.5, Clear, away);
+}
+```
+
+The code that hands it over:
+
+```cpp
+#include <rayengine/RayEngine.h>
+
+// On the Fog's object: drag the player onto Player.
+struct MistClearer
+{
+    ray::Object player;
+};
+RAY_COMPONENT(MistClearer, player);
+
+RAY_SYSTEM(PartTheMist, ray::Phase::AfterGameplay, (ray::Object self, const MistClearer& clearer))
+{
+    if (!clearer.player.Valid())
+        return;
+    const ray::Vec3 at = clearer.player.WorldPosition();
+    self.SetShaderValue("HeightFog", "PlayerX", at.x);
+    self.SetShaderValue("HeightFog", "PlayerZ", at.z);
+}
+```
+
 ## Post shaders (`model Post`)
 *(2026-11-16.)* A shader on the **Post** model changes the finished picture: it runs once on every
 pixel of the screen, and what it returns is what's shown. A retro look (big pixels, a dither), a
@@ -1279,7 +1558,7 @@ And what it can call, to read other places in the picture:
   effect that needs the scene's real brightness (a bloom of your own) can't be made here.
 - **Colour only.** A Post shader can't read the scene's depth or normals (they are made at the
   render resolution, before upscaling, and would need enlarging). So no
-  outlines from depth and no fog of your own here; edges found from the colours work.
+  outlines from depth, and fog of your own is a Volume shader (above), not one of these; edges found from the colours work.
 - **One at a time.** The first Post Shader component that is on applies (the Console says when
   several are). To chain two effects, write them into one shader.
 - **Cost**: one pass over the screen's pixels, the Stats panel's **Post shader** row. It goes with
@@ -1577,7 +1856,9 @@ What a kernel can call, besides its own textures and buffers:
 | `uint2 PictureSize()` | the picture's size in pixels (0 Before Rendering) |
 | `float4 ReadPicture(uint2 pixel)` | a pixel of the picture (black Before Rendering and past the edges) |
 | `void WritePicture(uint2 pixel, float4 color)` | writes one (nothing Before Rendering; a NaN or infinity is dropped; Before Post negative light becomes 0, After Post colours are kept to 0 to 1) |
-| `SceneHit TraceScene(float3 origin, float3 direction, float maxDistance)` | a ray against the scene's meshes, at every point: `hit`, `distance` (metres), `position`, `normal` (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles |
+| `SceneHit TraceScene(float3 origin, float3 direction, float maxDistance)` | a ray against the scene's meshes, at every point: `hit`, `distance` (metres), `position`, `normal` (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles. Also `object`, the object it met, for the game's code |
+| `SceneHit TraceScene(float3 origin, float3 direction, float maxDistance, SceneFilter filter)` | the same, leaving things out. Start with `SceneFilter filter = (SceneFilter)0;`. `filter.ignore`: an object the ray passes through, with everything that hangs under it (who is looking, so its own body isn't in the way). `filter.skipSeeThrough = true`: pass through leaves, fences and glass altogether |
+| `bool HitIs(SceneHit hit, uint object)` | whether a ray hit that object, or anything that hangs under it |
 
 - Read a pixel and write the same pixel in one kernel, as the recipe below does. A kernel that reads
   pixels other threads write (a blur) gets whichever came first: copy the picture into a texture of
@@ -1631,6 +1912,47 @@ Then: an empty GameObject where the pulse starts (a mesh on it would block its o
 Compute Pass using **Scanner Pulse** and **When** set to **Before Post**. The ring runs in the editor
 too. **Brightness** is light, so how bright it looks depends on the exposure.
 
+### A recipe: line of sight for a crowd
+
+Whether each of up to 64 watchers sees its target, all traced at once on the graphics card, against
+the same scene the picture is drawn from: walls, terrain, drawn grass, Colliders or not. The game's
+code sends where each looks from and to, and reads back who sees (`docs/code.md`, "Guards that see the
+player", is its other half; the shader does nothing without it):
+
+```hlsl
+// [Shader] name "Line Of Sight" model Compute
+// [Buffer] LookFrom uint4 64    // from the game: where from (three floats' bits), and who looks (0: nobody)
+// [Buffer] LookTo uint4 64      // from the game: where to, and at whom
+// [Buffer] Seen uint2 64        // for the game: who looked, and 1 if they see it
+// [Kernel] Look over LookFrom
+
+void Look(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const uint4 from = LookFrom[input.id.x];
+    const uint4 to = LookTo[input.id.x];
+    Seen[input.id.x] = uint2(from.w, 0);
+    if (from.w == 0)
+        return;
+    const float3 eye = asfloat(from.xyz);
+    const float3 way = asfloat(to.xyz) - eye;
+    SceneFilter filter = (SceneFilter)0;
+    filter.ignore = from.w;   // not its own body
+    const SceneHit hit = TraceScene(eye, way, length(way), filter);
+    // It sees its target if nothing is in the way, or the first thing there is the target.
+    if (!hit.hit || HitIs(hit, to.w))
+        Seen[input.id.x] = uint2(from.w, 1);
+}
+```
+
+- An object is a whole number here: the game's code gets it with `ray::Object::ShaderId()`, and turns
+  one read back into an object with `ray::Object::FromShaderId()`. Put it in a `uint` buffer, never in
+  a `float` one or a setting (a float can't hold every whole number).
+- Leaves and fences stop these rays as whole triangles, holes included. To look through them (and
+  glass) altogether, set `filter.skipSeeThrough`. There is nothing between: a ray doesn't work out the
+  holes in a texture.
+
 ### Reading what it made: `ComputeTexture(Name)`
 
 Any shader of the project (a surface shader, a decal's, a particles', a Post shader, another Compute
@@ -1644,6 +1966,10 @@ or `SampleTextureLevel(ComputeTexture(Name), uv, 0)` anywhere). It is black unti
 - A kernel reads its **own** textures by name, not with `ComputeTexture`.
 - If two Compute Passes run the same shader, each has its own textures; `ComputeTexture` reads the
   first one's.
+- **Buffers too**: `ComputeBuffer(Name, index)` is element `index` of a `[Buffer]`, of the type its line
+  says (`ComputeBuffer(Points, 3).xyz`), in any shader of the project: a Post shader that draws what
+  rays found. Zeros until the pass has run and past the buffer's end. At most 32 buffers in all can be read this
+  way, and 96 textures. In its own kernels, a buffer is read by name.
 - A Sky or Clouds shader sees a change only when the sky is drawn again (every frame for an
   `animated` one).
 
@@ -1658,8 +1984,8 @@ or `SampleTextureLevel(ComputeTexture(Name), uv, 0)` anywhere). It is black unti
 - A save of any shader of the project compiles the kernels again (each kernel is a small program of
   its own); what a pass made carries on through it while its [Texture] and [Buffer] lines stay the
   same, and its `once` kernels run again.
-- **From the game's code**: `ray::ComputePass` sets a pass's settings, starts it afresh and reads its
-  textures and buffers back (`docs/code.md`, "Compute Pass").
+- **From the game's code**: `ray::ComputePass` sets a pass's settings, fills its buffers, starts it afresh and
+  reads its textures and buffers back (`docs/code.md`, "Compute Pass").
 - **Not yet** (decision 0024's later phase): meshes made by a pass; the frame's motion (which way each pixel moved).
 
 ## Surface effects (`model SurfaceEffect`)
@@ -1942,6 +2268,9 @@ Built-in shaders in `shaders/library/`, read-only: the Explorer lists them under
 - **Weather** (model SurfaceEffect; 2026-11-26): rain and snow on every surface at once, a Surface
   Effect component's shader until another is picked: **Wetness**, **Puddles**, **Puddle Size**,
   **Snow**, **Snow Color** (see "Surface effects").
+- **Mist** (model Volume; 2026-12-22): a Fog's Shader that gathers the fog into drifting patches with
+  clearer air between, as much fog as before on the whole: **Patchiness**, **Patch Size**, **Flatness** (low
+  banks), **Drift** (with the Wind) and **Churn** (see "Volume shaders").
 - **Decal** (model Decal): what a Decal component puts on the surfaces in its box. Its properties
   are Standard's, by the same names, so a texture set made for a Standard material goes on a decal
   as it is: **Base Color** times a **Base Color Map**, whose alpha is the decal's shape (blended as
@@ -1969,6 +2298,42 @@ Built-in shaders in `shaders/library/`, read-only: the Explorer lists them under
   Its Height Map and Normal Map shape what the camera sees; light passing through it or bouncing off it
   (`input.cameraRay` false) takes its smooth surface, as Water's does, since the detail barely changes how
   much light gets through and every ray of bounce light crossing a window works it out.
+- **Cloth** (shading model Cloth, `cutout`; 2026-12-22): fabric. **Sheen** is how much light its fibres
+  catch at the edges (0.3 by default; cotton 0.1 to 0.3, wool 0.3 to 0.5, velvet near 1 with a dark Base
+  Color), **Sheen Color** its colour and **Sheen From Base Color** how far it takes the dye's;
+  **Roughness** how wide it spreads (velvet 0.25, denim 0.5, wool 0.8). **Weave Map** is a small normal map of the
+  threads, repeated **Weave Tiling** times over the texture coordinates, on top of the garment's own **Normal
+  Map**. **Translucency** lets light through (curtains, thin shirts).
+- **Skin** (shading model Skin; 2026-12-22): light goes in and comes out a little way off, redder. **Scatter Distance** is how
+  far, in millimetres of the real thing (3.7 for skin; about 10 for wax), so model a head at its true size; **Scatter Color** is
+  each colour's share of it, and **Scatter Map** scales it from place to place. **Pore Map** is a small normal map repeated
+  **Pore Tiling** times over the skin's own **Normal Map**. A Scatter Distance of 0 makes it a plain surface, and costs as
+  little.
+- **Hair** (shading model Hair; 2026-12-22): strands of hair or fur, from `.hair` files. **Natural Color** works the colour out from
+  the pigment real hair has: **Melanin**, how much (0 white, 0.2 blond, 0.5 brown, 0.9 black), and **Redness**, how much of it is the red
+  kind (1 ginger). Off, **Base Color** is used, for dyed hair and fur. **Variation** makes each strand a little different. **Roughness** is how
+  wide the highlights are along the hair (0.2 sleek, 0.5 dry) and **Roughness Around** how softly light spreads round each strand.
+  Fair hair is fair because light passes through dozens of strands, so the Reference follows it through up to 200, and real time
+  up to 20, whatever Bounces says: fair hair costs more than dark hair, whose light is gone after a few.
+- **Hair Simple** (shading model HairSimple, `cutout`; 2026-12-23): hair cards, for the many models whose hair, lashes, brows and beards are
+  flat strips with strands painted on them. Put the strands' colour in **Base Color Map** and their shape in **Opacity Map** (or in the
+  color map's alpha), with Surface on Cutout (picked for you with the shader). **Natural Color** colours the hair by **Melanin** and
+  **Redness**, as the Hair shader does, and keeps only the map's light and dark; middle grey leaves the colour as it is. **Roughness** is how
+  wide the highlights are along the strands, **Shine** how strong, **Translucency** how much light comes through from behind.
+  Turn on **Strands Run Sideways** if the strands go across the texture instead of down it: the highlight then runs the right way.
+  It costs about what Translucent does. For hair seen up close, strands with the Hair shader look better.
+- **Eye** (shading model Standard; 2026-12-22): a whole eyeball from one mesh. The wet cornea is a clear
+  coat; the iris lies behind it, and the view is bent on its way there, so it shifts and swells as you move.
+  - The mesh: **Sphere Mapping**, on by default, is for a plain ball whose texture wraps round it like a world
+    map, such as the engine's Sphere: the iris stays round, at any size. **Turn it off for an eye model**, whose iris is
+    already round in the middle of its texture coordinates (0.5, 0.5); set **Eye Radius** to the ball's in
+    the scene, in millimetres. **Iris Size** is the iris's radius in those coordinates.
+  - The iris: **Iris Inner Color** and **Iris Outer Color** with threads of its own, or an **Iris Map**, a
+    picture filling its square with the pupil about a third of the way out; **Pupil Size** (the pattern stretches
+    with it), **Limbal Ring** (the dark edge), **Iris Depth**, **Cornea Bulge**.
+  - The white: **White Color**, **White Map**, **Bloodshot** (veins and pink corners).
+  - **Wetness** and **Film Roughness**: the film over it all. **Iris Glow** lights the iris up.
+  - Not here: the light the cornea gathers into a bright patch across the iris, and the soft shadow of a separate tear line.
 - **Translucent** (shading model Translucent, `cutout`): thin things light shines through:
   leaves, grass, paper, cloth, curtains, lampshades, sails. Base colour from a colour times a map
   (its alpha cuts the shape with Surface: Cutout); **Transmission Color** times **Translucency**

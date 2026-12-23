@@ -677,8 +677,8 @@ namespace ray
             static const std::map<std::string, std::string> descriptions = {
                 { "StaticMesh", "The mesh an object draws: a mesh asset (an imported model). With **Materials**, it's what you see." },
                 { "MaterialSlots", "The materials on a Static Mesh's slots, by slot name: none set, the mesh's own." },
-                { "HeightFog", "Fog in the air, thicker low down: it scatters the sun's and the lights' light. One per scene "
-                               "(the first that's on is used)." },
+                { "HeightFog", "Fog in the air, thicker low down: it scatters the sun's and the lights' light. Its **Shader** "
+                               "gives it a shape (Patchy Mist, or your own). One per scene (the first that's on is used)." },
                 { "DirectionalLight", "The sun: light from one direction, everywhere, as its object faces." },
                 { "PointLight", "A light shining every way from a point: a lamp, a torch." },
                 { "SpotLight", "A light shining in a cone along its object's forward." },
@@ -723,6 +723,8 @@ namespace ray
                              "trees too, where their prefab has a Collider)." },
                 { "Decal", "A box that puts its material on the surfaces inside it: dirt, grime, a stain, a painted mark. "
                            "It projects along the way the object faces." },
+                { "Volume", "A box of mist, smoke or glow, filled by a Volume shader and lit and shadowed like the rest of the scene. "
+                            "The object's Position, Rotation and Scale are the box's." },
                 { "Saved", "What a save keeps of its object besides its components' RAY_SAVED fields (which are kept on "
                            "every object, with or without this): where it stands, and whether leaving its scene and coming "
                            "back finds it as it was left. docs/code.md, Saving and loading." },

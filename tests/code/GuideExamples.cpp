@@ -1801,3 +1801,76 @@ RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRi
     place.y = ray::Lerp(place.y, wanted, ray::Clamp01(floats.smoothing * ray::Time::Delta()));
     self.SetWorldPosition(place);
 }
+
+// One end of a look, as the shader's uint4 buffers hold it: a place, and the object there.
+struct LookPoint
+{
+    ray::Vec3 at;
+    uint32_t object = 0;                // ray::Object::ShaderId; 0: nobody
+};
+
+// On the object with the Compute Pass (the shader guide's Line Of Sight): gathers every guard's look,
+// sends them together, and hands the answers back.
+struct Sight
+{
+    static constexpr int kMost = 64;    // as many as the shader's buffers hold
+    float targetHeight = 1.2f;          // metres above a target's place: its chest
+    int count = 0;                      // (from here on not listed: the systems' own)
+    LookPoint from[kMost];
+    LookPoint to[kMost];
+};
+RAY_COMPONENT(Sight, targetHeight);
+
+// On each guard.
+struct Guard
+{
+    ray::Object sight;                  // the object with Sight, dragged in
+    ray::Object target;                 // who it looks for: the player, dragged in
+    float eyeHeight = 1.6f;             // metres above its place
+    float range = 20.f;                 // metres
+    float angle = 110.f;                // degrees, all it sees from side to side
+    bool sees = false;                  // whether it sees its target now (watch it in the Inspector)
+};
+RAY_COMPONENT(Guard, sight, target, eyeHeight, range, angle, sees);
+
+// First, the answers that have arrived: to looks of a few frames ago.
+RAY_SYSTEM(AnswerSight, ray::Phase::Input, (const ray::ComputePass& pass, const Sight& sight))
+{
+    const ray::ComputeRead seen = pass.ReadBack("Seen");
+    for (int i = 0; i < seen.width; ++i)
+        if (Guard* guard = ray::Object::FromShaderId(uint32_t(seen.WholeAt(i, 0, 0))).Get<Guard>())
+            guard->sees = seen.WholeAt(i, 0, 1) != 0;
+}
+
+// Then each guard asks, if its target is near enough and in front of it.
+RAY_SYSTEM(LookForTarget, ray::Phase::Gameplay, (ray::Object self, Guard& guard))
+{
+    Sight* sight = guard.sight.Get<Sight>();
+    const ray::Vec3 eye = self.WorldPosition() + ray::Vec3::Up() * guard.eyeHeight;
+    const ray::Vec3 chest = guard.target.WorldPosition() + ray::Vec3::Up() * (sight ? sight->targetHeight : 0.f);
+    const ray::Vec3 way = chest - eye;
+    const float inFront = ray::Dot(way.Normalized(), self.WorldRotation().Rotate(ray::Vec3::Forward()));
+    if (!sight || !guard.target.Valid() || way.Length() > guard.range || inFront < std::cos(guard.angle * 0.5f * 3.14159265f / 180.f))
+    {
+        guard.sees = false;
+        return;
+    }
+    // Drawn while playing in the editor: green when it sees, red when something is in the way.
+    ray::Debug::Line(eye, chest, guard.sees ? ray::Color{ 0.f, 1.f, 0.f } : ray::Color{ 1.f, 0.f, 0.f });
+    if (sight->count < Sight::kMost)
+    {
+        sight->from[sight->count] = { eye, self.ShaderId() };
+        sight->to[sight->count] = { chest, guard.target.ShaderId() };
+        ++sight->count;
+    }
+}
+
+// Last, all of them are sent (the places nobody took this frame say so: nobody).
+RAY_SYSTEM(SendLooks, ray::Phase::AfterGameplay, (const ray::ComputePass& pass, Sight& sight))
+{
+    for (int i = sight.count; i < Sight::kMost; ++i)
+        sight.from[i] = sight.to[i] = LookPoint();
+    pass.Write("LookFrom", sight.from, Sight::kMost);
+    pass.Write("LookTo", sight.to, Sight::kMost);
+    sight.count = 0;
+}

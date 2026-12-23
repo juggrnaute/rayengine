@@ -7,6 +7,7 @@ add_executable(RayEngineTests
     ThirdPartyTests.cpp
     DenoiserPluginTests.cpp
     PluginInstallTests.cpp
+    AddonTests.cpp
     EngineComponentsTests.cpp
     UiLayoutTests.cpp
     UiTextTests.cpp
@@ -24,6 +25,7 @@ add_executable(RayEngineTests
     EngineAssetTests.cpp
     DecalGridTests.cpp
     SceneDecalsTests.cpp
+    VolumeBoxTests.cpp
     UiEditTests.cpp
     RefTests.cpp
     GamepadTests.cpp
@@ -58,6 +60,10 @@ add_executable(RayEngineTests
     MeshTangentTests.cpp
     ParallaxTests.cpp
     BrdfMirrorTests.cpp
+    BrdfClothTests.cpp
+    BrdfHairTests.cpp
+    SkinWalkTests.cpp
+    HairTests.cpp
     ToneCurveTests.cpp
     PostEffectTests.cpp
     ColliderSilhouetteTests.cpp
@@ -81,6 +87,7 @@ add_executable(RayEngineTests
     IconTests.cpp
     SoundSceneTests.cpp
     PostShaderTests.cpp
+    VolumeShaderTests.cpp
     ComputeShaderTests.cpp
     SurfaceEffectTests.cpp
     SkyDetailTests.cpp
@@ -198,6 +205,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/render/SceneWind.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneParticles.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneDecals.cpp"
+    "${CMAKE_SOURCE_DIR}/src/render/SceneVolumes.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/DeformBenchMeshes.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneSun.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneSky.cpp"
@@ -276,6 +284,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/project/AssetMeta.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/AssetSource.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/LicenseReport.cpp"
+    "${CMAKE_SOURCE_DIR}/src/project/Addons.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/AssetFiles.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/Trash.cpp"
     "${CMAKE_SOURCE_DIR}/src/project/Project.cpp"
@@ -297,6 +306,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/assets/StarterCube.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ImportGltf.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ImportFbx.cpp"
+    "${CMAKE_SOURCE_DIR}/src/assets/ImportHair.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/MeshCache.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/TextureChannels.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ImportGuess.cpp"

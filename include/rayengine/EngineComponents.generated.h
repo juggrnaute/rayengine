@@ -1229,6 +1229,55 @@ namespace ray
     // (The engine's: what Decal is, for Get<Decal>.)
     inline detail::ComponentDesc* RayComponentDesc(Decal*) { return &detail::Decal_rayDesc; }
 
+    // The Volume component (in files: Volume).
+    struct Volume
+    {
+        // Enabled. Switch the volume on or off.
+        bool enabled = true;
+        // Color. How much of each color of light it scatters: near white for mist and steam, dark grey
+        // for smoke.
+        Color color = { 0.800000012f, 0.800000012f, 0.800000012f };
+        // Density. How thick it is, per metre: at 0.5 you see about 2 m into it, at 0.1 about 10 m. (0
+        // to 100)
+        float density = 0.5f;
+        // Edge Fade. How far in from each side of the box it thins away to nothing, in metres, so the
+        // box itself doesn't show. The inner box drawn in the Scene view is where it's at full
+        // strength. 0: it ends at the sides. (0 to 100)
+        float edgeFade = 0.5f;
+        // The choices for Detail.
+        enum class Detail : int32_t { Low, Medium, High };
+        // Detail. How fine it is: cells along the box's longest side. Low: 48; Medium: 96; High: 128.
+        // Finer takes more frame time to fill and to draw, and more video memory: a cube takes about 1,
+        // 7 and 17 MB, twice that if its shader glows. A big box has big cells: at Medium, a 20 m one's
+        // are 20 cm.
+        Detail detail = Detail::Medium;
+        // Max Distance. Further than this from the camera it isn't there, and costs nothing; it fades
+        // out over the last part of the way. (1 to 1000)
+        float maxDistance = 100.0f;
+        // Lights the Scene. Whether its glow, if its shader gives it one, lights what's round it, with
+        // shadows. Off: it's only seen. (The Reference renderer always lights with it.)
+        bool lightsScene = true;
+        // The engine's: which object these values are (set when it hands them out).
+        uint64_t rayObject = 0;
+    };
+    namespace detail
+    {
+    inline const FieldDesc Volume_rayFields[] = {
+        { "enabled", FieldType::Bool, static_cast<uint32_t>(offsetof(ray::Volume, enabled)) },
+        { "color", FieldType::Color, static_cast<uint32_t>(offsetof(ray::Volume, color)) },
+        { "density", FieldType::Float, static_cast<uint32_t>(offsetof(ray::Volume, density)) },
+        { "edgeFade", FieldType::Float, static_cast<uint32_t>(offsetof(ray::Volume, edgeFade)) },
+        { "detail", FieldType::Int, static_cast<uint32_t>(offsetof(ray::Volume, detail)) },
+        { "maxDistance", FieldType::Float, static_cast<uint32_t>(offsetof(ray::Volume, maxDistance)) },
+        { "lightsScene", FieldType::Bool, static_cast<uint32_t>(offsetof(ray::Volume, lightsScene)) },
+        { nullptr, FieldType::Float, 0 } };
+    static_assert(sizeof(ray::Volume) == 48 && offsetof(ray::Volume, rayObject) == 40, "the engine lays Volume out this way");
+    inline ComponentDesc Volume_rayDesc = { "engine:Volume", static_cast<uint32_t>(sizeof(ray::Volume)),
+        static_cast<uint32_t>(alignof(ray::Volume)), nullptr, Volume_rayFields, 7, nullptr };
+    }
+    // (The engine's: what Volume is, for Get<Volume>.)
+    inline detail::ComponentDesc* RayComponentDesc(Volume*) { return &detail::Volume_rayDesc; }
+
     // The Collider component (in files: Collider).
     struct Collider
     {
@@ -2266,6 +2315,7 @@ namespace ray
             &Water_rayDesc,
             &ParticleEmitterFields_rayDesc,
             &Decal_rayDesc,
+            &Volume_rayDesc,
             &Collider_rayDesc,
             &RigidbodyFields_rayDesc,
             &CharacterFields_rayDesc,

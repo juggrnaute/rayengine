@@ -57,7 +57,7 @@ struct FogConstants
     // and the fog there would only cost: every cell seen through the sea would be lit).
     float  floorHeight;
     uint   hasFloor;
-    float  pad2;
+    uint   shaded;          // 1: the Fog has a Shader of its own (a Volume shader, decision 0025: fog/FogShader.hlsli)
 };
 
 // The Glow lobe's Henyey-Greenstein g (2026-10-14: "the sun just needs that extra

@@ -42,7 +42,7 @@ TEST_CASE("The library's Standard shader: its header reads, and every property i
     CHECK(header.name == "Standard");
     CHECK(header.id == *Guid::Parse("a4ee46f5419c42d494a2393cafcc37ab"));
     CHECK(header.model == ShadingModel::Standard);
-    REQUIRE(header.properties.size() == 16);   // (EmissionTemperature; Roughness and Metallic Maps for the ORM map, 2026-11-18)
+    REQUIRE(header.properties.size() == 17);   // (EmissionTemperature; Roughness and Metallic Maps for the ORM map, 2026-11-18)
 
     const ShaderProperty* base = header.Find("BaseColorMap");
     REQUIRE(base);
@@ -165,6 +165,16 @@ TEST_CASE("Shader headers: `cutout from Texture` names what Opacity reads, for o
     CHECK(header.cutout);
     CHECK(header.deform);
     CHECK(header.opacityTexture == "LeafMap");
+    CHECK(header.opacityMap.empty());
+    ShaderHeader both;
+    REQUIRE(ParseShaderHeader("// [Shader] name \"Leaf\" model HairSimple cutout from LeafMap or HolesMap deform\n"
+                              "// [Property] texture LeafMap \"Leaf Map\" srgb white\n// [Property] texture HolesMap \"Holes Map\" white channel\n", both, errors));
+    CHECK(both.opacityMap == "HolesMap");
+    CHECK(both.deform);
+    CHECK(both.model == ShadingModel::HairSimple);
+    // (A map without `channel` can't be read as one value.)
+    CHECK(Errors("// [Shader] name \"Leaf\" model Standard cutout from LeafMap or HolesMap\n"
+                 "// [Property] texture LeafMap \"Leaf Map\" srgb white\n// [Property] texture HolesMap \"Holes Map\" white\n").size() == 1);
     ShaderHeader plain;
     REQUIRE(ParseShaderHeader("// [Shader] name \"Leaf\" model Standard cutout\n", plain, errors));
     CHECK(plain.opacityTexture.empty());

@@ -32,24 +32,6 @@ float3 ParticleIntensity(Particle p)
     return max(p.glow, 0.0) * (3.14159265 * radius * radius) * lerp(1.0, 0.3, saturate(p.softness));
 }
 
-// A sphere light's record (as MakeSphereLight, LocalLights.h): `intensity` rgb, all round.
-TriangleLight SphereLight(float3 centre, float3 intensity, float radius)
-{
-    TriangleLight light;
-    radius = max(radius, 0.001);
-    light.base = centre;
-    light.pad0 = LIGHT_TYPE_SPHERE;
-    light.edge1 = float3(0.0, 0.0, -1.0);
-    light.pad1 = asuint(radius);
-    light.edge2 = float3(-2.0, -2.0, 0.0);   // (a point light: no cone)
-    light.pad2 = 0u;
-    const bool bad = any(isnan(intensity)) || any(isinf(intensity)) || any(isnan(centre)) || any(isinf(centre));
-    intensity = bad ? 0.0 : max(intensity, 0.0);
-    light.radiance = intensity / (3.14159265 * radius * radius);
-    light.pad3 = asuint(Luminance(intensity) * 2.0);   // (its power, on the triangles' scale)
-    return light;
-}
-
 [numthreads(PARTICLE_CHUNK, 1, 1)]
 void main(uint group : SV_GroupID, uint lane : SV_GroupThreadID)
 {
@@ -62,7 +44,7 @@ void main(uint group : SV_GroupID, uint lane : SV_GroupThreadID)
         for (uint k = lane; k < e.lightCount; k += PARTICLE_CHUNK)
         {
             const Particle p = t_Particles[e.first + min(k * e.stride, e.capacity - 1u)];
-            u_Lights[firstLight + k] = SphereLight(p.position, ParticleIntensity(p) * e.strength, max(0.5 * p.size, 0.01));
+            u_Lights[firstLight + k] = GlowSphereLight(p.position, ParticleIntensity(p) * e.strength, max(0.5 * p.size, 0.01));
         }
         return;
     }
@@ -97,11 +79,11 @@ void main(uint group : SV_GroupID, uint lane : SV_GroupThreadID)
     const float4 spread = s_Where[0];
     if (!(total.w > 0.0))
     {
-        u_Lights[firstLight] = SphereLight(0.0, 0.0, 0.01);
+        u_Lights[firstLight] = GlowSphereLight(0.0, 0.0, 0.01);
         return;
     }
     const float3 centre = spread.xyz / total.w;
     // (The light's sphere as wide as the glow is spread, within reason: soft shadows from a fire.)
     const float radius = clamp(sqrt(max(spread.w / total.w - dot(centre, centre), 0.0)), 0.02, 2.0);
-    u_Lights[firstLight] = SphereLight(centre, total.rgb * e.strength, radius);
+    u_Lights[firstLight] = GlowSphereLight(centre, total.rgb * e.strength, radius);
 }

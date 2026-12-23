@@ -218,8 +218,12 @@ namespace ray
                         CreateThemeIn("");
                     if (ImGui::MenuItem("Shader"))
                         CreateShaderIn("");
+                    if (ImGui::MenuItem("Component"))
+                        CreateComponentIn("");
+                    ImGui::SetItemTooltip("Code of your own: a C++ file with a component and the system that runs it, ready to fill in.");
                     ImGui::EndMenu();
                 }
+                DrawCodeMenu();
                 ImGui::EndPopup();
             }
             if (rootOpen)
@@ -228,7 +232,6 @@ namespace ray
                     DrawAssetNode(child, 1);
                 ImGui::TreePop();
             }
-            DrawCodeFolder();   // (beside Assets: code isn't an asset; 2026-10-20)
             DrawEngineShaders();
         }
         // Right-click on empty space: Create > Folder in Assets itself.
@@ -248,6 +251,9 @@ namespace ray
                     CreateThemeIn("");
                 if (ImGui::MenuItem("Shader"))
                     CreateShaderIn("");
+                if (ImGui::MenuItem("Component"))
+                    CreateComponentIn("");
+                ImGui::SetItemTooltip("Code of your own: a C++ file with a component and the system that runs it, ready to fill in.");
                 ImGui::EndMenu();
             }
             ImGui::EndPopup();
@@ -292,7 +298,8 @@ namespace ray
                 if (!(file.extension() == ".meta" && std::find(all.begin(), all.end(), file.parent_path() / file.stem()) != all.end()))
                     dropped.push_back(file);
             // The Import popup first (the Import Assistant), unless its "Always just copy" is ticked.
-            if (m_prefs.importJustCopy)
+            // (Asked anyway when there is code in it.)
+            if (m_prefs.importJustCopy && !HoldsCode(dropped))
                 CopyDroppedFiles(dropped, m_explorerHoverFolder);
             else
             {
@@ -457,9 +464,9 @@ namespace ray
                 if (const AssetRecord* record = m_viewer.Assets()->FindByPath(node.path))
                     OpenPrefab(record->guid);
             }
-            else if (type == AssetType::Shader)
+            else if (type == AssetType::Shader || type == AssetType::Code)
             {
-                // A shader opens in a text editor (Notepad when Windows has nothing set for .hlsl);
+                // A shader or a code file opens in a text editor (Notepad when Windows has nothing set for .hlsl);
                 // saving it compiles it.
                 std::string error;
                 if (!OpenInTextEditor(m_viewer.AssetsFolder() / FromUtf8(node.path), error))
@@ -509,7 +516,8 @@ namespace ray
         for (const auto& [path, guid] : assets->Paths())
         {
             const AssetRecord* record = assets->Find(guid);
-            if (!record || record->hasSource || !record->object.empty() || IsEngineAssetPath(path) || !WantsSource(record->type))
+            if (!record || record->hasSource || !record->object.empty() || IsEngineAssetPath(path) || !WantsSource(record->type)
+                || AddonOf(Addons(), path))   // (its Addon.json says)
                 continue;
             m_missingSources[path] = 1;
             for (size_t slash = path.rfind('/'); slash != std::string::npos && slash > 0; slash = path.rfind('/', slash - 1))
@@ -824,6 +832,9 @@ namespace ray
                 CreateThemeIn(parent);
             if (ImGui::MenuItem("Shader"))
                 CreateShaderIn(parent);
+            if (ImGui::MenuItem("Component"))
+                CreateComponentIn(parent);
+            ImGui::SetItemTooltip("Code of your own: a C++ file with a component and the system that runs it, ready to fill in.");
             ImGui::EndMenu();
         }
         ImGui::Separator();
@@ -876,6 +887,13 @@ namespace ray
             RequestOpenScene(path);
         if (type == AssetType::Prefab)
             ImGui::MenuItem("Place in Scene (step 6c)", nullptr, false, false);
+        if (type == AssetType::Code)
+        {
+            std::string error;
+            if (ImGui::MenuItem("Open") && !OpenInTextEditor(m_viewer.AssetsFolder() / FromUtf8(path), error))
+                log::warning("Couldn't open %s: %s", path.c_str(), error.c_str());
+            DrawCodeMenu();
+        }
         if (ImGui::MenuItem("Show in Explorer"))
         {
             std::string error;
@@ -1306,20 +1324,15 @@ namespace ray
             anyFolder = anyFolder || std::filesystem::is_directory(m_viewer.AssetsFolder() / FromUtf8(path));
             anyPrefab = anyPrefab || AssetTypeFromPath(path) == AssetType::Prefab;
         }
-        // A Code folder file is listed by its name (its selection is "code:" and its full path).
-        auto nameOf = [](const std::string& path) {
-            return path.rfind(kCodeFileSelection, 0) == 0 ? "Code/" + ToUtf8(FromUtf8(path.substr(std::string(kCodeFileSelection).size())).filename())
-                                                          : path;
-        };
         if (m_deletePaths.size() == 1)
-            ImGui::Text("Delete %s%s?", nameOf(m_deletePaths[0]).c_str(), anyFolder ? " and everything in it" : "");
+            ImGui::Text("Delete %s%s?", m_deletePaths[0].c_str(), anyFolder ? " and everything in it" : "");
         else
         {
             // Several: how many, and their names (the first few).
             ImGui::Text("Delete these %zu assets%s?", m_deletePaths.size(), anyFolder ? " (folders with everything in them)" : "");
             const size_t shown = std::min<size_t>(m_deletePaths.size(), 8);
             for (size_t i = 0; i < shown; ++i)
-                ImGui::BulletText("%s", nameOf(m_deletePaths[i]).c_str());
+                ImGui::BulletText("%s", m_deletePaths[i].c_str());
             if (m_deletePaths.size() > shown)
                 ImGui::BulletText("and %zu more", m_deletePaths.size() - shown);
         }
@@ -1344,20 +1357,6 @@ namespace ray
             for (const std::string& path : m_deletePaths)
             {
                 std::string error;
-                // A Code folder file (selected there, Delete pressed): not under Assets, so recycled by its own
-                // path (2026-11-21: it was looked for under Assets and not found).
-                if (path.rfind(kCodeFileSelection, 0) == 0)
-                {
-                    const std::filesystem::path file = FromUtf8(path.substr(std::string(kCodeFileSelection).size()));
-                    if (RecycleFiles({ file }, error))
-                    {
-                        log::info("Deleted %s. The code builds again by itself.", ToUtf8(file.filename()).c_str());
-                        std::erase(m_explorerSelection, path);
-                    }
-                    else
-                        log::error("Couldn't delete %s: %s", ToUtf8(file).c_str(), error.c_str());
-                    continue;
-                }
                 if (DeleteAssetFiles(m_viewer.AssetsFolder(), path, error))
                 {
                     log::info("Deleted %s", path.c_str());

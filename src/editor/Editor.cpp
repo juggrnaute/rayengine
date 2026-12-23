@@ -253,6 +253,7 @@ namespace ray
 
         // Files were dropped on the window: the mouse may not have reported moving during the
         // system's drag, so tell ImGui where it is, for the Explorer to see which folder is under it.
+        TakeDroppedAddon();
         if (!m_droppedFiles.empty() && !m_cursorLocked)
         {
             double x = 0.0, y = 0.0;
@@ -415,6 +416,8 @@ namespace ray
         DrawConnectAgent();
         DrawAbout();
         DrawPluginInstall();
+        DrawAddonPrompt();
+        DrawComponentPrompt();
         UpdateGameBuild();
         DrawBuildSettings();
         DrawLicenseReport();
@@ -1344,6 +1347,20 @@ namespace ray
                                           "2026-12-13: with RayDenoiser, a deep sea's waves and the sun's glint smeared as the camera "
                                           "moved. Normally the sky moves as a direction and such water as its surface. Off when the "
                                           "editor starts.");
+                    if (ImGui::MenuItem("Hair Drawn Plain", nullptr, tests.testHairPlain))
+                        tests.testHairPlain = !tests.testHairPlain;
+                    ImGui::SetItemTooltip("Hair's own light isn't worked out: its strands draw as plain surfaces of the same colour. What "
+                                          "it costs is the Hair light row in Stats, which is there only while the scene has a material on "
+                                          "the Hair model. Off when the editor starts.");
+                    if (ImGui::MenuItem("Hair's Light Stops After 4 Strands", nullptr, tests.testHairFew))
+                        tests.testHairFew = !tests.testHairFew;
+                    ImGui::SetItemTooltip("Light goes from strand to strand 4 times at most instead of 20. Brown and black hair look about "
+                                          "the same; fair hair gets darker. Compare the Hair light row. Off when the editor starts.");
+                    if (ImGui::MenuItem("Skin Drawn Plain", nullptr, tests.testSkinPlain))
+                        tests.testSkinPlain = !tests.testSkinPlain;
+                    ImGui::SetItemTooltip("Skin's own light isn't worked out: skin draws as a plain surface of the same colour, as "
+                                          "in versions before it had any. What skin costs is the Skin light row in Stats, which is "
+                                          "there only while the scene has a material on the Skin model. Off when the editor starts.");
                     if (ImGui::MenuItem("Frosted Glass's Width Each Frame", nullptr, tests.testFrostEachFrame))
                         tests.testFrostEachFrame = !tests.testFrostEachFrame;
                     ImGui::SetItemTooltip("How wide frosted glass blurs each pixel, and whether a pixel is frosted at all, taken from "
@@ -1468,6 +1485,19 @@ namespace ray
                         tests.testNoPostShader = !tests.testNoPostShader;
                     ImGui::SetItemTooltip("The project's own full-screen effect (a Post Shader component) isn't run. What it costs: the "
                                           "\"Post shader\" row.");
+                    if (ImGui::MenuItem("No Fog Shader", nullptr, tests.testNoFogShader))
+                        tests.testNoFogShader = !tests.testNoFogShader;
+                    ImGui::SetItemTooltip("The Fog's own Shader isn't run: the even fog. What it costs: the \"Fog: its shader\" row, and a "
+                                          "little of \"Fog: light (froxel grid)\", whose shadows look through its shape.");
+                    if (ImGui::MenuItem("No Volumes", nullptr, tests.testNoVolumes))
+                        tests.testNoVolumes = !tests.testNoVolumes;
+                    ImGui::SetItemTooltip("The scene's Volumes aren't filled, lit or drawn. What they cost: the \"Volumes (their shaders)\" "
+                                          "row, and what drops in the Composite, Direct light and \"Fog: light (froxel grid)\" rows, which look "
+                                          "through them. Off when the editor starts.");
+                    if (ImGui::MenuItem("No Volume Shadows", nullptr, tests.testNoVolumeShadows))
+                        tests.testNoVolumeShadows = !tests.testNoVolumeShadows;
+                    ImGui::SetItemTooltip("Volumes no longer shadow the ground and objects (they still shadow themselves). Compare the "
+                                          "Direct light, Bounce light and Reflection layer rows. Off when the editor starts.");
                     if (ImGui::MenuItem("No Compute Passes", nullptr, tests.testNoComputePasses))
                         tests.testNoComputePasses = !tests.testNoComputePasses;
                     ImGui::SetItemTooltip("The project's own GPU work (Compute Pass components) isn't run: what they last made stays "

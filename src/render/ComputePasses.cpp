@@ -38,12 +38,13 @@ namespace ray
         std::vector<nvrhi::TextureHandle> textures;
         std::vector<donut::engine::DescriptorHandle> readable;   // each texture's bindless index (none for r32ui)
         std::vector<nvrhi::BufferHandle> buffers;
+        std::vector<donut::engine::DescriptorHandle> readableBuffers;   // each buffer's bindless index (ComputeBuffer)
         nvrhi::BufferHandle properties;
         nvrhi::BindingLayoutHandle layout;
         nvrhi::BindingSetDesc own;          // its own bindings; each stage's frame adds its own (FrameSet)
         struct FrameBinding
         {
-            std::array<const void*, 7> key{};
+            std::array<const void*, 8> key{};
             nvrhi::BindingSetHandle set;
         };
         std::vector<FrameBinding> frameSets;   // (a few: the G-buffer's two halves take turns)
@@ -191,6 +192,13 @@ namespace ray
         instances.keepInitialState = true;
         instances.debugName = "ComputeNoInstances";
         m_noInstances = m_device->createBuffer(instances);
+        nvrhi::BufferDesc objects;
+        objects.byteSize = sizeof(uint32_t) * 2;
+        objects.structStride = sizeof(uint32_t) * 2;
+        objects.initialState = nvrhi::ResourceStates::ShaderResource;
+        objects.keepInitialState = true;
+        objects.debugName = "ComputeNoObjects";
+        m_noObjects = m_device->createBuffer(objects);
         nvrhi::BufferDesc geometry;
         geometry.byteSize = 256;
         geometry.canHaveRawViews = true;
@@ -219,16 +227,17 @@ namespace ray
 
     nvrhi::IBindingSet* ComputePasses::FrameSet(Pass& pass, const ComputeFrame& frame)
     {
-        const bool scene = frame.tlas && frame.instances && frame.geometry;
+        const bool scene = frame.tlas && frame.instances && frame.geometry && frame.objects;
         nvrhi::rt::IAccelStruct* tlas = scene ? frame.tlas : m_noScene.Get();
         nvrhi::IBuffer* instances = scene ? frame.instances : m_noInstances.Get();
         nvrhi::IBuffer* geometry = scene ? frame.geometry : m_noGeometry.Get();
+        nvrhi::IBuffer* objects = scene ? frame.objects : m_noObjects.Get();
         const bool surfaces = frame.position && frame.normal;
         nvrhi::ITexture* position = surfaces ? frame.position : m_noPosition.Get();
         nvrhi::ITexture* normal = surfaces ? frame.normal : m_noNormal.Get();
         nvrhi::ITexture* light = frame.stage == ComputeStage::BeforePost && frame.picture ? frame.picture : m_noLight.Get();
         nvrhi::ITexture* finished = frame.stage == ComputeStage::AfterPost && frame.picture ? frame.picture : m_noFinal.Get();
-        const std::array<const void*, 7> key{ tlas, instances, geometry, position, normal, light, finished };
+        const std::array<const void*, 8> key{ tlas, instances, geometry, objects, position, normal, light, finished };
         for (const Pass::FrameBinding& made : pass.frameSets)
             if (made.key == key)
                 return made.set;
@@ -240,6 +249,7 @@ namespace ray
         desc.bindings.push_back(nvrhi::BindingSetItem::RayTracingAccelStruct(8, tlas));
         desc.bindings.push_back(nvrhi::BindingSetItem::StructuredBuffer_SRV(9, instances));
         desc.bindings.push_back(nvrhi::BindingSetItem::RawBuffer_SRV(10, geometry));
+        desc.bindings.push_back(nvrhi::BindingSetItem::StructuredBuffer_SRV(11, objects));
         nvrhi::BindingSetHandle set = m_device->createBindingSet(desc, pass.layout);
         if (!set)
             return nullptr;
@@ -289,6 +299,7 @@ namespace ray
             pass.textures.clear();
             pass.readable.clear();
             pass.buffers.clear();
+            pass.readableBuffers.clear();
             pass.readings.clear();
             pass.restart = false;
             pass.onceDone = false;
@@ -330,7 +341,8 @@ namespace ray
                 desc.structStride = ComputeElementBytes(b.element);
                 desc.byteSize = uint64_t(desc.structStride) * b.count;
                 desc.canHaveUAVs = true;
-                desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
+                desc.canHaveRawViews = true;   // (every shader reads it by its bytes: ComputeBuffer)
+                desc.initialState = nvrhi::ResourceStates::ShaderResource;
                 desc.keepInitialState = true;
                 desc.debugName = header.name + "." + b.name;
                 nvrhi::BufferHandle buffer = m_device->createBuffer(desc);
@@ -345,11 +357,12 @@ namespace ray
                 }
                 commandList->clearBufferUInt(buffer, 0u);
                 pass.buffers.push_back(buffer);
+                pass.readableBuffers.push_back(m_descriptors->CreateDescriptorHandle(nvrhi::BindingSetItem::RawBuffer_SRV(0, buffer)));
             }
             if (!pass.properties)
             {
                 nvrhi::BufferDesc desc;
-                desc.byteSize = SurfaceBlockOffset(0) + sizeof(SurfaceBlock);   // (the engine's four blocks, then its settings)
+                desc.byteSize = SurfaceBlockOffset(0) + sizeof(SurfaceBlock);   // (the engine's five blocks, then its settings)
                 desc.canHaveRawViews = true;
                 desc.initialState = nvrhi::ResourceStates::ShaderResource;
                 desc.keepInitialState = true;
@@ -366,7 +379,7 @@ namespace ray
         // Its bindings: the constants, its settings, the scene's texture sampler, then its textures (u0..)
         // and buffers (after them), as the generated file declares them; then the frame's
         // (compute/ComputeShader.hlsl: its surfaces t0 and t1, the picture u16 and u17, the scene t8 to
-        // t10), bound for each stage (FrameSet).
+        // t11), bound for each stage (FrameSet).
         if (!pass.layout)
         {
             nvrhi::BindingLayoutDesc layoutDesc;
@@ -400,6 +413,7 @@ namespace ray
             layoutDesc.bindings.push_back(nvrhi::BindingLayoutItem::RayTracingAccelStruct(8));
             layoutDesc.bindings.push_back(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(9));
             layoutDesc.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(10));
+            layoutDesc.bindings.push_back(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(11));
             pass.layout = m_device->createBindingLayout(layoutDesc);
             pass.own = setDesc;
             pass.frameSets.clear();
@@ -466,6 +480,12 @@ namespace ray
         // (A component removed or given another kind of shader: what it made goes.)
         for (auto it = m_passes.begin(); it != m_passes.end();)
             it = it->second->used ? std::next(it) : m_passes.erase(it);
+        for (auto it = m_writes.begin(); it != m_writes.end();)
+            it = Find(it->first) ? std::next(it) : m_writes.erase(it);
+        // (Just made or cleared, some may be read before their pass runs: Before Post's and After Post's.)
+        for (auto& [key, pass] : m_passes)
+            ReadableByAll(commandList, *pass);
+        commandList->commitBarriers();
     }
 
     SurfaceBlock ComputePasses::ComputeBlock(const std::vector<SurfaceShader>& shaders) const
@@ -478,6 +498,15 @@ namespace ray
                 {
                     // (Two passes with the same shader: the first one's.)
                     block[s] = uint32_t(pass->readable[slots[s].texture].Get());
+                    break;
+                }
+        const std::vector<ComputeTextureSlot> buffers = ComputeBufferSlots(shaders);
+        for (size_t s = 0; s < buffers.size(); ++s)
+            for (const auto& [key, pass] : m_passes)
+                if (pass->shader == int(buffers[s].shader) && buffers[s].texture < pass->readableBuffers.size()
+                    && pass->readableBuffers[buffers[s].texture].IsValid())
+                {
+                    block[kComputeBufferWord + s] = uint32_t(pass->readableBuffers[buffers[s].texture].Get());
                     break;
                 }
         return block;
@@ -517,6 +546,15 @@ namespace ray
                 pass->lastSettings = run.settings;
                 pass->onceDone = pass->onceDone && run.keepOnSettings;   // (new settings: its `once` kernels run again)
             }
+            // What the game's code wrote, before anything reads it.
+            if (const auto writes = m_writes.find(run.key); writes != m_writes.end())
+            {
+                for (const auto& [name, bytes] : writes->second)
+                    for (size_t b = 0; b < header.computeBuffers.size() && b < pass->buffers.size(); ++b)
+                        if (header.computeBuffers[b].name == name && bytes.size() <= pass->buffers[b]->getDesc().byteSize)
+                            commandList->writeBuffer(pass->buffers[b], bytes.data(), bytes.size());
+                m_writes.erase(writes);
+            }
             for (const nvrhi::TextureHandle& texture : pass->textures)
                 commandList->setTextureState(texture, nvrhi::AllSubresources, nvrhi::ResourceStates::UnorderedAccess);
             commandList->commitBarriers();
@@ -537,7 +575,7 @@ namespace ray
                 constants.time = time;
                 constants.deltaTime = deltaTime;
                 constants.stage = uint32_t(frame.stage);
-                constants.hasScene = frame.tlas && frame.instances && frame.geometry ? 1u : 0u;
+                constants.hasScene = frame.tlas && frame.instances && frame.geometry && frame.objects ? 1u : 0u;
                 constants.hasFrame = frame.stage != ComputeStage::BeforeRendering && frame.position && frame.normal ? 1u : 0u;
                 if (frame.position)
                     constants.renderSize = uint2(frame.position->getDesc().width, frame.position->getDesc().height);
@@ -555,11 +593,69 @@ namespace ray
             pass->onceDone = true;
             ++pass->frame;
             CopyForReading(commandList, *pass);
-            // Read by every other shader from here on (ComputeTexture).
-            for (const nvrhi::TextureHandle& texture : pass->textures)
-                commandList->setTextureState(texture, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+            ReadableByAll(commandList, *pass);
             commandList->commitBarriers();
         }
+    }
+
+    void ComputePasses::ReadableByAll(nvrhi::ICommandList* commandList, const Pass& pass)
+    {
+        // Read by every other shader from here on (ComputeTexture, ComputeBuffer).
+        for (const nvrhi::TextureHandle& texture : pass.textures)
+            commandList->setTextureState(texture, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+        for (const nvrhi::BufferHandle& buffer : pass.buffers)
+            commandList->setBufferState(buffer, nvrhi::ResourceStates::ShaderResource);
+    }
+
+    bool ComputePasses::Write(uint64_t key, const ShaderHeader& header, const std::string& name, const void* data, uint32_t count,
+        uint32_t elementBytes, std::string& error)
+    {
+        const ComputeBuffer* buffer = header.FindComputeBuffer(name);
+        if (!buffer)
+        {
+            error = "the shader " + header.name + " has no [Buffer] named \"" + name + "\".";
+            return false;
+        }
+        if (elementBytes != ComputeElementBytes(buffer->element))
+        {
+            error = header.name + "'s " + name + " holds " + ComputeElementName(buffer->element) + " (" + std::to_string(ComputeElementBytes(buffer->element))
+                + " bytes each); these are " + std::to_string(elementBytes) + " bytes each.";
+            return false;
+        }
+        if (count > buffer->count)
+        {
+            error = header.name + "'s " + name + " holds " + std::to_string(buffer->count) + "; " + std::to_string(count) + " don't fit.";
+            return false;
+        }
+        const uint8_t* bytes = static_cast<const uint8_t*>(data);
+        if (count > 0 && bytes)
+            m_writes[key][name].assign(bytes, bytes + size_t(count) * elementBytes);
+        return true;
+    }
+
+    bool ComputePasses::AnyTraces(const std::vector<SurfaceShader>& shaders, const std::vector<ComputeRun>& runs)
+    {
+        return std::any_of(runs.begin(), runs.end(), [&](const ComputeRun& run) {
+            return run.on && run.shader >= 0 && size_t(run.shader) < shaders.size() && shaders[size_t(run.shader)].header.traces;
+        });
+    }
+
+    nvrhi::IBuffer* ComputePasses::SetObjects(nvrhi::ICommandList* commandList, const std::vector<std::array<uint32_t, 2>>& objects)
+    {
+        const uint64_t bytes = std::max<uint64_t>(objects.size(), 1) * sizeof(objects[0]);
+        if (!m_objects || m_objects->getDesc().byteSize < bytes)
+        {
+            nvrhi::BufferDesc desc;
+            desc.byteSize = bytes + bytes / 4 / 16 * 16;   // (room for a few more: spawning doesn't make it again each time)
+            desc.structStride = sizeof(objects[0]);
+            desc.initialState = nvrhi::ResourceStates::ShaderResource;
+            desc.keepInitialState = true;
+            desc.debugName = "ComputeInstanceObjects";
+            m_objects = m_device->createBuffer(desc);
+        }
+        if (m_objects && !objects.empty())
+            commandList->writeBuffer(m_objects, objects.data(), objects.size() * sizeof(objects[0]));
+        return m_objects;
     }
 
     void ComputePasses::Clear(nvrhi::ICommandList* commandList, Pass& pass)
@@ -585,6 +681,7 @@ namespace ray
 
     void ComputePasses::RestartAll()
     {
+        m_writes.clear();   // (Play's last ones aren't the next's)
         for (auto& [key, pass] : m_passes)
             pass->restart = true;
     }

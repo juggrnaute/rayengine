@@ -16,6 +16,8 @@
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
 
+#include <chrono>
+#include <future>
 #include <cstdint>
 #include "render/Zeroed.h"
 #include <memory>
@@ -287,6 +289,23 @@ namespace ray
         nvrhi::ComputePipelineHandle m_layerBuildPipeline;
         nvrhi::ComputePipelineHandle m_directShadePipeline;        // DirectShade.hlsl: direct light from each pixel's chosen light
         nvrhi::ComputePipelineHandle m_layerDirectShadePipeline;
+        // Skin's and hair's own light (SkinLight.hlsl, HairLight.hlsl), each made in the background from the first frame with some
+        // in the scene (the graphics driver takes seconds or more over a pass that holds every surface shader); plain until
+        // it's there.
+        struct OwnPass
+        {
+            const char* name;     // "Skin", "Hair"
+            const char* shader;
+            nvrhi::ComputePipelineHandle pipeline;
+            std::future<nvrhi::ComputePipelineHandle> making;
+            std::vector<std::future<nvrhi::ComputePipelineHandle>> dropped;   // (old shaders' still being made: let finish, unused)
+            std::chrono::steady_clock::time_point start;
+            bool tried = false;
+        };
+        OwnPass m_skin{ "Skin", "rayengine/lighting/SkinLight.hlsl" };
+        OwnPass m_hair{ "Hair", "rayengine/lighting/HairLight.hlsl" };
+        bool OwnPassReady(OwnPass& pass, bool wait);
+        void DropOwnPass(OwnPass& pass);
         nvrhi::ComputePipelineHandle m_layerCombinePipeline;
         nvrhi::BufferHandle m_constantBuffer;
 
@@ -346,6 +365,8 @@ namespace ray
         ParticleShapesBinding m_particleShapesBinding;
         nvrhi::BufferHandle m_noParticlePool;
         nvrhi::BufferHandle m_noParticleChunks;
+        FogPass::Volumes m_volumes;                            // (the scene's, as bound: decision 0025, step 2)
+        nvrhi::BufferHandle m_noVolumeBoxes;
         const nvrhi::ITexture* m_boundSmokeVolume = nullptr;   // (made when smoke is first wanted: the sets made again)   // the fog grid the sets read (it changes with Height Fog's Quality)
         uint64_t m_lightsContentVersion = UINT64_MAX;
         const nvrhi::IBuffer* m_lightsInstances = nullptr;   // the instance buffer the light list was built from

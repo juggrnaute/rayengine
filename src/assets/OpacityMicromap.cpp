@@ -36,7 +36,7 @@ using namespace donut::math;
 
 namespace ray
 {
-    AlphaImage DecodeAlpha(const void* bytes, size_t size)
+    AlphaImage DecodeAlpha(const void* bytes, size_t size, uint32_t channel, bool invert)
     {
         AlphaImage image;
         if (!bytes || size == 0 || size > size_t(INT32_MAX))
@@ -49,7 +49,7 @@ namespace ray
         image.height = uint32_t(height);
         image.alpha.resize(size_t(width) * size_t(height));
         for (size_t i = 0; i < image.alpha.size(); ++i)
-            image.alpha[i] = pixels[i * 4 + 3];   // (255 where the file has no alpha)
+            image.alpha[i] = uint8_t(pixels[i * 4 + (channel & 3u)] ^ (invert ? 255 : 0));   // (alpha: 255 where the file has none)
         stbi_image_free(pixels);
         return image;
     }
@@ -526,7 +526,7 @@ namespace ray
     }
 
     std::shared_ptr<const MicromapBake> MicromapCache::Get(const std::vector<float2>& uvs, const uint32_t* indices,
-        size_t triangleCount, const std::string& path, float alphaClip)
+        size_t triangleCount, const std::string& path, float alphaClip, uint32_t channel, bool invert)
     {
         const auto start = std::chrono::steady_clock::now();
         // What it's made from: the texture, the clip, the settings, and each triangle's texture
@@ -543,17 +543,21 @@ namespace ray
             key = Fnv(key, &alphaClip, sizeof(alphaClip));
             key = Fnv(key, &m_settings.texelsPerMicroTriangle, sizeof(m_settings.texelsPerMicroTriangle));
             key = Fnv(key, &m_settings.maxLevel, sizeof(m_settings.maxLevel));
+            const uint8_t from[2] = { uint8_t(channel & 3u), uint8_t(invert ? 1 : 0) };
+            if (from[0] != 3 || from[1] != 0)   // (an alpha's names as before there were opacity maps)
+                key = Fnv(key, from, sizeof(from));
             return Fnv(key, &shape, sizeof(shape));
         };
+        const std::string imageName = path + "|" + char('0' + (channel & 3u)) + (invert ? "i" : "");
         const uint64_t key = keyOf(path.data(), path.size());   // (in memory: by the texture's name)
         m_usedBakes.insert(key);
-        m_usedImages.insert(path);
+        m_usedImages.insert(imageName);
         std::shared_ptr<const MicromapBake> bake;
         if (auto found = m_bakes.find(key); found != m_bakes.end())
             bake = found->second;
         else
         {
-            Image& image = m_images[path];
+            Image& image = m_images[imageName];
             const auto imageStart = std::chrono::steady_clock::now();
             if (!image.read)
             {
@@ -593,7 +597,7 @@ namespace ray
                         if (image.bytes.empty() && m_reader)
                             image.bytes = m_reader(path);   // (read before, let go at an upload's end)
                         const auto decodeStart = std::chrono::steady_clock::now();
-                        AlphaImage decoded = DecodeAlpha(image.bytes.data(), image.bytes.size());
+                        AlphaImage decoded = DecodeAlpha(image.bytes.data(), image.bytes.size(), channel, invert);
                         std::vector<uint8_t>().swap(image.bytes);
                         if (!decoded.Empty())
                             image.alpha = std::make_shared<AlphaImage>(std::move(decoded));

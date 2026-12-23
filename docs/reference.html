@@ -134,6 +134,7 @@ th { background: var(--code); }
 <a class="section sub" href="#code-a-third-person-player">A third-person player</a>
 <a class="section sub" href="#code-weather">Weather</a>
 <a class="section sub" href="#code-ripples-from-the-game-and-something-that-floats">Ripples from the game, and something that floats</a>
+<a class="section sub" href="#code-guards-that-see-the-player">Guards that see the player</a>
 <a class="section sub" href="#code-animate-a-character-by-how-it-moves">Animate a character by how it moves</a>
 <a class="section sub" href="#code-walk-in-every-direction-2d-blends">Walk in every direction (2D blends)</a>
 <a class="section sub" href="#code-an-enemy-that-finds-its-way">An enemy that finds its way</a>
@@ -220,6 +221,7 @@ th { background: var(--code); }
 <a class="section" href="#components-water">Water</a>
 <a class="section" href="#components-particle-emitter">Particle Emitter</a>
 <a class="section" href="#components-terrain">Terrain</a>
+<a class="section" href="#components-volume">Volume</a>
 <a class="section" href="#components-decal">Decal</a>
 <a class="section" href="#components-material-preview">Material Preview</a>
 <a class="section" href="#components-saved">Saved</a>
@@ -248,6 +250,7 @@ th { background: var(--code); }
 <a class="section" href="#components-sound-listener">Sound Listener</a>
 <a class="part" href="#assets">Game projects and assets</a>
 <a class="section" href="#assets-the-project-folder">The project folder</a>
+<a class="section" href="#assets-add-ons">Add-ons</a>
 <a class="section" href="#assets-naming-2026-10-16">Naming (2026-10-16)</a>
 <a class="section" href="#assets-sidecar-files-and-guids">Sidecar files and GUIDs</a>
 <a class="section" href="#assets-live-changes">Live changes</a>
@@ -268,6 +271,7 @@ th { background: var(--code); }
 <a class="section" href="#shaders-clouds-shaders-model-clouds">Clouds shaders (model Clouds)</a>
 <a class="section" href="#shaders-particles-shaders-model-particles">Particles shaders (model Particles)</a>
 <a class="section" href="#shaders-decal-shaders-model-decal">Decal shaders (model Decal)</a>
+<a class="section" href="#shaders-volume-shaders-model-volume">Volume shaders (model Volume)</a>
 <a class="section" href="#shaders-post-shaders-model-post">Post shaders (model Post)</a>
 <a class="section" href="#shaders-compute-shaders-model-compute">Compute shaders (model Compute)</a>
 <a class="section" href="#shaders-surface-effects-model-surfaceeffect">Surface effects (model SurfaceEffect)</a>
@@ -400,8 +404,8 @@ snow, both at none);</li>
 <li><strong>Sun</strong>: a Directional Light;</li>
 <li><strong>Water</strong>: the sea.</li>
 </ul>
-<p>The <strong>Explorer</strong> (below the Scene) holds the project's files: <code>Materials</code> and <code>Scenes</code> under Assets, your
-<code>Code</code>, and the engine's own meshes and shaders. The <strong>Inspector</strong> (right) shows whatever is selected.
+<p>The <strong>Explorer</strong> (below the Scene) holds the project's files: <code>Materials</code> and <code>Scenes</code> under Assets, and
+the engine's own meshes and shaders. The <strong>Inspector</strong> (right) shows whatever is selected.
 More: <a href="#editor">The editor</a>, &quot;Layout&quot;.</p>
 <h2 id="getting-started-2-the-scene-views-tools">2. The Scene view's tools</h2>
 <p>The Scene panel's toolbar, left to right:</p>
@@ -527,7 +531,7 @@ trees. Q, W, E or R switch it off.</li>
 <h2 id="getting-started-6-a-first-person-player-and-a-pause-menu">6. A first-person player and a pause menu</h2>
 <p>The engine writes these for you from its recipes:</p>
 <ul>
-<li><strong>Hierarchy &gt; Create &gt; Recipes &gt; First Person Player</strong> puts the code into your <code>Code</code> folder as
+<li><strong>Hierarchy &gt; Create &gt; Recipes &gt; First Person Player</strong> puts the code into <code>Assets/Code</code> as
 <code>FirstPerson.cpp</code>, builds it, and makes the player where the Scene view looks (with a Character and a
 Head with a Camera). Press <strong>Play</strong>: W, A, S, D walk, Shift runs, Space jumps, the mouse looks. Esc
 gives the mouse back to the editor.</li>
@@ -559,6 +563,8 @@ in the Scene</strong>: the part under the cursor takes it.</p>
 <li><strong>M_Mirror</strong>: a perfect mirror;</li>
 <li><strong>M_Emissive</strong>: a surface that glows and lights what's around it, with no light component at all;</li>
 <li><strong>M_Translucent</strong>: light passing through, as through leaves or paper;</li>
+<li><strong>M_Cloth</strong>: fabric, a pale curtain that lets some light through;</li>
+<li><strong>M_Eye</strong>: a hazel eye: put it on the engine's Sphere (for an eye model, turn its Sphere Mapping off);</li>
 <li>also <strong>M_Grass</strong> (for grass) and <strong>M_Decal</strong> (for decals).</li>
 </ul>
 <p>Put M_Emissive on a cube in a dark corner and watch it light the walls; put a mirror and a glass sphere
@@ -1690,7 +1696,10 @@ window looked clear beside the hazy ones seen directly). Normally, through a fla
 the same as beside the glass, and in a mirror it has the sky's light too.
 <strong>Frosted Sky Blurred Widest</strong>: the sky seen through frosted glass is
 blurred as wide as the blur goes, as before 2026-11-12 (through slightly rough glass, vertical
-streaks where it met the far trees); normally as blurred as far scenery is. <strong>Sky and Deep Water Held
+streaks where it met the far trees); normally as blurred as far scenery is. <strong>Skin Drawn Plain</strong>: skin's own light isn't worked
+out, so skin draws as a plain surface of the same colour (the Skin light row in Stats is what it costs, there only while the scene has
+a material on the Skin model). <strong>Hair Drawn Plain</strong>: the same for hair (the Hair light row). <strong>Hair's Light Stops After 4 Strands</strong>:
+real time follows light through 4 strands of hair instead of up to 20, which is cheaper, and too dark in fair hair. <strong>Sky and Deep Water Held
 Still</strong>: the sky's motion, and that of water or glass with nothing behind it, read as none, as before 2026-12-13
 (with RayDenoiser, a deep sea's waves and the sun's glint smeared as the camera moved); normally the sky moves as
 a direction and such water as its surface. <strong>Frosted Glass's Width
@@ -1761,6 +1770,10 @@ surfaces (Primary rays, Bounce light): it has no row of its own.</li>
 (Primary rays; Layer: shade for reflections): it has no row of its own. Nothing to see with Stars at 0.</li>
 <li><strong>No Post Shader</strong>: a measurement: the project's own full-screen effect (a Post Shader
 component; the shader guide, &quot;Post shaders&quot;) isn't run. The &quot;Post shader&quot; row with it on and off.</li>
+<li><strong>No Volumes</strong> and <strong>No Volume Shadows</strong>: measurements: Volumes aren't filled, lit or drawn; or are, but no longer
+shadow surfaces.</li>
+<li><strong>No Fog Shader</strong>: a measurement: the Fog's own Shader (the shader guide, &quot;Volume shaders&quot;) isn't run: the
+even fog. The &quot;Fog: its shader&quot; row, and &quot;Fog: light (froxel grid)&quot;, with it on and off.</li>
 <li><strong>No Compute Passes</strong>: a measurement: the project's own GPU work (Compute Pass components; the shader
 guide, &quot;Compute shaders&quot;) isn't run; what they last made stays as it was. Their &quot;Compute:&quot; rows with it
 on and off.</li>
@@ -1909,20 +1922,17 @@ losing focus also stops it.</li>
 (a long frame) never flings the camera more than a quarter second's travel.</li>
 </ul>
 <h2 id="editor-the-projects-code">The project's code</h2>
-<p>The project's code (<code>docs/code.md</code>) is the Explorer's <strong>Code</strong> folder, between Assets and Engine.
-Right-click it:</p>
+<p>The project's code (<code>docs/code.md</code>) is its <code>.cpp</code> and <code>.h</code> files, anywhere in Assets.</p>
 <ul>
-<li><strong>Create &gt; Component</strong></li>
-<li><strong>Open in Visual Studio</strong> (the solution the build made, with the engine's headers set up)</li>
-<li><strong>Build</strong> (by hand; the Console shows the build's messages, and a build that works is loaded at
-once)</li>
-<li><strong>Show in Explorer</strong></li>
-<li><strong>Create Code Folder</strong>, in a project without one (new projects come with it).</li>
+<li><strong>Create &gt; Component</strong>, in any folder's right-click menu, asks for a name and makes <code>&lt;Name&gt;.cpp</code> there, a component
+and its system ready to fill in.</li>
+<li>Right-click a code file, or Assets: <strong>Open in Visual Studio</strong> (all the project's code, with the engine's headers set
+up) and <strong>Build Code</strong> (by hand; the Console shows the build's messages, and a build that works is loaded at once).</li>
 </ul>
-<p>Hovering over Code says whether the code is loaded and what it has (&quot;Loaded: 3 components, 2
+<p>A code file's Inspector says whether the code is loaded and what it has (&quot;Loaded: 3 components, 2
 systems&quot;). The code is built every time the project opens, before the scene loads (the loading
 screen says &quot;Building the project's code&quot;; if that build fails, the last one that worked is used),
-and again whenever a file under <code>Code/</code> is saved.</p>
+and again whenever a code file is saved.</p>
 <p>A project's components show in the Inspector like the engine's: numbers, switches, colours and
 positions as usual; a prefab or scene field (<code>ray::PrefabRef</code>, <code>ray::SceneRef</code>) as a picker, which
 also takes a prefab or scene dragged from the Explorer (Delete or Backspace on a selected field sets
@@ -2890,7 +2900,7 @@ has one, white on an Empty and blue on a prefab instance (whose name is blue too
 <ul>
 <li>Static Mesh a wireframe box, Camera a video camera;</li>
 <li>Directional Light a sun, Point Light a light bulb, Spot Light a flashlight;</li>
-<li>Sky, Clouds, Fog and Wind (the Atmosphere group) all a cloud (one object usually holds them all), Water waves, Terrain a
+<li>Sky, Clouds, Fog and Wind (the Atmosphere group) all a cloud (one object usually holds them all), and so a Volume, Water waves, Terrain a
 mountain;</li>
 <li>Particle Emitter a flame, Decal a sticker; Sound Source a speaker, Sound Listener an ear;</li>
 <li>every post effect sliders, every UI component a screen with a pointer;</li>
@@ -2941,6 +2951,21 @@ air, as a new project's scene has it (the Sky, Clouds, Fog and Wind, at their de
 Post Processing</strong>: an Empty with how the camera sees it (Exposure, Tone Mapping and Bloom, at their
 defaults; the other post effects are added to it). Two objects, not one (until 2026-11-18, one
 Settings), so the world's settings and the camera's are found apart.</p>
+</li>
+<li><p><strong>Create &gt; Volume</strong> (2026-12-23): an Empty with a <strong>Volume</strong> component: a box of mist, smoke or glow, filled by its <strong>Shader</strong> (the
+engine's Mist to start with; the shader guide, &quot;Volume shaders&quot;). Position, Rotation and Scale are the box's.</p>
+<ul>
+<li><strong>Color</strong> and <strong>Density</strong> (per metre: at 0.5 you see about 2 m into it), <strong>Edge Fade</strong> (how far in from its sides it thins away),
+<strong>Detail</strong> (cells along its longest side: 48, 96 or 128), <strong>Max Distance</strong>, and <strong>Lights the Scene</strong> (on: a shader's glow
+lights what's round it, with shadows; off: it's only seen). Under them the Inspector says how big the
+box is and how big its cells are, and when they're too coarse to show shapes.</li>
+<li><strong>Seeing the box:</strong> every Volume in the Scene view has a faint purple outline; click an edge of it to select it. Selected, it's
+brighter, with a dashed inner box where Edge Fade ends and it's at full strength. No outlines while playing, in screenshots or
+in built games.</li>
+<li>At most 8 show at once, those in view first and then the nearest; the Console says when there are more.</li>
+<li>View &gt; Debug &gt; Measurements &gt; <strong>No Volumes</strong> and <strong>No Volume Shadows</strong> switch them off to compare. Their shaders' cost is the Stats
+row &quot;Volumes (their shaders)&quot;; making their glow into lights, &quot;Volumes (lights)&quot;; drawing them is in Composite.</li>
+</ul>
 </li>
 <li><p><strong>Create &gt; Decal</strong>: an Empty with a <strong>Decal</strong> component: a box that puts its material on the
 surfaces inside it (dirt, grime, a stain, a painted mark), along the way the object faces (its
@@ -2999,8 +3024,7 @@ Decals</strong> switches them off to compare. The Stats panel's Scene section co
 <strong>Weather</strong> (since 2026-11-26: a Weather object with its Rain, Snow and Lightning under it, each
 dragged into its field; its <strong>Atmosphere</strong> is filled in with the scene's object that has Clouds,
 which also needs a Surface Effect, Fog and Wind; with none, drag yours in). Each
-does the recipe's steps: it writes the recipe's code into the project's <code>Code</code> folder (making the
-folder if there isn't one; a file of that name already there is kept as it is), waits while the
+does the recipe's steps: it writes the recipe's code into the project's <code>Assets/Code</code> folder (a file of that name already there is kept as it is), waits while the
 code builds (the Console says so; the item is greyed meanwhile), then makes the recipe's objects in
 the scene, as plain Empties with their components (no prefab: drag the top one into the Explorer to
 make one if you want), every field the recipe says to drag in already filled, all one undo step:
@@ -3242,7 +3266,7 @@ exist (Static Mesh, Materials, Fog, Directional Light (the sun), Point Light, Sp
 others in this guide, such as Collider, Rigidbody, Character and Camera); a type every selected
 instance already has is greyed. They're in groups, each under a grey header, in this order:
 <strong>Rendering</strong> (Static Mesh, Materials, Camera), <strong>Lights</strong>, <strong>Atmosphere</strong> (Sky, Clouds, Fog,
-Wind), <strong>Environment</strong> (Water, Terrain), <strong>Effects</strong> (Particle Emitter, Decal), <strong>Post Processing</strong> (in the order the
+Wind), <strong>Environment</strong> (Water, Terrain), <strong>Effects</strong> (Particle Emitter, Decal, Volume), <strong>Post Processing</strong> (in the order the
 effects run), <strong>Physics</strong> (Collider, Rigidbody, Character), <strong>Animation</strong> (Animator, Socket) and
 <strong>UI</strong>, then <strong>Project</strong>: the components the project's own code makes (<code>docs/code.md</code>); the list scrolls. A <strong>Search</strong> field at its top takes typing at once: only the names
 holding what's typed show (any case), as one list with each one's group in grey on its right, and
@@ -3376,7 +3400,7 @@ path. Words are found anywhere in the path, all of them, case ignored.</li>
 snowy mountain, coral), prefab (stacked boxes, blue as prefab names are), material (a sphere with a
 shine), texture (a picture), mesh (a wireframe box; a figure for a file with animations), sound (a
 speaker), script (a file with code brackets: <code>.cpp</code>, <code>.h</code>), text (a page: <code>.txt</code>, <code>.md</code>, <code>.json</code>,
-licences), shader (a square with sparkles), folder (white; shaded inside when it holds something; the Code folder and its files too),
+licences), shader (a square with sparkles), folder (white; shaded inside when it holds something; code files too),
 theme (a palette), font (a T). A file the
 engine doesn't use and isn't text or code has none. The asset Inspector shows the same icon before
 the asset's name. The icons are Lucide's (ISC licence, in the licenses folder) and two drawn in
@@ -3408,25 +3432,23 @@ image viewer, a material in the text editor). Shaders (<code>.surface.hlsl</code
 <li><strong>Create &gt; Shader</strong>: a copy of Standard to start from, its name ready to type; the shader's name
 in the Shader list follows its file name (on rename and duplicate too). Saving a shader compiles
 it (<code>docs/shaders.md</code>, &quot;Hot reload and errors&quot;).</li>
-<li><strong>Code</strong>, between Assets and Engine: the project's code files (<code>.cpp</code>, <code>.h</code>) as a tree, read again
-every second. Double-click opens a file (in the program Windows uses for it: Visual Studio once
-it's set up). Right-click: <strong>Create &gt; Component</strong> (asks for a name: a file <code>&lt;Name&gt;.cpp</code> with a
-component and its system ready to fill in, opened), <strong>Open in Visual Studio</strong>, <strong>Build</strong>, <strong>Show
-in Explorer</strong>, <strong>Rename</strong> and <strong>Delete</strong> (asks first; can't be undone). Code files have no <code>.meta</code>
-files, and saving one doesn't make the engine re-check the assets. Without a Code folder,
-right-click &gt; <strong>Create Code Folder</strong>. See &quot;The project's code&quot;.</li>
+<li><strong>Code files</strong> (<code>.cpp</code>, <code>.h</code>) are assets like the rest: moved, renamed, duplicated and deleted the same way.
+Double-click opens one (in the program Windows uses for it: Visual Studio once it's set up). <strong>Create &gt;
+Component</strong> makes one. See &quot;The project's code&quot;.</li>
+<li><strong>Add-ons</strong>: drop an add-on's folder or <code>.zip</code> anywhere on the editor to install or update it (<code>docs/assets.md</code>,
+&quot;Add-ons&quot;). A window says who made it, its license and whether it has code before anything is copied. It goes into a
+folder of its own in Assets, whose Inspector says what it is.</li>
 <li><strong>Engine &gt; Meshes</strong>, below Assets: the engine's own Cube and Sphere, the same in every project,
 read-only (no rename, move, duplicate or delete; their right-click menu says so). Drag one onto a
 Static Mesh's Mesh; set its materials on the object (its Materials), not on the mesh.</li>
 <li><strong>Engine &gt; Shaders</strong>, below Assets: the engine's own shaders, read-only. Click one to see it in
 the Inspector (its properties, <strong>Open (read-only)</strong>, <strong>Copy to Assets</strong>); double-click reads one;
-right-click &gt; <strong>Copy to Assets</strong> puts your own copy in <code>Assets/Shaders/</code>. Files under <strong>Code</strong> are
-selected and shown in the Inspector the same way (their path and <strong>Open</strong>); <strong>Delete</strong> (the key) asks
-first and sends them to the Recycle Bin, as right-click &gt; Delete does.</li>
+right-click &gt; <strong>Copy to Assets</strong> puts your own copy in <code>Assets/Shaders/</code>.</li>
 <li><strong>Drag files in from Windows Explorer</strong>: a small <strong>Import</strong> popup asks first: <strong>Just Copy</strong> (copied
 into the folder under the mouse, as before) or <strong>Open Import Assistant</strong> (copied into
 <code>Assets/Packages/</code>, then the Assistant opens on them: see &quot;Import Assistant&quot;); <strong>Always just copy</strong>
-stops asking (File &gt; <strong>Ask When Files Are Dropped</strong> turns it back on). <strong>Into a folder whose files all
+stops asking (File &gt; <strong>Ask When Files Are Dropped</strong> turns it back on). With C++ code among the files it always
+asks, and says so: code in Assets is built and run. <strong>Into a folder whose files all
 share one source</strong> (<code>docs/assets.md</code>, &quot;Where an asset came from&quot;), the popup offers it instead: &quot;The
 files already in this folder share a source: Ruins Kit, CC BY. Is it theirs too?&quot; <strong>Use It</strong> (copied
 in with it), <strong>Edit First</strong> (copied in, then the source window, filled in with it, to change before
@@ -3962,7 +3984,7 @@ where the editor can see it, save it and put it back on Stop.</p>
 <li><a href="#code-for-agents">For agents</a></li>
 </ul>
 <h2 id="code-recipes">Recipes</h2>
-<p>Each recipe is a complete example: copy it whole into a <code>.cpp</code> file under <code>Code/</code> (the reference
+<p>Each recipe is a complete example: copy it whole into a <code>.cpp</code> file in <code>Assets</code> (the reference
 page's <strong>Copy</strong> button beside each), save (it builds and loads by itself), and add the component to
 an object.
 First time writing code for a project? <a href="#code-setting-up">Setting up</a> and <a href="#code-a-first-component-and-system">a first component and
@@ -4380,8 +4402,8 @@ RAY_SYSTEM(UsePhotoKey, ray::Phase::Input, (const PhotoKey&amp; key))
 for the health and <strong>Text</strong> for the coins (Create &gt; UI makes the Screen too, the first time). The
 player keeps its numbers in a component of its own; the HUD's Screen holds <code>Hud</code>, with the player
 and the two dragged in, and shows them. The text changes only when the count does.</p>
-<p><strong>Or let the editor do it:</strong> Hierarchy &gt; Create &gt; Recipes &gt; <strong>HUD</strong> writes this code into your <code>Code</code>
-folder (as <code>Hud.cpp</code>), waits for it to build, and makes the HUD with its bar, text and fields set up;
+<p><strong>Or let the editor do it:</strong> Hierarchy &gt; Create &gt; Recipes &gt; <strong>HUD</strong> writes this code into <code>Assets/Code</code>
+(as <code>Hud.cpp</code>), waits for it to build, and makes the HUD with its bar, text and fields set up;
 then drag the player into its <strong>Player</strong> and give the player a <strong>Player Stats</strong>.</p>
 <pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
 
@@ -4437,7 +4459,7 @@ build writes beside the game; File &gt; Build Settings, Credits, chooses whether
 license or only those asking for attribution. Working them out reads the game's scenes, so the first
 time the page opens in the editor can take a moment; a built game reads them from its pack.</p>
 <p><strong>Or let the editor do it:</strong> Hierarchy &gt; Create &gt; Recipes &gt; <strong>Pause Menu</strong> writes this recipe and the
-next (<code>PauseMenu.cpp</code>, <code>SettingsMenu.cpp</code>) into your <code>Code</code> folder, waits for them to build, and
+next (<code>PauseMenu.cpp</code>, <code>SettingsMenu.cpp</code>) into <code>Assets/Code</code>, waits for them to build, and
 makes the three pages in the scene, laid out, every field filled in: press Play and Esc.</p>
 <pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
 
@@ -4998,7 +5020,7 @@ RAY_SYSTEM(CollectCoins, ray::Phase::AfterGameplay, (ray::Object self, const Coi
 <p>Walk around the scene as a player: WASD walks, Shift runs, Space jumps, the mouse looks around;
 or with a controller, the left stick walks (pushed part way, slowly), pressing it in runs, A jumps,
 the right stick looks around. (Hierarchy &gt; Create &gt; Recipes &gt; <strong>First Person Player</strong> does these
-steps for you: the code into your <code>Code</code> folder as <code>FirstPerson.cpp</code>, built, and the player made where
+steps for you: the code into <code>Assets/Code</code> as <code>FirstPerson.cpp</code>, built, and the player made where
 the Scene view looks.)
 Set it up in the editor:</p>
 <ol>
@@ -5085,7 +5107,7 @@ controller: the left stick runs (pushed part way, walks), the right stick circle
 jumps. The camera is
 pulled in before walls, the ground and trees, so it never looks through them; and the character
 blends from its idle to its run as it speeds up. (Hierarchy &gt; Create &gt; Recipes &gt; <strong>Third Person
-Player</strong> does steps 1 and 3 for you, the code into your <code>Code</code> folder as <code>ThirdPerson.cpp</code>: then put
+Player</strong> does steps 1 and 3 for you, the code into <code>Assets/Code</code> as <code>ThirdPerson.cpp</code>: then put
 your character under it and pick its clips.) Set it up in the editor:</p>
 <ol>
 <li>An object for the player (Hierarchy &gt; Create &gt; Group), where the player starts, with a
@@ -5297,8 +5319,8 @@ follows more slowly: it soaks while it rains and takes far longer to dry. Rain a
 Particle Emitters kept over the camera, not across the world. In a storm a light flashes and
 thunder follows. It needs no shader of yours: the wet ground and the lying snow are the engine's
 Weather effect (<code>docs/shaders.md</code>, &quot;Surface effects&quot;), whose <strong>Wetness</strong> and <strong>Snow</strong> this turns.</p>
-<p><strong>Or let the editor do it:</strong> Hierarchy &gt; Create &gt; Recipes &gt; <strong>Weather</strong> writes this code into your <code>Code</code>
-folder if it isn't there and makes a Weather object with its Rain, Snow and Lightning under it, each
+<p><strong>Or let the editor do it:</strong> Hierarchy &gt; Create &gt; Recipes &gt; <strong>Weather</strong> writes this code into <code>Assets/Code</code>
+if it isn't there and makes a Weather object with its Rain, Snow and Lightning under it, each
 dragged into its field; <strong>Atmosphere</strong> is filled in too when the scene has an object with Clouds.</p>
 <p>By hand:</p>
 <ol>
@@ -5527,6 +5549,99 @@ RAY_SYSTEM(RideRipples, ray::Phase::Gameplay, (ray::Object self, const FloatOnRi
 </code></pre>
 <p>The boat has no Rigidbody here (it is moved by the code). One walker for each pool: the shader has one
 Poke. For more, give the shader more Poke settings and loop over them.</p>
+<h3 id="code-guards-that-see-the-player">Guards that see the player</h3>
+<p>Up to 64 guards, each seeing its target only when nothing is in the way, with every look traced on the
+graphics card against the scene as it is drawn (things with no Collider too). For a guard or two,
+<code>ray::Physics::Raycast</code> is simpler and answers at once; this is for many, or for hiding behind things
+physics doesn't know. An answer is two or three frames old.</p>
+<ol>
+<li>Make a shader file from the shader guide's <strong>Line Of Sight</strong> (<code>docs/shaders.md</code>, &quot;A recipe: line of
+sight for a crowd&quot;).</li>
+<li>An empty object with a <strong>Compute Pass</strong> using it (<strong>When</strong> as it is, Before Rendering), and <strong>Sight</strong>
+on the same object.</li>
+<li><strong>Guard</strong> on each guard: drag that object into its <strong>Sight</strong>, and the player into its <strong>Target</strong>.</li>
+<li>Play, select a guard, and watch <strong>Sees</strong> in the Inspector as the player goes behind a wall. A line from
+its eyes to the player is green when it sees, red when something is in the way. No line: it isn't looking.
+The player is farther than <strong>Range</strong> or not in front of it (its front is +Z), its <strong>Sight</strong> or <strong>Target</strong> is
+empty, or the object with Sight has no Sight component.</li>
+</ol>
+<pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
+
+// One end of a look, as the shader's uint4 buffers hold it: a place, and the object there.
+struct LookPoint
+{
+    ray::Vec3 at;
+    uint32_t object = 0;                // ray::Object::ShaderId; 0: nobody
+};
+
+// On the object with the Compute Pass (the shader guide's Line Of Sight): gathers every guard's look,
+// sends them together, and hands the answers back.
+struct Sight
+{
+    static constexpr int kMost = 64;    // as many as the shader's buffers hold
+    float targetHeight = 1.2f;          // metres above a target's place: its chest
+    int count = 0;                      // (from here on not listed: the systems' own)
+    LookPoint from[kMost];
+    LookPoint to[kMost];
+};
+RAY_COMPONENT(Sight, targetHeight);
+
+// On each guard.
+struct Guard
+{
+    ray::Object sight;                  // the object with Sight, dragged in
+    ray::Object target;                 // who it looks for: the player, dragged in
+    float eyeHeight = 1.6f;             // metres above its place
+    float range = 20.f;                 // metres
+    float angle = 110.f;                // degrees, all it sees from side to side
+    bool sees = false;                  // whether it sees its target now (watch it in the Inspector)
+};
+RAY_COMPONENT(Guard, sight, target, eyeHeight, range, angle, sees);
+
+// First, the answers that have arrived: to looks of a few frames ago.
+RAY_SYSTEM(AnswerSight, ray::Phase::Input, (const ray::ComputePass&amp; pass, const Sight&amp; sight))
+{
+    const ray::ComputeRead seen = pass.ReadBack(&quot;Seen&quot;);
+    for (int i = 0; i &lt; seen.width; ++i)
+        if (Guard* guard = ray::Object::FromShaderId(uint32_t(seen.WholeAt(i, 0, 0))).Get&lt;Guard&gt;())
+            guard-&gt;sees = seen.WholeAt(i, 0, 1) != 0;
+}
+
+// Then each guard asks, if its target is near enough and in front of it.
+RAY_SYSTEM(LookForTarget, ray::Phase::Gameplay, (ray::Object self, Guard&amp; guard))
+{
+    Sight* sight = guard.sight.Get&lt;Sight&gt;();
+    const ray::Vec3 eye = self.WorldPosition() + ray::Vec3::Up() * guard.eyeHeight;
+    const ray::Vec3 chest = guard.target.WorldPosition() + ray::Vec3::Up() * (sight ? sight-&gt;targetHeight : 0.f);
+    const ray::Vec3 way = chest - eye;
+    const float inFront = ray::Dot(way.Normalized(), self.WorldRotation().Rotate(ray::Vec3::Forward()));
+    if (!sight || !guard.target.Valid() || way.Length() &gt; guard.range || inFront &lt; std::cos(guard.angle * 0.5f * 3.14159265f / 180.f))
+    {
+        guard.sees = false;
+        return;
+    }
+    // Drawn while playing in the editor: green when it sees, red when something is in the way.
+    ray::Debug::Line(eye, chest, guard.sees ? ray::Color{ 0.f, 1.f, 0.f } : ray::Color{ 1.f, 0.f, 0.f });
+    if (sight-&gt;count &lt; Sight::kMost)
+    {
+        sight-&gt;from[sight-&gt;count] = { eye, self.ShaderId() };
+        sight-&gt;to[sight-&gt;count] = { chest, guard.target.ShaderId() };
+        ++sight-&gt;count;
+    }
+}
+
+// Last, all of them are sent (the places nobody took this frame say so: nobody).
+RAY_SYSTEM(SendLooks, ray::Phase::AfterGameplay, (const ray::ComputePass&amp; pass, Sight&amp; sight))
+{
+    for (int i = sight.count; i &lt; Sight::kMost; ++i)
+        sight.from[i] = sight.to[i] = LookPoint();
+    pass.Write(&quot;LookFrom&quot;, sight.from, Sight::kMost);
+    pass.Write(&quot;LookTo&quot;, sight.to, Sight::kMost);
+    sight.count = 0;
+}
+</code></pre>
+<p><code>guard.sees</code> is then a switch like any other: give the guard a <a href="#code-an-enemy-that-finds-its-way">Nav Agent</a>
+and set its destination while it's on. A guard's eyes look along its front (+Z).</p>
 <h3 id="code-animate-a-character-by-how-it-moves">Animate a character by how it moves</h3>
 <p>A character that stands, walks and runs as it moves, and falls when in the air: the blend follows its
 speed, so walking slowly shows mostly the walk, and speeding up mixes in the run with the feet kept
@@ -5726,24 +5841,23 @@ RAY_SYSTEM(WalkByCode, ray::Phase::Gameplay, (const ray::NavAgent&amp; agent, co
 </code></pre>
 <h2 id="code-setting-up">Setting up</h2>
 <p>You need Visual Studio with its C++ workload (&quot;Desktop development with C++&quot; in the Visual Studio Installer). The editor
-finds it by itself, including an editor unzipped from a shared build; without it, Code &gt; Build says what to install and
+finds it by itself, including an editor unzipped from a shared build; without it, the Console says what to install and
 the scene runs on without the project's code.</p>
 <ol>
-<li><strong>A new project comes with a <code>Code/</code> folder</strong> (beside <code>Assets/</code>; the Explorer shows it between
-Assets and Engine) holding two files: <code>CMakeLists.txt</code> (leave it as it is: every <code>.cpp</code> and <code>.h</code>
-in the folder is built) and an example, <code>Spin.cpp</code>. In a project made before, <strong>Explorer &gt; Code &gt;
-right-click &gt; Create Code Folder</strong> makes it. Either way it builds as the project opens; the Console shows the
-build's messages.</li>
-<li><strong>Explorer &gt; Code &gt; right-click &gt; Open in Visual Studio</strong> opens the code with the engine's headers set up, so
-autocomplete knows <code>ray::</code> and everything in it.</li>
-<li><strong>Explorer &gt; Code &gt; right-click &gt; Create &gt; Component</strong> makes a new file with a component and
-its system ready to fill in, named as you ask (<code>Health</code> makes <code>Health.cpp</code>, <code>struct Health</code> and
-<code>UpdateHealth</code>). Add other <code>.cpp</code> and <code>.h</code> files anywhere under <code>Code/</code>, in folders if you like.</li>
+<li><strong>Explorer &gt; right-click a folder &gt; Create &gt; Component</strong> makes a new file there with a component and its system
+ready to fill in, named as you ask (<code>Health</code> makes <code>Health.cpp</code>, <code>struct Health</code> and <code>UpdateHealth</code>), and opens it.
+Code lives in <code>Assets</code> with everything else, in whatever folders suit you: every <code>.cpp</code> and <code>.h</code> file there is
+built together. (Not in a folder whose name ends in <code>~</code> or starts with a dot.) A new project has none.</li>
+<li><strong>Right-click a code file (or Assets) &gt; Open in Visual Studio</strong> opens all the project's code with the engine's
+headers set up, so autocomplete knows <code>ray::</code> and everything in it. Make new files in the Explorer, not in Visual
+Studio, which would put them in the project's <code>Cache</code>.</li>
 <li><strong>Building happens by itself.</strong> The editor builds the code when it opens the project (before
-the scene loads, so your components are known when it does), and again whenever you save a file
-under <code>Code/</code>: a few seconds later the new code is running in the editor. <strong>Build</strong> (the same
-right-click menu) does the same by hand; hovering over Code says whether the code is loaded. See <a href="#code-changing-code-while-the-editor-runs">Changing code while the editor runs</a>.</li>
+the scene loads, so your components are known when it does), and again whenever you save a code
+file: a few seconds later the new code is running in the editor. <strong>Build Code</strong> (the same
+right-click menu) does the same by hand; a code file's Inspector says whether the code is loaded. See <a href="#code-changing-code-while-the-editor-runs">Changing code while the editor runs</a>.</li>
 </ol>
+<p>To use a header from another folder, write its path from Assets: <code>#include &quot;Player/Health.h&quot;</code>. An add-on's
+code (<code>docs/assets.md</code>, &quot;Add-ons&quot;) is built together with yours, and its headers are found the same way.</p>
 <h3 id="code-working-with-a-coding-agent">Working with a coding agent</h3>
 <p>A coding agent (one that reads and writes files in a folder and runs commands) can write a
 project's code. Open it on the project's folder; it finds <strong><code>AGENTS.md</code></strong> there (new projects come
@@ -5780,7 +5894,7 @@ values can't move from one build's structs to another's. Press Play again.</li>
 <li>Fields the system keeps for itself (not listed in <code>RAY_COMPONENT</code>) start at their defaults again.</li>
 </ul>
 <h2 id="code-a-first-component-and-system">A first component and system</h2>
-<p>The example <code>Spin.cpp</code> makes things turn. First the data, a component:</p>
+<p>An example, <code>Spin.cpp</code>, makes things turn. First the data, a component:</p>
 <pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
 
 // The data: what a script's public fields would be. Shown in the Inspector, saved, overridable.
@@ -6364,7 +6478,8 @@ Settings) rather than carrying a placed object across; each scene places its own
 starts, and what the player carries lives in game data.</li>
 </ul>
 <h3 id="code-a-games-files">A game's files</h3>
-<p>A small game's <code>Code/</code> folder might read:</p>
+<p>A small game's code might be a folder <code>Assets/Code</code> (or be spread among the things it's for: <code>Assets/Player/Player.cpp</code>
+beside the player's prefab):</p>
 <pre><code>Code/
   GameState.h     the game-wide state (ray::Game::Get&lt;GameState&gt;())
   GameManager.cpp the always-loaded manager: settings, winning and losing
@@ -7249,6 +7364,10 @@ shader guide, &quot;Compute shaders&quot;). <code>enabled</code> and <code>when<
 <td>a colour setting, linear</td>
 </tr>
 <tr>
+<td><code>Write(buffer, elements, count)</code>, <code>Write(buffer, vector)</code></td>
+<td>puts a list at the start of one of its shader's <code>[Buffer]</code>s before its kernels run this frame: rays to trace, places to paint. Elements are plain values as many bytes as the buffer's: <code>float</code> for <code>float</code>, <code>ray::Vec3</code> for <code>float3</code>, a struct of a <code>ray::Vec3</code> and a <code>uint32_t</code> for <code>uint4</code>. False (the Console says why) if they don't fit</td>
+</tr>
+<tr>
 <td><code>Restart()</code></td>
 <td>clears its textures and buffers and runs its <code>once</code> kernels again. Play and Stop do it to every pass</td>
 </tr>
@@ -7270,6 +7389,9 @@ nothing is copied.</li>
 small <code>[Buffer]</code>.</li>
 <li><strong>Setting values doesn't start a simulation over</strong>: <code>once</code> kernels don't run again for it while playing.</li>
 <li>What the code sets lasts until Stop.</li>
+<li><strong>Objects in a shader</strong> are whole numbers: <code>object.ShaderId()</code> to send one, <code>ray::Object::FromShaderId(id)</code> for one
+read back (a ray's <code>SceneHit.object</code>; not Valid if it's gone since). Read them with <code>WholeAt</code>, not <code>At</code>. They
+aren't kept between plays: don't save them.</li>
 </ul>
 <h3 id="code-the-scene-sceneh">The scene (<code>Scene.h</code>)</h3>
 <ul>
@@ -8021,6 +8143,11 @@ in this scene, or destroyed). Looks it up directly: cheap enough to call when ne
 <div class="decl"><pre><code>bool Valid() const;</code></pre><p>Whether this is an object that exists.</p>
 </div>
 <div class="decl"><pre><code>uint64_t Id() const;</code></pre><p>Its ID: the same for as long as it exists (not kept between plays or saved).</p>
+</div>
+<div class="decl"><pre><code>uint32_t ShaderId() const;</code></pre><p>Its number in a compute shader: what TraceScene's hits say they met (SceneHit.object), to send to one
+(ComputePass::Write) and compare there (HitIs). Good for as long as it exists; 0 if it doesn't.</p>
+</div>
+<div class="decl"><pre><code>static Object FromShaderId(uint32_t id);</code></pre><p>The object with that number (read back from a compute shader); not Valid if there's none now.</p>
 </div>
 <div class="decl"><pre><code>std::string SceneId() const;</code></pre><p>Its ID in the scene file (&quot;a91f03c7&quot;): the same every time the scene is played, through moves,
 renames and edits to its prefab, so it names this object across plays and in a game's own
@@ -8899,6 +9026,15 @@ why, once) if the shader has no such setting. Lasts until Stop.</p>
 <div class="decl"><pre><code>bool SetColor(const char* property, const Color&amp; colour) const;</code></pre><p>Sets a colour setting of its shader (a <code>[Property] color</code>), linear. False if it has no such
 setting. Lasts until Stop.</p>
 </div>
+<div class="decl"><pre><code>template &lt;typename T&gt; bool Write(const char* buffer, const T* elements, int count) const;</code></pre><p>Puts <code>count</code> elements at the start of its shader's buffer <code>buffer</code> (a [Buffer] line) before its
+kernels run this frame: a list for them to work through (rays to trace, places to paint). T is
+plain values, as many bytes as the buffer's element: float for <code>float</code>, ray::Vec3 for <code>float3</code>, a
+struct of a ray::Vec3 and a uint32_t for <code>uint4</code>. The rest of the buffer stays as it was, and
+calling it again the same frame replaces what the first call put. False (the Console says why,
+once) if there's no such buffer or they don't fit.</p>
+</div>
+<div class="decl"><pre><code>template &lt;typename T&gt; bool Write(const char* buffer, const std::vector&lt;T&gt;&amp; elements) const;</code></pre><p>The same, all of a std::vector.</p>
+</div>
 <div class="decl"><pre><code>void Restart() const;</code></pre><p>Starts it afresh, before its kernels next run: its textures and buffers cleared to zero, its
 <code>once</code> kernels run again. (Play and Stop do this to every pass. Setting its values while playing
 doesn't: what it made carries on.)</p>
@@ -9722,6 +9858,37 @@ Priority: the one later in the scene. At most 8 are drawn over one point: the on
 </div>
 <div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(Decal*);</code></pre><p>(The engine's: what Decal is, for Get<Decal>.)</p>
 </div>
+<h3 id="api-rayvolume"><code>ray::Volume</code></h3>
+<p>The Volume component (in files: Volume).</p>
+<div class="decl"><pre><code>bool enabled = true;</code></pre><p>Enabled. Switch the volume on or off.</p>
+</div>
+<div class="decl"><pre><code>Color color = { 0.800000012f, 0.800000012f, 0.800000012f };</code></pre><p>Color. How much of each color of light it scatters: near white for mist and steam, dark grey
+for smoke.</p>
+</div>
+<div class="decl"><pre><code>float density = 0.5f;</code></pre><p>Density. How thick it is, per metre: at 0.5 you see about 2 m into it, at 0.1 about 10 m. (0
+to 100)</p>
+</div>
+<div class="decl"><pre><code>float edgeFade = 0.5f;</code></pre><p>Edge Fade. How far in from each side of the box it thins away to nothing, in metres, so the
+box itself doesn't show. The inner box drawn in the Scene view is where it's at full
+strength. 0: it ends at the sides. (0 to 100)</p>
+</div>
+<div class="decl"><pre><code>enum class Detail : int32_t { Low, Medium, High };</code></pre><p>The choices for Detail.</p>
+</div>
+<div class="decl"><pre><code>Detail detail = Detail::Medium;</code></pre><p>Detail. How fine it is: cells along the box's longest side. Low: 48; Medium: 96; High: 128.
+Finer takes more frame time to fill and to draw, and more video memory: a cube takes about 1,
+7 and 17 MB, twice that if its shader glows. A big box has big cells: at Medium, a 20 m one's
+are 20 cm.</p>
+</div>
+<div class="decl"><pre><code>float maxDistance = 100.0f;</code></pre><p>Max Distance. Further than this from the camera it isn't there, and costs nothing; it fades
+out over the last part of the way. (1 to 1000)</p>
+</div>
+<div class="decl"><pre><code>bool lightsScene = true;</code></pre><p>Lights the Scene. Whether its glow, if its shader gives it one, lights what's round it, with
+shadows. Off: it's only seen. (The Reference renderer always lights with it.)</p>
+</div>
+<div class="decl"><pre><code>uint64_t rayObject = 0;</code></pre><p>The engine's: which object these values are (set when it hands them out).</p>
+</div>
+<div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(Volume*);</code></pre><p>(The engine's: what Volume is, for Get<Volume>.)</p>
+</div>
 <h3 id="api-raycollider"><code>ray::Collider</code></h3>
 <p>The Collider component (in files: Collider).</p>
 <div class="decl"><pre><code>enum class Shape : int32_t { Box, Sphere, Capsule, Mesh, Convex };</code></pre><p>The choices for Shape.</p>
@@ -10118,7 +10285,7 @@ put it on the character. The first one that is on counts; with none, the camera 
 <p>One field per slot of the mesh, named as the slot, holding a material (none: the mesh's own).</p>
 <h2 id="components-fog">Fog</h2>
 <p class="file">In files: <code>HeightFog</code></p>
-<p>Fog in the air, thicker low down: it scatters the sun's and the lights' light. One per scene (the first that's on is used).</p>
+<p>Fog in the air, thicker low down: it scatters the sun's and the lights' light. Its <strong>Shader</strong> gives it a shape (Patchy Mist, or your own). One per scene (the first that's on is used).</p>
 <table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
 <tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch the fog on or off.</td></tr>
 <tr><td>Fog Attenuation Distance</td><td><code>attenuationDistance</code></td><td>number</td><td>200 m</td><td>0.1 to 100000 m</td><td>How far you can see through the fog below Base Height (metres): smaller is thicker.</td></tr>
@@ -10132,6 +10299,7 @@ put it on the character. The first one that is on counts; with none, the camera 
 <tr><td>Cell Size</td><td><code>cellSize</code></td><td>whole number</td><td>8 px</td><td>4 to 32 px</td><td>Screen pixels per fog cell, across and down. Smaller: sharper shafts and fog edges on screen; halving it costs four times the frame time and memory. <em>(Shown when quality=Custom.)</em></td></tr>
 <tr><td>Slice Count</td><td><code>sliceCount</code></td><td>whole number</td><td>64</td><td>16 to 256</td><td>Fog cells in depth, from the camera to Max Distance (thin near the camera, thick far away). More: sharper shafts and fog edges along the view; frame time and memory grow with it. <em>(Shown when quality=Custom.)</em></td></tr>
 <tr><td>Rays per Cell</td><td><code>raysPerCell</code></td><td>whole number</td><td>4</td><td>1 to 16</td><td>Light samples per fog cell each frame, each with its own shadow ray (the presets take 1). More: less grain, and moving or flickering lights settle faster; the lighting pass's frame time grows with it (memory doesn't). <em>(Shown when quality=Custom.)</em></td></tr>
+<tr><td>Shader</td><td><code>shader</code></td><td>shader (Volume)</td><td>none</td><td></td><td>Gives the fog a shape of its own. None (the default): even fog, thinning with height. Mist, the engine's: drifting patches with clearer air between. Or a shader file of the project's with `model Volume` (the shader guide, &quot;Volume shaders&quot;), which says how thick the fog is at each point, its colour and its glow. Large, soft shapes: detail smaller than the fog's cells (Quality) blurs away. It shows up to Max Distance, in what the camera sees directly: beyond, and in mirrors, the fog is even. Its settings show below and belong to this component (decision 0006); code changes them while playing (SetShaderValue). Its cost is the Stats row &quot;Fog: its shader&quot;.</td></tr>
 </tbody></table>
 <h2 id="components-directional-light">Directional Light</h2>
 <p class="file">In files: <code>DirectionalLight</code></p>
@@ -10569,6 +10737,19 @@ put it on the character. The first one that is on counts; with none, the camera 
 <tr><td>Map</td><td><code>map</code></td><td>texture</td><td>none</td><td></td><td>The image, stretched over the whole terrain as a heightmap is (its top along +Z, as in the Top view). Its first channel is read: white 1, black 0. <em>(Shown when input=Map.)</em></td></tr>
 <tr><td>Layer</td><td><code>layer</code></td><td>a layer of the list</td><td>none</td><td></td><td>Which of the terrain's layers: kept by the layer itself, so renaming or reordering layers keeps the rule. A removed layer reads as 0. <em>(Shown when input=Layer.)</em></td></tr>
 </tbody></table>
+<h2 id="components-volume">Volume</h2>
+<p class="file">In files: <code>Volume</code></p>
+<p>A box of mist, smoke or glow, filled by a Volume shader and lit and shadowed like the rest of the scene. The object's Position, Rotation and Scale are the box's.</p>
+<table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
+<tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch the volume on or off.</td></tr>
+<tr><td>Color</td><td><code>color</code></td><td>colour</td><td>(0.8, 0.8, 0.8)</td><td></td><td>How much of each color of light it scatters: near white for mist and steam, dark grey for smoke.</td></tr>
+<tr><td>Density</td><td><code>density</code></td><td>number</td><td>0.5 /m</td><td>0 to 100 /m</td><td>How thick it is, per metre: at 0.5 you see about 2 m into it, at 0.1 about 10 m.</td></tr>
+<tr><td>Edge Fade</td><td><code>edgeFade</code></td><td>number</td><td>0.5 m</td><td>0 to 100 m</td><td>How far in from each side of the box it thins away to nothing, in metres, so the box itself doesn't show. The inner box drawn in the Scene view is where it's at full strength. 0: it ends at the sides.</td></tr>
+<tr><td>Detail</td><td><code>detail</code></td><td>one of: Low, Medium, High</td><td>Medium</td><td></td><td>How fine it is: cells along the box's longest side. Low: 48; Medium: 96; High: 128. Finer takes more frame time to fill and to draw, and more video memory: a cube takes about 1, 7 and 17 MB, twice that if its shader glows. A big box has big cells: at Medium, a 20 m one's are 20 cm.</td></tr>
+<tr><td>Max Distance</td><td><code>maxDistance</code></td><td>number</td><td>100 m</td><td>1 to 1000 m</td><td>Further than this from the camera it isn't there, and costs nothing; it fades out over the last part of the way.</td></tr>
+<tr><td>Lights the Scene</td><td><code>lightsScene</code></td><td>on or off</td><td>on</td><td></td><td>Whether its glow, if its shader gives it one, lights what's round it, with shadows. Off: it's only seen. (The Reference renderer always lights with it.)</td></tr>
+<tr><td>Shader</td><td><code>shader</code></td><td>shader (Volume)</td><td>none</td><td></td><td>What fills the box. None: even mist. Mist, the engine's: drifting patches with clearer air between. Or a shader file of the project's with `model Volume` (the shader guide, &quot;Volume shaders&quot;), which says how thick it is at each point, its color and its glow. Its settings show below and belong to this component; code changes them while playing (SetShaderValue). A glow lights what's round it (Lights the Scene).</td></tr>
+</tbody></table>
 <h2 id="components-decal">Decal</h2>
 <p class="file">In files: <code>Decal</code></p>
 <p>A box that puts its material on the surfaces inside it: dirt, grime, a stain, a painted mark. It projects along the way the object faces.</p>
@@ -10873,7 +11054,7 @@ record: <code>decisions/0002-project-folder-and-asset-ids.md</code>.</p>
 <code>RayEngine --new-project &lt;folder&gt;</code>); open one with File &gt; Open Project or Open Recent (or
 <code>RayEngine --project &lt;folder&gt;</code>). Another project opens in a fresh copy of the editor; the recent list is kept in the user's settings folder (<code>%LOCALAPPDATA%\RayEngine</code>). A new project starts with something to work from: its materials in <code>Materials</code> (<code>M_Standard</code>, a
 Standard-shader material at its defaults; <code>M_Mirror</code>, Standard with Roughness 0 and Metallic 1;
-<code>M_Glass</code>, Transparent; <code>M_Translucent</code>, Translucent; <code>M_Grass</code>, Grass, grass that moves in the Wind;
+<code>M_Glass</code>, Transparent; <code>M_Translucent</code>, Translucent; <code>M_Cloth</code>, Cloth, a pale curtain; <code>M_Eye</code>, Eye, for the engine's Sphere (an eye model: Sphere Mapping off); <code>M_Grass</code>, Grass, grass that moves in the Wind;
 <code>M_Decal</code>, Decal, what Hierarchy &gt; Create &gt; Decal puts on;
 <code>M_Emissive</code>, Standard with white Emission) and one scene, <code>Scenes/SampleScene.scene</code>, open, of five
 plain objects, Empties with their components, as Hierarchy &gt; Create makes them: <strong>Atmosphere</strong> (the
@@ -10901,18 +11082,16 @@ Processing and a Sun, as a new project's does. There is no asset preview any mor
 open.</p>
 <pre><code>MyGame/
   Project.json   project settings
-  Assets/        your files: meshes, textures, materials (later scenes and prefabs)
-  Code/          the project's code: .cpp and .h files built into its library (docs/code.md)
-  Cache/         data the engine derives from Assets/ and Code/ (safe to delete: made again)
+  Assets/        your files: meshes, textures, materials, scenes, prefabs, code
+  Cache/         data the engine derives from Assets/ (safe to delete: made again)
   UserSettings/  your editor panel layout and last open scene (personal: not committed)
   .gitignore     keeps Cache/ and UserSettings/ out of git
   AGENTS.md      notes for a coding agent working on the project (docs/code.md, &quot;Working with a
                  coding agent&quot;); its last section, this machine's paths, is kept current by the editor
 </code></pre>
 <ul>
-<li><strong><code>Code/</code> is the project's gameplay</strong> (gameplay G2): versioned like <code>Assets/</code>, but not an
-asset folder (no <code>.meta</code> files). New projects start with one; the Explorer shows it beside
-Assets. The guide is <code>docs/code.md</code>.</li>
+<li><strong>The project's code</strong> is in <code>Assets/</code> too: every <code>.cpp</code> and <code>.h</code> file there is built into its library. The guide
+is <code>docs/code.md</code>.</li>
 <li><strong><code>Assets/</code> is the project.</strong> Everything in it is versioned in the project's own git
 repository (run <code>git init</code> in the project folder). Organise it into subfolders however you like.</li>
 <li><strong><code>UserSettings/</code> is yours alone.</strong> The editor remembers your panel layout there. Projects made
@@ -10983,6 +11162,86 @@ are written back, this is set, and the Console lists what was turned. Meshes don
 <li><code>version</code>: the file format version. An engine refuses files from a newer version instead of
 guessing. Project settings will live here as they appear; fields the engine doesn't know are
 ignored (and kept when the editor writes the file).</li>
+</ul>
+<h2 id="assets-add-ons">Add-ons</h2>
+<p><em>(2026-12-22, decision 0028.)</em> An add-on is something another person made for your project to use: shaders,
+materials, prefabs, components and systems, together in one folder. It goes into the project's Assets, so each project
+has its own, and whoever gets the project gets them too.</p>
+<ul>
+<li><strong>To install one</strong>: drop its folder or its <code>.zip</code> file anywhere on the editor. A window says what it is, who
+made it, its license, and <strong>whether it has code</strong>; nothing is in the project until you press <strong>Install</strong>. Code
+runs on your computer as any program does, so install an add-on with code only if you trust its author.</li>
+<li><strong>Then it's a folder like any other</strong>, <code>Assets/&lt;its name&gt;</code>: drag its prefabs into the scene, pick its shaders and
+materials, move it, change it, delete it. Its components are in Add Component once the code has built.</li>
+<li><strong>To update it</strong>: drop the newer one on the editor. It goes over the old one wherever you moved that, and everything
+that used it still does. A file only you changed is kept as you have it, and so is anything you added to the folder. A
+file that you changed and the new version changed too becomes the new version's: the window lists those first, and
+yours is in the Recycle Bin with the rest of the old version. It also lists the code files that are new or changed.</li>
+<li><strong>A built game</strong> has the add-on assets its scenes use, and the code of every add-on in the project. The credits
+name each add-on's author and license.</li>
+</ul>
+<p><strong>What stops an install</strong>: a file the project already has from somewhere else (it says which), something else in Assets
+with the add-on's name, or a link in place of a file.</p>
+<p><strong>Copying an add-on's folder in some other way</strong> (Just Copy, or by hand in Windows) isn't the same: Just Copy gives its files new
+identities, so its prefabs lose its materials.</p>
+<h3 id="assets-making-one">Making one</h3>
+<p>Put a file called <code>Addon.json</code> in a folder of your project's Assets, and that folder is an add-on:</p>
+<pre><code class="language-json">{
+  &quot;id&quot;: &quot;5d0c2a7be14f4c0f9a3b6d8e7f102938&quot;,
+  &quot;name&quot;: &quot;Swamp Kit&quot;,
+  &quot;author&quot;: &quot;Moss &amp; Stone&quot;,
+  &quot;version&quot;: &quot;1.2&quot;,
+  &quot;license&quot;: &quot;CC BY&quot;,
+  &quot;link&quot;: &quot;https://example.com/swamp&quot;,
+  &quot;description&quot;: &quot;Mud, reeds and glowing gas.&quot;,
+  &quot;engine&quot;: &quot;0.1.1300&quot;
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>32 letters and digits (0-9, a-f) you make up once and never change: it's how an update is recognised</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>also the folder it's installed to</td>
+</tr>
+<tr>
+<td><code>author</code>, <code>version</code>, <code>license</code></td>
+<td>shown before installing; the author and license go in games' credits</td>
+</tr>
+<tr>
+<td><code>link</code></td>
+<td>its web page. Optional</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>a line about it. Optional</td>
+</tr>
+<tr>
+<td><code>engine</code></td>
+<td>the oldest RayEngine it works with; an older one warns. Optional</td>
+</tr>
+<tr>
+<td><code>credit</code></td>
+<td><code>false</code> where the license doesn't require credit: left out of a game whose credits are set to only the required ones. Optional</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Share it</strong> as a <code>.zip</code> of the folder. <strong>Keep the <code>.meta</code> files in it</strong>: they are the identities its own prefabs
+and materials point at.</li>
+<li><strong>Only point at its own files and the engine's.</strong> A material that uses a texture from elsewhere in your project has none in
+anyone else's.</li>
+<li>Its code is compiled together with the project's and every other add-on's, so give components, systems and shaders names
+nobody else would pick (&quot;SwampGas&quot;, not &quot;Gas&quot;).</li>
 </ul>
 <h2 id="assets-naming-2026-10-16">Naming (2026-10-16)</h2>
 <p>A convention for your own assets, which the engine suggests but doesn't impose: its own starting
@@ -11148,7 +11407,8 @@ is left out, and the rest of that material still comes in.</li>
 roughness from green, metalness from blue. A specular picture whose channels differ (occlusion,
 roughness and metalness, as the Bistro and Zero-Day scenes ship them) fills roughness and
 metalness the same way, as a guess; a grey or tinted specular colour, the older workflow, isn't read.
-An opacity picture is noted, not used: a cutout reads the base colour's alpha.</li>
+An opacity picture goes in the material's <strong>Opacity Map</strong> and makes it Cutout (left out where it's solid all over). A cut-out material
+named for hair, lashes, brows or a beard gets the <strong>Hair Simple</strong> shader.</li>
 <li><strong>Materials without pictures.</strong> Once a file links any picture the pack has, all its materials come
 in, those without pictures (a light bulb, ice) by their colour, metalness and roughness. A file
 linking none says nothing for sure, and names decide, as before.</li>
@@ -11189,11 +11449,11 @@ uses). <code>docs/editor.md</code>, &quot;License report and credits&quot;.</li>
 converted when it opens: each file under the folder without a source of its own gets it, then the
 <code>Source.json</code> is removed.)</p>
 <h3 id="assets-asset-types">Asset types</h3>
-<p>Recognised by extension: meshes (<code>.fbx</code>, <code>.gltf</code>, <code>.glb</code>), textures (<code>.png</code>, <code>.tga</code>, <code>.jpg</code>,
+<p>Recognised by extension: meshes (<code>.fbx</code>, <code>.gltf</code>, <code>.glb</code>, <code>.hair</code>), textures (<code>.png</code>, <code>.tga</code>, <code>.jpg</code>,
 <code>.jpeg</code>, <code>.exr</code>, <code>.dds</code>), materials (<code>.material</code>) and colour lookups (<code>.cube</code>: a grade made in an image
 editor or grading program, for the Colour Lookup post effect; see &quot;Post effects&quot;) and fonts (<code>.ttf</code>,
 <code>.otf</code>, for the game UI's Text: <code>docs/editor.md</code>, &quot;Game UI&quot;) and themes (<code>.theme</code>, the game UI's named
-values: <code>docs/editor.md</code>, &quot;A Theme: shared colours, numbers and fonts&quot;). Other files (a <code>.gltf</code>'s <code>.bin</code> buffers, notes) get
+values: <code>docs/editor.md</code>, &quot;A Theme: shared colours, numbers and fonts&quot;) and code (<code>.cpp</code>, <code>.h</code>, <code>.hpp</code>, <code>.inl</code>: <code>docs/code.md</code>). Other files (a <code>.gltf</code>'s <code>.bin</code> buffers, notes) get
 sidecars and are tracked, but nothing imports them. A heightmap (terrain T1) is any texture (an <code>.exr</code>'s
 first channel as floats; one outside 0 to 1, in metres say, brought into 0 to 1 by its lowest and
 highest, since 2026-11-16), or a <code>.raw</code> or <code>.r16</code> file (16-bit, PC byte order, square, as
@@ -11269,6 +11529,12 @@ aren't re-read at startup.</p>
 <p><code>.fbx</code>, <code>.gltf</code> and <code>.glb</code> files in <code>Assets/</code> are imported as meshes (FBX with ufbx, glTF with
 cgltf).</p>
 <ul>
+<li>Hair as strands: a <code>.hair</code> file (Cem Yuksel's format) is a mesh too, with one slot, <strong>Hair</strong>, for a material on the <strong>Hair</strong>
+shader. Every strand becomes a thin tube of three sides, as thick as the file says (0.07 mm where it says nothing). The file's up is z, turned to ours;
+its units are taken as metres, so scale the object if the hair was made in others. At most 6 million triangles: about
+60,000 strands of 16 pieces. Past that, strands are left out evenly and the rest drawn thicker, and the Console says how many.</li>
+<li>Hair as cards: flat strips with strands painted on them, as most downloaded characters have. An ordinary mesh, for a material on the
+<strong>Hair Simple</strong> shader with Surface set to Cutout.</li>
 <li><strong>One file, one mesh.</strong> Every object in the file is merged into a single mesh, with each
 object's position, rotation and scale baked in. Name files after what they are (<code>SM_Rock.fbx</code>)
 and keep one asset per file. (Keeping a model's object hierarchy can come later if kits need it.)</li>
@@ -11733,6 +11999,11 @@ written out when the component is added:</p>
 <td><code>raysPerCell</code></td>
 <td>Custom only: light samples per cell per frame (1 to 16; more for moving or flickering lights)</td>
 <td><code>4</code></td>
+</tr>
+<tr>
+<td><code>shader</code>, <code>shader.&lt;Name&gt;</code></td>
+<td>a Volume shader that shapes the fog, by GUID, and its settings (the shader guide, &quot;Volume shaders&quot;); <code>&quot;&quot;</code> for none: even fog</td>
+<td><code>&quot;&quot;</code></td>
 </tr>
 </tbody>
 </table>
@@ -12439,9 +12710,9 @@ void Surface(SurfaceInput input, inout SurfaceOutput o)
 <p>Comment lines at the top, read by the engine without compiling the shader (the material Inspector
 is built from them, and so is the code that hands each material's values to the shader):</p>
 <ul>
-<li><code>// [Shader] name &quot;Name&quot; model Standard [cutout [from Texture]] [lean] [deform] [terrain] [soft]</code>: the shader's name, its shading
-model (<code>Standard</code>, <code>Translucent</code> or <code>Transparent</code> for a surface; <code>Sky</code>, <code>Clouds</code> or <code>Particles</code> for those components; <code>Decal</code>; <code>Post</code> for a full-screen effect, see &quot;Post shaders&quot;; <code>SurfaceEffect</code> for a step after every surface's shader, see &quot;Surface effects&quot;), <code>cutout</code> if it has an <code>Opacity</code> function (see
-&quot;Cutout&quot;; <code>cutout from BaseColorMap</code> if that function is just that texture's alpha), <code>lean</code> if it has a <code>Lean</code> function (see &quot;Moving in the wind&quot;), <code>deform</code> if it has
+<li><code>// [Shader] name &quot;Name&quot; model Standard [cutout [from Texture [or Map]]] [lean] [deform] [terrain] [soft]</code>: the shader's name, its shading
+model (<code>Standard</code>, <code>Translucent</code>, <code>Cloth</code>, <code>Skin</code>, <code>Hair</code>, <code>HairSimple</code> or <code>Transparent</code> for a surface; <code>Sky</code>, <code>Clouds</code> or <code>Particles</code> for those components; <code>Decal</code>; <code>Post</code> for a full-screen effect, see &quot;Post shaders&quot;; <code>SurfaceEffect</code> for a step after every surface's shader, see &quot;Surface effects&quot;), <code>cutout</code> if it has an <code>Opacity</code> function (see
+&quot;Cutout&quot;; <code>cutout from BaseColorMap</code> if that function is just that texture's alpha, <code>cutout from BaseColorMap or OpacityMap</code> with an opacity map), <code>lean</code> if it has a <code>Lean</code> function (see &quot;Moving in the wind&quot;), <code>deform</code> if it has
 a <code>Deform</code> function (see &quot;Moving vertices&quot;) and <code>terrain</code> if it is a Terrain component's shader
 (see &quot;Terrain shaders&quot;). Property names can't be these functions' names. The library's shaders also give a fixed <code>id &quot;&lt;32 hex digits&gt;&quot;</code>, which
 material files store; a project's own shaders (S3) get theirs from their <code>.meta</code> sidecar, like
@@ -12650,9 +12921,39 @@ sees <code>geometryNormal</code> (the flat triangle) and <code>normal</code> (sm
 <td>(not read: Cutout asks the <code>Opacity</code> function)</td>
 </tr>
 <tr>
+<td><code>sheen</code></td>
+<td>black</td>
+<td>Cloth: the colour and strength of the light its fibres catch at the edges</td>
+</tr>
+<tr>
 <td><code>transmission</code></td>
 <td>black</td>
-<td>Translucent: the colour of the light from behind that comes through (0 to 1). Transparent: the colour light takes going through (thin: one pass; solid: after <code>transmissionDistance</code> inside)</td>
+<td>Translucent, Cloth and HairSimple: the colour of the light from behind that comes through (0 to 1). Transparent: the colour light takes going through (thin: one pass; solid: after <code>transmissionDistance</code> inside)</td>
+</tr>
+<tr>
+<td><code>scatterDistance</code></td>
+<td>(0.00367, 0.00137, 0.00068)</td>
+<td>Skin: how far light spreads under the surface before it comes out, metres, per colour. 0: a plain surface</td>
+</tr>
+<tr>
+<td><code>hairRoughnessAround</code></td>
+<td>0.3</td>
+<td>Hair: how widely light spreads round a strand, 0 to 1 (<code>roughness</code> is how widely along it)</td>
+</tr>
+<tr>
+<td><code>hairTilt</code></td>
+<td>0.035</td>
+<td>Hair: how far a strand's scales lean towards its tip, in radians</td>
+</tr>
+<tr>
+<td><code>hairDirection</code></td>
+<td>down the texture</td>
+<td>HairSimple: the way the strands painted on the card run, root to tip, world space</td>
+</tr>
+<tr>
+<td><code>shine</code></td>
+<td>1</td>
+<td>HairSimple: how strong the highlights are, 0 none to 1 real hair's</td>
 </tr>
 <tr>
 <td><code>ior</code></td>
@@ -12853,6 +13154,21 @@ down by the transmission's strongest channel), so the surface never gives out mo
 arrives. Everywhere the lighting reads it: the light sampling picks lights behind a leaf,
 its bounce paths and the reference's paths go through, shadow rays leave from the right side,
 and the denoisers count it as diffuse light.</li>
+<li><strong>Cloth</strong> (2026-12-22, decision 0026): fabric: cotton, wool, denim, felt, velvet. <code>baseColor</code> as
+Standard's, and instead of a reflection a <strong>sheen</strong>: the soft light fibres catch at the edges, in the
+colour and strength of <code>sheen</code>, <code>roughness</code> how wide it spreads (0.2, the least, a tight rim: velvet; 1 a haze
+all over: wool). <code>transmission</code> lets light through from behind, as Translucent's (a curtain, a thin
+shirt). <code>metallic</code>, <code>specular</code> and the coat aren't read. What the sheen takes is left out of the cloth
+under it, so white cloth never gives back more light than it gets. Silk and satin shine along their
+threads, which this doesn't do: use Standard for them.</li>
+<li><strong>Skin</strong> (2026-12-22, decision 0027): skin, wax, marble: Standard's surface (no metals), but the light that isn't
+reflected goes in, wanders under the surface and comes out somewhere else, <code>scatterDistance</code> metres off or so, each colour its own.
+Shadows on a face get soft, warm edges and thin parts glow against the light. The base colour is still the colour it
+has in even light. The mesh must be closed, with its normals pointing out, and modelled at its real size. The Reference
+follows the light through the mesh. Real time finds one place nearby for each pixel each frame and lights that instead (the <strong>Skin light</strong>
+row in Stats, there only while the scene has a material on this model): on a face the two look alike; a thin ear against the sun
+glows about a quarter less in real time. Skin seen in a rough reflection, or that bounced light meets, is plain in real time, and so is skin so far away
+that the scattering is smaller than a pixel. The coat isn't read.</li>
 <li><strong>Transparent</strong> (S5a): see-through things that bend the light: glass, water, ice, clear
 plastic, gems. No diffuse colour: at each point the light either reflects (how much from <code>ior</code>
 by Fresnel's law: 4% head-on for glass, all of it at grazing angles, and all of it inside past
@@ -12886,7 +13202,19 @@ whatever stands behind the pane. (Each pixel blurs at its own width, so where th
 the softness changes with them. With DLSS Ray Reconstruction, fog in front of the glass doesn't dim that
 reflection. The light on what the glass mirrors, as against lamps and sky seen in it, is still blurred with what's
 seen through.) It is a second blur: the &quot;Frosted glass&quot; line shows both. Past six glass surfaces, glass turns into a surface light glows through.</li>
-<li><em>(later, with characters)</em> Cloth, Hair, Eye and Subsurface (skin, wax, marble).</li>
+<li><strong>Hair</strong> (2026-12-22, decision 0029): one strand of hair or fur. Light glances off it (a white highlight), goes through
+it (hair glows with the light behind it), or comes back off its far wall (a second, coloured highlight nearer the root), and what is
+left goes on to the next strand. <code>baseColor</code> is the colour a mass of it looks. For meshes made of strands (<code>.hair</code> files,
+<code>docs/assets.md</code>): the mesh's tangent has to run along the strand, from root to tip. The
+Reference follows light through up to 200 strands, real time through up to 20 (the <strong>Hair light</strong> row in Stats; there only while
+the scene has hair). In real time the strands after the first take the first one's colour and roughness. Hair
+seen in a reflection, or that bounced light meets, is plain in real time, so skin under thin hair is a little darker than in the
+Reference.</li>
+<li><strong>HairSimple</strong> (2026-12-23, decision 0029): hair cards, flat strips with many strands painted on them. <code>baseColor</code> lit as a soft
+surface, light from behind coming through (<code>transmission</code>), and a strand's two highlights in place of a reflection: a white one,
+and a wider one in the hair's colour, both stretched across the strands. <code>hairDirection</code> says which way the strands run and
+<code>shine</code> how strong the highlights are. For models that come with cards; strands on the Hair model look better, up close most of all. It's
+lit with everything else, in no pass of its own.</li>
 </ul>
 <p><strong>Features, not shaders</strong> (2026-10-14; spec 03): Emission (every model; every library
 shader has Emission, Emission Strength and an Emission Map), Cutout (a material's Surface, on any
@@ -12913,8 +13241,8 @@ settles those parts by itself: <code>Opacity</code> runs only near the edges of 
 picture, faster; it needs a GPU and driver with opacity micromaps (the log says at start), and
 costs a moment when the scene loads (the log says how long). If <code>Opacity</code> does anything else (a
 second texture, a number it multiplies by, the time), leave <code>from</code> out: the engine would trust
-the texture and get the holes wrong. All the library's Cutout-capable shaders have
-<code>cutout from BaseColorMap</code>. Bounce light goes further: it settles even the edges from the
+the texture and get the holes wrong. With a separate opacity map, declare it with <code>channel</code>, <code>return SampleOpacity(LeafMap, HolesMap, input);</code> and say <code>cutout from LeafMap or HolesMap</code>: the map where a material has one, else the first
+texture's alpha. The library's Cutout-capable shaders have <code>cutout from BaseColorMap</code>; Standard, Translucent, Cloth and Hair Simple <code>or OpacityMap</code>. Bounce light goes further: it settles even the edges from the
 micromaps (each tiny piece solid or empty by the texture at its middle), so <code>Opacity</code> doesn't run
 for it at all; the camera, shadows and sharp reflections still ask it at the edges.</li>
 <li>Far away, textures read inside <code>Opacity</code> keep their coverage (2026-10-19): a smaller mip's
@@ -12927,7 +13255,8 @@ every other surface solid for the ray tracing hardware, which then never asks.</
 <li>Keep <code>Opacity</code> cheap: a texture read, maybe times a number. It gets <code>position</code>, the triangle's
 <code>geometryNormal</code> (also as <code>normal</code>: the smooth normal isn't worked out for it), <code>uv</code>,
 <code>rayDirection</code>, <code>textureLod</code> and <code>time</code>.</li>
-<li>Standard's is its Base Color Map's alpha.</li>
+<li>Standard's is its <strong>Opacity Map</strong>, or without one its Base Color Map's alpha. Setting an Opacity Map in the Inspector sets Surface to
+Cutout. It reads the map's red channel; pick Alpha under <strong>Channel</strong> for a picture whose shape is in its alpha.</li>
 <li>Not yet: the editor's selection outline treats holes as solid (clicks go through a micromap's
 holes, not yet through the unsure edges); the ray tracing pipeline version of the reference (off
 by default) treats Cutout surfaces as solid except where micromaps say otherwise.</li>
@@ -13821,6 +14150,269 @@ those again, as saving a surface shader used everywhere would. Keep them to text
 little arithmetic: a surface under four decals runs four of them.</li>
 <li>At most 8 decals over one point.</li>
 </ul>
+<h2 id="shaders-volume-shaders-model-volume">Volume shaders (<code>model Volume</code>)</h2>
+<p><em>(2026-12-22, decision 0025.)</em> A shader on the <strong>Volume</strong> model says what is in the air at a point: how
+thick it is, its colour, and whether it glows. The engine does the rest: lights it, shadows it, and draws
+light shafts through it. It goes in one of two places:</p>
+<ul>
+<li><strong>The Fog's Shader</strong> gives the whole scene's fog a shape: mist in drifting patches, a layer over a swamp.</li>
+<li><strong>A Volume</strong> (Create &gt; Volume) is a box of its own, with much finer cells: mist in one hollow, smoke, a portal. See &quot;In a
+box of its own: the Volume component&quot; below.</li>
+</ul>
+<p>To use one on the fog, pick it in the <strong>Shader</strong> dropdown at the end of the <strong>Fog</strong> component. <strong>None</strong> (the default) is
+the engine's even fog, and costs nothing. <strong>Mist</strong> is in the library, ready to pick; one of your own is
+a file in the project ending <code>.surface.hlsl</code> (Explorer &gt; right click &gt; Create &gt; Shader, then paste over
+what it holds). Its settings show under the dropdown and belong to the component. In files:
+<code>&quot;shader&quot; : &quot;&lt;GUID&gt;&quot;</code> and <code>&quot;shader.PatchSize&quot; : 20</code>; code changes them while playing with
+<code>SetShaderValue(&quot;HeightFog&quot;, &quot;PatchSize&quot;, 20.0f)</code>.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Ground Mist&quot; model Volume
+// [Property] float Top = 1.5 range(0.1, 20) &quot;Top (m)&quot; &quot;The height the mist stops at.&quot;
+// [Property] float Thickness = 0.15 range(0, 2) &quot;Thickness (per m)&quot;
+
+// A thin layer of mist with a rolling top, whatever the Fog's own heights say.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float roll = ValueNoise(input.position.xz * 0.2 + input.time * 0.1);
+    const float top = Top * (0.5 + roll);
+    o.density = input.density + Thickness * smoothstep(top, top * 0.3, input.position.y);
+}
+</code></pre>
+<p><code>Volume</code> is given a point (<code>VolumeInput</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>position</code></td>
+<td>where in the world, in metres</td>
+</tr>
+<tr>
+<td><code>density</code></td>
+<td>how thick the Fog has it there (from its Attenuation Distance and heights), per metre</td>
+</tr>
+<tr>
+<td><code>color</code></td>
+<td>the Fog's Albedo</td>
+</tr>
+<tr>
+<td><code>time</code></td>
+<td>seconds, running (as <code>SurfaceInput.time</code>)</td>
+</tr>
+<tr>
+<td><code>footprint</code></td>
+<td>how much space the answer stands for, in metres across</td>
+</tr>
+<tr>
+<td><code>local</code></td>
+<td>in a Volume: where in its box, 0 to 1 along each side (<code>y</code> 0 at the bottom, 1 at the top). In the Fog, 0.5</td>
+</tr>
+</tbody>
+</table>
+<p>and changes what it wants of <code>o</code> (<code>VolumeOutput</code>), which starts as the Fog has it, so an empty function
+is the even fog:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it is</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>density</code></td>
+<td>how thick, per metre: 0 is clear air, 0.01 you see about 100 m, 1 about a metre</td>
+</tr>
+<tr>
+<td><code>color</code></td>
+<td>the share of light it scatters rather than soaks up, 0 to 1: near 1 for mist, dark for smoke</td>
+</tr>
+<tr>
+<td><code>emission</code></td>
+<td>light of its own, per metre looked through; 0 to start with</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Large, soft shapes.</strong> It runs once for each cell of the fog's grid. Near the camera a cell is a few
+centimetres across; 100 m away, a metre or two. Detail smaller than a cell only shimmers as the camera
+moves: hand <code>input.footprint</code> to the noise functions (divided by your scale) and they leave it out.
+The Fog's <strong>Quality</strong> makes the cells finer.</li>
+<li><strong>Where it shows.</strong> In what the camera sees directly, out to the Fog's <strong>Max Distance</strong>. Beyond that,
+and in mirrors, the fog is the Fog's own, even one. So multiply <code>input.density</code> by something that is 1 on average,
+as Mist does, and the far fog carries on from the near; or, for fog of your own making in one
+place, set the Fog's Attenuation Distance high, so its own is nearly clear.</li>
+<li><strong>Its shadows</strong> fall on itself and on the fog under it, for the first 64 m of the light's way and as far
+as the camera sees. Light on surfaces is dimmed as by the even fog.</li>
+<li><strong><code>emission</code> is seen but lights nothing</strong> round it: put a Point Light there too.</li>
+<li><strong>Never read the camera's place</strong> to decide the fog: it would swim as the camera moves. Nothing is
+given for it.</li>
+<li>It can read textures (<code>SampleTextureLevel(Map, uv, 0)</code>), the scene's wind (<code>SurfaceWind()</code>), the noise
+functions, and what a compute pass made (<code>ComputeTexture</code>, <code>ComputeBuffer</code>).</li>
+<li>The Reference renderer runs the shader itself, all the way to the horizon, so it shows what the
+real-time fog should look like. It is slower with one.</li>
+<li><strong>Cost</strong>: the Stats panel's <strong>Fog: its shader</strong> row, and a little more in <strong>Fog: light (froxel grid)</strong>. It
+goes with the Fog's Quality, the resolution, and how much noise the shader adds up (estimated 0.1 to
+0.4 ms for three octaves at High; not measured yet). It takes video memory while one is on: about 66 MB at High
+rendering 1920 x 1080, a third of that at Balanced. View &gt; Debug &gt; Measurements &gt; <strong>No Fog Shader</strong> turns
+it off to compare.</li>
+</ul>
+<h3 id="shaders-in-a-box-of-its-own-the-volume-component">In a box of its own: the Volume component</h3>
+<p><em>(2026-12-23.)</em> <strong>Create &gt; Volume</strong> makes a box, 4 m across and 2 m high, with the engine's Mist in it. The object's Position,
+Rotation and Scale are the box's: Scale (4, 2, 4) is 4 x 2 x 4 m. Its <strong>Shader</strong> takes the same files as the Fog's, with
+<code>input.density</code> and <code>input.color</code> the component's <strong>Density</strong> and <strong>Color</strong> (the Fog has nothing to do with it, and the scene needs
+none). With no Shader it's even mist.</p>
+<ul>
+<li><strong>Fine cells.</strong> <strong>Detail</strong> is how many cells lie along the box's longest side: Low 48, Medium 96, High 128. A 2 m box at Medium
+has 2 cm cells; a 20 m one, 20 cm. The Inspector says how big they are. For things up to about 20 m: wide mist belongs on the Fog.</li>
+<li><strong>Edge Fade</strong> thins it towards each side, so the box itself never shows. A shader that stops short of the sides on its
+own (as the portal below) can have it near 0.</li>
+<li><strong>When it's worked out.</strong> Every frame if the shader moves (it reads <code>input.time</code>, <code>SurfaceWind()</code> or a compute pass's
+texture or buffer); otherwise only when something about the box changes, so one that stands still costs only its drawing.</li>
+<li><strong>It shadows</strong> the ground, objects and itself, and shows in mirrors.</li>
+<li><strong>At most 8 at once</strong>: those in view first, then the nearest. The Console says when there are more. Past its <strong>Max Distance</strong> one isn't
+there and costs nothing.</li>
+<li><strong><code>emission</code> lights what's round it</strong>, with shadows: no Point Light needed. In real time the box is split into chunks (4 along its
+longest side, at most 64), each a small round light as bright as the glow in it, so the light flickers and moves with
+the shader. <strong>Lights the Scene</strong> on the component turns that off, and the glow is only seen (the Reference always lights with it).
+Glow finer than a chunk lights as if it were spread out in it: close to a surface, its light is softer than it should be.</li>
+<li><strong>Cost</strong> (estimates; not measured yet): 0.1 to 0.3 ms to fill one that moves (Stats: <strong>Volumes (their shaders)</strong>), and 0.3 to 0.5 ms
+to draw one covering a third of a 1920 x 1080 picture. One that fills the screen, or several behind each other, can pass 1 ms.
+Lighting the scene with a glow: about 0.1 ms for all of them (Stats: <strong>Volumes (lights)</strong>), and many small lights can add grain.
+Video memory: about 7 MB for a cube at Medium and 17 MB at High; twice that when one glows. View &gt; Debug &gt; Measurements &gt; <strong>No Volumes</strong>
+turns them off to compare.</li>
+<li>Code changes its settings while playing: <code>SetShaderValue(&quot;Volume&quot;, &quot;Strength&quot;, 20.0f)</code>.</li>
+</ul>
+<h3 id="shaders-swamp-mist">Swamp mist</h3>
+<p>For a Volume lying on the ground: scale it wide and low, (8, 1, 8), with its bottom at the ground. A Density of 4 and a near-white
+Color suit it.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Swamp Mist&quot; model Volume
+// [Property] float Size = 1.2 range(0.1, 10) &quot;Patch Size (m)&quot;
+// [Property] float Rise = 0.15 range(0, 2) &quot;Rise (m/s)&quot;
+// [Property] float Tendrils = 0.5 range(0, 1) &quot;Tendrils&quot; &quot;How far up wisps reach out of the layer on the ground.&quot;
+
+// A layer lying on the bottom of the box, with wisps curling up out of it.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    float3 p = input.position / Size;
+    p.y -= input.time * Rise / Size;
+    p.xz += (ValueNoise3D(p * 0.6 + input.time * 0.04) - 0.5) * 1.5;   // (curls)
+    const float wisps = smoothstep(0.4, 0.65, FractalNoise3D(p, 3, input.footprint / Size));
+    const float height = input.local.y;                                  // (0 at the bottom of the box, 1 at its top)
+    const float top = lerp(0.2, 0.2 + 0.8 * Tendrils, wisps);
+    o.density *= smoothstep(top, 0.0, height) * lerp(0.3, 1.5, wisps);
+}
+</code></pre>
+<h3 id="shaders-a-portal">A portal</h3>
+<p>For a Volume scaled thin along its Z, (2, 3, 0.4), with an Edge Fade of 0.05, a Density of 0.5 and Detail on High. It lights the
+room in its own colors.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Portal&quot; model Volume
+// [Property] color Rim = (0.15, 0.45, 1) &quot;Rim&quot;
+// [Property] color Heart = (0.6, 0.2, 1) &quot;Heart&quot;
+// [Property] float Strength = 12 range(0, 200) &quot;Strength&quot;
+// [Property] float Spin = 0.6 range(-5, 5) &quot;Spin&quot;
+// [Property] float Twist = 5 range(0, 20) &quot;Twist&quot; &quot;How tightly the arms wind in towards the middle.&quot;
+
+// A turning disc of glow, facing along the box's Z: scale the box thin that way (2 x 3 x 0.4).
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float2 at = input.local.xy * 2.0 - 1.0;
+    const float out01 = length(at);                                      // (0 in the middle, 1 at the sides)
+    const float turn = Twist * (1.0 - out01) - Spin * input.time;
+    const float2 turned = float2(at.x * cos(turn) - at.y * sin(turn), at.x * sin(turn) + at.y * cos(turn));
+    const float arms = smoothstep(0.35, 0.75, FractalNoise3D(float3(turned * 3.0, input.local.z + input.time * 0.2), 3, 0.0));
+    const float rim = smoothstep(0.55, 0.8, out01) * smoothstep(0.98, 0.85, out01);
+    const float disc = smoothstep(0.98, 0.8, out01);
+    o.density *= disc * (0.3 + arms);
+    o.emission = (Rim * (3.0 * rim * (0.5 + arms)) + Heart * (disc * arms)) * Strength;
+}
+</code></pre>
+<h3 id="shaders-a-flame">A flame</h3>
+<p>Real depth, from any side, with smoke that the flame lights from inside; for a small campfire or a torch, the <strong>Flames</strong> particles are
+cheaper. Scale the Volume (1, 2, 1) with its bottom on the ground, with an Edge Fade of 0.05, a Density of 6 and a dark grey Color for the smoke.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Flame&quot; model Volume
+// [Property] color Hot = (1, 0.55, 0.15) &quot;Hot&quot; &quot;Its middle.&quot;
+// [Property] color Cool = (1, 0.12, 0.01) &quot;Cool&quot; &quot;Its edges and tips.&quot;
+// [Property] float Strength = 40 range(0, 500) &quot;Strength&quot;
+// [Property] float Size = 0.35 range(0.02, 5) &quot;Flame Size (m)&quot; &quot;How big its tongues are.&quot;
+// [Property] float Rise = 1.6 range(0, 10) &quot;Rise (m/s)&quot;
+// [Property] float Smoke = 0.5 range(0, 1) &quot;Smoke&quot; &quot;How thick the smoke over it is, of the component's Density.&quot;
+
+// Tongues of flame rising out of the bottom of the box, with smoke over them that they light from below.
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float height = input.local.y;                                  // (0 at the bottom of the box, 1 at its top)
+    float3 p = input.position / Size;
+    p.y -= input.time * Rise / Size;                                     // (up it goes)
+    float2 side = input.local.xz * 2.0 - 1.0;                            // (0 in the middle, 1 at the sides)
+    side.x += (ValueNoise3D(p * 0.4) - 0.5) * 1.2 * height;              // (swaying more the higher it is)
+    side.y += (ValueNoise3D(p * 0.4 + 17.0) - 0.5) * 1.2 * height;
+    const float noise = FractalNoise3D(p * float3(1.0, 0.5, 1.0), 4, input.footprint / Size);
+    const float width = lerp(0.9, 0.35, saturate(height * 1.2));
+    const float heat = saturate(1.15 - length(side) / width + (noise - 0.5) * 2.4 - height * 0.85) * smoothstep(0.0, 0.06, height);
+    o.emission = lerp(Cool, Hot, heat) * (heat * heat * Strength);
+    o.density *= Smoke * smoothstep(0.2, 0.6, height) * smoothstep(1.0, 0.4, length(side)) * smoothstep(0.3, 0.6, noise);
+}
+</code></pre>
+<h3 id="shaders-swamp-gas">Swamp gas</h3>
+<p>Glowing wisps that rise and fade, for one place. Set <strong>Centre</strong> to where they should be. By day it takes a
+higher <strong>Strength</strong> to show than at night.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Swamp Gas&quot; model Volume
+// [Property] float CentreX = 0 &quot;Centre X (m)&quot;
+// [Property] float CentreY = 1 &quot;Centre Y (m)&quot;
+// [Property] float CentreZ = 0 &quot;Centre Z (m)&quot;
+// [Property] float Radius = 5 range(0.5, 50) &quot;Radius (m)&quot;
+// [Property] color Glow = (0.2, 1, 0.45) &quot;Glow&quot;
+// [Property] float Strength = 2 range(0, 50) &quot;Strength&quot;
+
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float3 from = input.position - float3(CentreX, CentreY, CentreZ);
+    const float inside = saturate(1.0 - length(from) / Radius);
+    if (inside &lt;= 0.0)
+        return;   // the Fog's own, everywhere else
+    const float scale = Radius * 0.3;
+    const float3 p = float3(input.position.x, input.position.y - input.time * 0.4, input.position.z) / scale;
+    const float wisps = smoothstep(0.5, 0.75, FractalNoise3D(p, 3, input.footprint / scale)) * inside;
+    o.density += wisps * 0.3;
+    o.emission += Glow * (Strength * wisps);
+}
+</code></pre>
+<h3 id="shaders-mist-that-parts-round-the-player">Mist that parts round the player</h3>
+<p>The game's code can change a shader's settings each frame: here, where the player is.</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Parting Mist&quot; model Volume
+// [Property] float PlayerX = 0 &quot;Player X&quot;
+// [Property] float PlayerZ = 0 &quot;Player Z&quot;
+// [Property] float Clear = 3 range(0, 30) &quot;Clear (m)&quot; &quot;How far round the player the mist is gone.&quot;
+
+void Volume(VolumeInput input, inout VolumeOutput o)
+{
+    const float away = length(input.position.xz - float2(PlayerX, PlayerZ));
+    o.density *= smoothstep(Clear * 0.5, Clear, away);
+}
+</code></pre>
+<p>The code that hands it over:</p>
+<pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
+
+// On the Fog's object: drag the player onto Player.
+struct MistClearer
+{
+    ray::Object player;
+};
+RAY_COMPONENT(MistClearer, player);
+
+RAY_SYSTEM(PartTheMist, ray::Phase::AfterGameplay, (ray::Object self, const MistClearer&amp; clearer))
+{
+    if (!clearer.player.Valid())
+        return;
+    const ray::Vec3 at = clearer.player.WorldPosition();
+    self.SetShaderValue(&quot;HeightFog&quot;, &quot;PlayerX&quot;, at.x);
+    self.SetShaderValue(&quot;HeightFog&quot;, &quot;PlayerZ&quot;, at.z);
+}
+</code></pre>
 <h2 id="shaders-post-shaders-model-post">Post shaders (<code>model Post</code>)</h2>
 <p><em>(2026-11-16.)</em> A shader on the <strong>Post</strong> model changes the finished picture: it runs once on every
 pixel of the screen, and what it returns is what's shown. A retro look (big pixels, a dither), a
@@ -13908,7 +14500,7 @@ encoded: half grey is about 0.5). Not light: there is nothing brighter than 1 to
 effect that needs the scene's real brightness (a bloom of your own) can't be made here.</li>
 <li><strong>Colour only.</strong> A Post shader can't read the scene's depth or normals (they are made at the
 render resolution, before upscaling, and would need enlarging). So no
-outlines from depth and no fog of your own here; edges found from the colours work.</li>
+outlines from depth, and fog of your own is a Volume shader (above), not one of these; edges found from the colours work.</li>
 <li><strong>One at a time.</strong> The first Post Shader component that is on applies (the Console says when
 several are). To chain two effects, write them into one shader.</li>
 <li><strong>Cost</strong>: one pass over the screen's pixels, the Stats panel's <strong>Post shader</strong> row. It goes with
@@ -14278,7 +14870,15 @@ picture is a running average).</p>
 </tr>
 <tr>
 <td><code>SceneHit TraceScene(float3 origin, float3 direction, float maxDistance)</code></td>
-<td>a ray against the scene's meshes, at every point: <code>hit</code>, <code>distance</code> (metres), <code>position</code>, <code>normal</code> (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles</td>
+<td>a ray against the scene's meshes, at every point: <code>hit</code>, <code>distance</code> (metres), <code>position</code>, <code>normal</code> (the triangle's, facing back along the ray). Before Rendering it is last frame's scene. Cut-out surfaces (leaves, fences) count as whole triangles. Also <code>object</code>, the object it met, for the game's code</td>
+</tr>
+<tr>
+<td><code>SceneHit TraceScene(float3 origin, float3 direction, float maxDistance, SceneFilter filter)</code></td>
+<td>the same, leaving things out. Start with <code>SceneFilter filter = (SceneFilter)0;</code>. <code>filter.ignore</code>: an object the ray passes through, with everything that hangs under it (who is looking, so its own body isn't in the way). <code>filter.skipSeeThrough = true</code>: pass through leaves, fences and glass altogether</td>
+</tr>
+<tr>
+<td><code>bool HitIs(SceneHit hit, uint object)</code></td>
+<td>whether a ray hit that object, or anything that hangs under it</td>
 </tr>
 </tbody>
 </table>
@@ -14330,6 +14930,44 @@ void Pulse(ComputeInput input)
 <p>Then: an empty GameObject where the pulse starts (a mesh on it would block its own rays), with a
 Compute Pass using <strong>Scanner Pulse</strong> and <strong>When</strong> set to <strong>Before Post</strong>. The ring runs in the editor
 too. <strong>Brightness</strong> is light, so how bright it looks depends on the exposure.</p>
+<h3 id="shaders-a-recipe-line-of-sight-for-a-crowd">A recipe: line of sight for a crowd</h3>
+<p>Whether each of up to 64 watchers sees its target, all traced at once on the graphics card, against
+the same scene the picture is drawn from: walls, terrain, drawn grass, Colliders or not. The game's
+code sends where each looks from and to, and reads back who sees (<code>docs/code.md</code>, &quot;Guards that see the
+player&quot;, is its other half; the shader does nothing without it):</p>
+<pre><code class="language-hlsl">// [Shader] name &quot;Line Of Sight&quot; model Compute
+// [Buffer] LookFrom uint4 64    // from the game: where from (three floats' bits), and who looks (0: nobody)
+// [Buffer] LookTo uint4 64      // from the game: where to, and at whom
+// [Buffer] Seen uint2 64        // for the game: who looked, and 1 if they see it
+// [Kernel] Look over LookFrom
+
+void Look(ComputeInput input)
+{
+    if (!input.inside)
+        return;
+    const uint4 from = LookFrom[input.id.x];
+    const uint4 to = LookTo[input.id.x];
+    Seen[input.id.x] = uint2(from.w, 0);
+    if (from.w == 0)
+        return;
+    const float3 eye = asfloat(from.xyz);
+    const float3 way = asfloat(to.xyz) - eye;
+    SceneFilter filter = (SceneFilter)0;
+    filter.ignore = from.w;   // not its own body
+    const SceneHit hit = TraceScene(eye, way, length(way), filter);
+    // It sees its target if nothing is in the way, or the first thing there is the target.
+    if (!hit.hit || HitIs(hit, to.w))
+        Seen[input.id.x] = uint2(from.w, 1);
+}
+</code></pre>
+<ul>
+<li>An object is a whole number here: the game's code gets it with <code>ray::Object::ShaderId()</code>, and turns
+one read back into an object with <code>ray::Object::FromShaderId()</code>. Put it in a <code>uint</code> buffer, never in
+a <code>float</code> one or a setting (a float can't hold every whole number).</li>
+<li>Leaves and fences stop these rays as whole triangles, holes included. To look through them (and
+glass) altogether, set <code>filter.skipSeeThrough</code>. There is nothing between: a ray doesn't work out the
+holes in a texture.</li>
+</ul>
 <h3 id="shaders-reading-what-it-made-computetexturename">Reading what it made: <code>ComputeTexture(Name)</code></h3>
 <p>Any shader of the project (a surface shader, a decal's, a particles', a Post shader, another Compute
 shader) reads a Compute shader's texture with <code>ComputeTexture(Name)</code>: a texture, read as a texture
@@ -14342,6 +14980,10 @@ this way (whole numbers, not colours).</li>
 <li>A kernel reads its <strong>own</strong> textures by name, not with <code>ComputeTexture</code>.</li>
 <li>If two Compute Passes run the same shader, each has its own textures; <code>ComputeTexture</code> reads the
 first one's.</li>
+<li><strong>Buffers too</strong>: <code>ComputeBuffer(Name, index)</code> is element <code>index</code> of a <code>[Buffer]</code>, of the type its line
+says (<code>ComputeBuffer(Points, 3).xyz</code>), in any shader of the project: a Post shader that draws what
+rays found. Zeros until the pass has run and past the buffer's end. At most 32 buffers in all can be read this
+way, and 96 textures. In its own kernels, a buffer is read by name.</li>
 <li>A Sky or Clouds shader sees a change only when the sky is drawn again (every frame for an
 <code>animated</code> one).</li>
 </ul>
@@ -14356,8 +14998,8 @@ resets it, which can close the editor. Save often while writing loops.</li>
 <li>A save of any shader of the project compiles the kernels again (each kernel is a small program of
 its own); what a pass made carries on through it while its [Texture] and [Buffer] lines stay the
 same, and its <code>once</code> kernels run again.</li>
-<li><strong>From the game's code</strong>: <code>ray::ComputePass</code> sets a pass's settings, starts it afresh and reads its
-textures and buffers back (<code>docs/code.md</code>, &quot;Compute Pass&quot;).</li>
+<li><strong>From the game's code</strong>: <code>ray::ComputePass</code> sets a pass's settings, fills its buffers, starts it afresh and
+reads its textures and buffers back (<code>docs/code.md</code>, &quot;Compute Pass&quot;).</li>
 <li><strong>Not yet</strong> (decision 0024's later phase): meshes made by a pass; the frame's motion (which way each pixel moved).</li>
 </ul>
 <h2 id="shaders-surface-effects-model-surfaceeffect">Surface effects (<code>model SurfaceEffect</code>)</h2>
@@ -14647,6 +15289,9 @@ separate emissive shader (2026-10-14).</li>
 <li><strong>Weather</strong> (model SurfaceEffect; 2026-11-26): rain and snow on every surface at once, a Surface
 Effect component's shader until another is picked: <strong>Wetness</strong>, <strong>Puddles</strong>, <strong>Puddle Size</strong>,
 <strong>Snow</strong>, <strong>Snow Color</strong> (see &quot;Surface effects&quot;).</li>
+<li><strong>Mist</strong> (model Volume; 2026-12-22): a Fog's Shader that gathers the fog into drifting patches with
+clearer air between, as much fog as before on the whole: <strong>Patchiness</strong>, <strong>Patch Size</strong>, <strong>Flatness</strong> (low
+banks), <strong>Drift</strong> (with the Wind) and <strong>Churn</strong> (see &quot;Volume shaders&quot;).</li>
 <li><strong>Decal</strong> (model Decal): what a Decal component puts on the surfaces in its box. Its properties
 are Standard's, by the same names, so a texture set made for a Standard material goes on a decal
 as it is: <strong>Base Color</strong> times a <strong>Base Color Map</strong>, whose alpha is the decal's shape (blended as
@@ -14674,6 +15319,44 @@ model where one shader covers the model, as Translucent; glass, water and gems a
 Its Height Map and Normal Map shape what the camera sees; light passing through it or bouncing off it
 (<code>input.cameraRay</code> false) takes its smooth surface, as Water's does, since the detail barely changes how
 much light gets through and every ray of bounce light crossing a window works it out.</li>
+<li><strong>Cloth</strong> (shading model Cloth, <code>cutout</code>; 2026-12-22): fabric. <strong>Sheen</strong> is how much light its fibres
+catch at the edges (0.3 by default; cotton 0.1 to 0.3, wool 0.3 to 0.5, velvet near 1 with a dark Base
+Color), <strong>Sheen Color</strong> its colour and <strong>Sheen From Base Color</strong> how far it takes the dye's;
+<strong>Roughness</strong> how wide it spreads (velvet 0.25, denim 0.5, wool 0.8). <strong>Weave Map</strong> is a small normal map of the
+threads, repeated <strong>Weave Tiling</strong> times over the texture coordinates, on top of the garment's own <strong>Normal
+Map</strong>. <strong>Translucency</strong> lets light through (curtains, thin shirts).</li>
+<li><strong>Skin</strong> (shading model Skin; 2026-12-22): light goes in and comes out a little way off, redder. <strong>Scatter Distance</strong> is how
+far, in millimetres of the real thing (3.7 for skin; about 10 for wax), so model a head at its true size; <strong>Scatter Color</strong> is
+each colour's share of it, and <strong>Scatter Map</strong> scales it from place to place. <strong>Pore Map</strong> is a small normal map repeated
+<strong>Pore Tiling</strong> times over the skin's own <strong>Normal Map</strong>. A Scatter Distance of 0 makes it a plain surface, and costs as
+little.</li>
+<li><strong>Hair</strong> (shading model Hair; 2026-12-22): strands of hair or fur, from <code>.hair</code> files. <strong>Natural Color</strong> works the colour out from
+the pigment real hair has: <strong>Melanin</strong>, how much (0 white, 0.2 blond, 0.5 brown, 0.9 black), and <strong>Redness</strong>, how much of it is the red
+kind (1 ginger). Off, <strong>Base Color</strong> is used, for dyed hair and fur. <strong>Variation</strong> makes each strand a little different. <strong>Roughness</strong> is how
+wide the highlights are along the hair (0.2 sleek, 0.5 dry) and <strong>Roughness Around</strong> how softly light spreads round each strand.
+Fair hair is fair because light passes through dozens of strands, so the Reference follows it through up to 200, and real time
+up to 20, whatever Bounces says: fair hair costs more than dark hair, whose light is gone after a few.</li>
+<li><strong>Hair Simple</strong> (shading model HairSimple, <code>cutout</code>; 2026-12-23): hair cards, for the many models whose hair, lashes, brows and beards are
+flat strips with strands painted on them. Put the strands' colour in <strong>Base Color Map</strong> and their shape in <strong>Opacity Map</strong> (or in the
+color map's alpha), with Surface on Cutout (picked for you with the shader). <strong>Natural Color</strong> colours the hair by <strong>Melanin</strong> and
+<strong>Redness</strong>, as the Hair shader does, and keeps only the map's light and dark; middle grey leaves the colour as it is. <strong>Roughness</strong> is how
+wide the highlights are along the strands, <strong>Shine</strong> how strong, <strong>Translucency</strong> how much light comes through from behind.
+Turn on <strong>Strands Run Sideways</strong> if the strands go across the texture instead of down it: the highlight then runs the right way.
+It costs about what Translucent does. For hair seen up close, strands with the Hair shader look better.</li>
+<li><strong>Eye</strong> (shading model Standard; 2026-12-22): a whole eyeball from one mesh. The wet cornea is a clear
+coat; the iris lies behind it, and the view is bent on its way there, so it shifts and swells as you move.<ul>
+<li>The mesh: <strong>Sphere Mapping</strong>, on by default, is for a plain ball whose texture wraps round it like a world
+map, such as the engine's Sphere: the iris stays round, at any size. <strong>Turn it off for an eye model</strong>, whose iris is
+already round in the middle of its texture coordinates (0.5, 0.5); set <strong>Eye Radius</strong> to the ball's in
+the scene, in millimetres. <strong>Iris Size</strong> is the iris's radius in those coordinates.</li>
+<li>The iris: <strong>Iris Inner Color</strong> and <strong>Iris Outer Color</strong> with threads of its own, or an <strong>Iris Map</strong>, a
+picture filling its square with the pupil about a third of the way out; <strong>Pupil Size</strong> (the pattern stretches
+with it), <strong>Limbal Ring</strong> (the dark edge), <strong>Iris Depth</strong>, <strong>Cornea Bulge</strong>.</li>
+<li>The white: <strong>White Color</strong>, <strong>White Map</strong>, <strong>Bloodshot</strong> (veins and pink corners).</li>
+<li><strong>Wetness</strong> and <strong>Film Roughness</strong>: the film over it all. <strong>Iris Glow</strong> lights the iris up.</li>
+<li>Not here: the light the cornea gathers into a bright patch across the iris, and the soft shadow of a separate tear line.</li>
+</ul>
+</li>
 <li><strong>Translucent</strong> (shading model Translucent, <code>cutout</code>): thin things light shines through:
 leaves, grass, paper, cloth, curtains, lampshades, sails. Base colour from a colour times a map
 (its alpha cuts the shape with Surface: Cutout); <strong>Transmission Color</strong> times <strong>Translucency</strong>
@@ -15293,6 +15976,9 @@ from the ray's footprint (ray cones, RayCone.h: the base from the hit, plus the 
 <div class="decl"><pre><code>float SampleChannel(SurfaceTexture map, SurfaceInput input);</code></pre><p>A single-value map at a hit (a <code>channel</code> property: roughness, metallic, height): the channel the
 material picked from its texture, inverted if it asked; 1 without one.</p>
 </div>
+<div class="decl"><pre><code>float SampleOpacity(SurfaceTexture color, SurfaceTexture map, SurfaceInput input);</code></pre><p>How solid a Cutout surface is at a hit: its Opacity Map's channel where it has one, else its colour's alpha; kept at about the
+same coverage at smaller mips, as SampleTexture keeps an alpha.</p>
+</div>
 <div class="decl"><pre><code>float2 SampleChannels(SurfaceTexture a, SurfaceTexture b, SurfaceInput input);</code></pre><p>Two single-value maps at a hit, read once when they share a texture (the engine packs a material's
 into one; an ORM picked for both is one too).</p>
 </div>
@@ -15655,8 +16341,32 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-23</strong></p>
+<ul>
+<li><strong>Volumes</strong>: a Volume's glow now lights what's round it, with shadows, flickering and moving as its shader does (<strong>Lights the Scene</strong> turns it off). The shader guide has a flame to paste, with smoke lit from inside.</li>
+<li><strong>Volumes</strong>: a new component, <strong>Volume</strong>: a box of mist, smoke or glow anywhere in the scene, filled by a volume shader and lit and shadowed like everything else (<strong>Create &gt; Volume</strong>). It uses the same shaders as the Fog, with cells down to a couple of centimetres. The shader guide has two to paste: swamp mist and a portal.</li>
+<li><strong>Hair Simple</strong>: a new shader in the library for hair cards, the flat strips most downloaded characters have for hair, lashes and beards. It has real hair's two highlights, light coming through from behind, and the same natural colors as the Hair shader. Shaders of your own get it with <code>model HairSimple</code>.</li>
+<li><strong>Opacity Map</strong>: Standard, Translucent, Cloth and Hair Simple take a separate picture for where a Cutout material is solid. Without one they read the Base Color Map's alpha, as before.</li>
+<li><strong>Import</strong>: an opacity picture now goes in its material's Opacity Map and makes the material Cutout, and cut-out materials named for hair, lashes, brows or beards get Hair Simple.</li>
+</ul>
+<p><strong>2026-12-22</strong></p>
+<ul>
+<li><strong>Hair</strong>: strands of hair, from <code>.hair</code> files, with a new <strong>Hair</strong> shader in the library: highlights, glow with the light behind it, and colour from the pigment real hair has, from white through blond and ginger to black. It works in real time and in the Reference. The first time a scene has hair, it looks plain until its shader is ready, in the background.</li>
+<li><strong>Shaders</strong>: <strong>Skin</strong>, a new shader in the library, for skin, wax and marble: light goes in, wanders under the surface and comes out somewhere else, so an ear glows with the sun behind it. Shaders of your own get it with <code>model Skin</code> and <code>o.scatterDistance</code>. It works in real time and in the Reference. The first time a scene has skin, it looks plain until its shader is ready, in the background.</li>
+<li><strong>Project code</strong>: code lives in Assets with everything else. Every <code>.cpp</code> and <code>.h</code> file there is built, in any folder, and <strong>Create &gt; Component</strong> is in every folder's right-click menu. The separate Code folder is gone, and so is its CMake file: move an older project's <code>.cpp</code> and <code>.h</code> files from <code>Code</code> into <code>Assets</code> (the Console reminds you). New projects start with no code.</li>
+<li><strong>Add-ons</strong>: what someone else made for RayEngine can go into your project as one folder: shaders, materials, prefabs and code together. Drop its folder or .zip on the editor. You see who made it, its license and whether it has code before anything is copied, and an update keeps what you changed where it can. &quot;Add-ons&quot; in the assets guide has how to make one.</li>
+<li><strong>Import</strong>: files dropped on the Explorer that include C++ code say so before they're copied, as code in Assets is built and run.</li>
+<li><strong>Shaders</strong>: a fog shader of your own (<code>model Volume</code>) shows in the scene and in games. Only the engine's Mist did; one from the project was compiled and then left out. The holes in a project's own cut-out materials let light through into the fog, too.</li>
+<li><strong>Projects</strong>: a new project's Materials folder has two more to try: <strong>M_Cloth</strong>, a pale curtain, and <strong>M_Eye</strong>, a hazel eye for the engine's Sphere.</li>
+<li><strong>Shaders</strong>: Eye has <strong>Sphere Mapping</strong>, on by default, which keeps the iris round on a plain sphere. An eye model, whose texture is laid out for an eye, needs it off.</li>
+<li><strong>Shaders</strong>: <strong>Eye</strong>, a new shader in the library: a whole eyeball from one mesh, with a wet cornea and an iris that lies behind it, bending as you look across it. The iris is drawn from two colours or from a picture, and the pupil opens and closes.</li>
+<li><strong>Shaders</strong>: <strong>Cloth</strong>, a new shader in the library, for cotton, wool, denim, felt and velvet: the soft light fibres catch at the edges instead of a plastic-looking reflection, a repeating Weave Map for the threads, and light coming through thin fabric. Shaders of your own get it with <code>model Cloth</code> and <code>o.sheen</code>.</li>
+<li><strong>Shaders</strong>: the fog can have a shape. The Fog component has a <strong>Shader</strong>: <strong>Mist</strong>, the engine's, gathers the fog into drifting patches with clearer air between, lit and shadowed like the rest. Or write your own: a shader file with <code>model Volume</code> says how thick the air is at each point, its colour and its glow, and the engine lights and draws it. With None (the default) the fog looks and costs as before. The shader guide's new chapter, &quot;Volume shaders&quot;, has three to start from.</li>
+</ul>
 <p><strong>2026-12-21</strong></p>
 <ul>
+<li><strong>Project code</strong>: rays on the graphics card, by the hundred: the game's code can send a compute shader a list (<code>ray::ComputePass::Write</code>), and its <code>TraceScene</code> now says which object a ray hit, passes through one you name (whoever is looking), and can pass through leaves and glass. <code>ray::Object::ShaderId</code> and <code>FromShaderId</code> name objects to a shader and back. A new recipe in both guides: guards that see the player. Projects' code is built again when they open.</li>
+<li><strong>Shaders</strong>: any shader can read a compute shader's buffers with <code>ComputeBuffer(Name, index)</code>, as <code>ComputeTexture</code> reads its textures.</li>
 <li><strong>Mac</strong>: RayEngine for Mac is now an app (still early). It needs an M3 chip or newer and macOS 26. macOS stops its first start: allow it in System Settings &gt; Privacy &amp; Security &gt; Open Anyway (Getting Started says how).</li>
 <li><strong>Build Game</strong>: on a Mac, a built game is one app with its own icon and everything it needs inside. On another Mac its first start has to be allowed in the same way.</li>
 <li><strong>Project code</strong>: on a Mac, an editor opened from Finder finds CMake where Homebrew or CMake's own app put it, and says what to install when it isn't there.</li>

@@ -83,7 +83,17 @@ TEST_CASE("Shader build: the passes that run surface shaders are the ones compil
     CHECK(Has(usual, "lighting/GBufferDxr.hlsl "));      // (the pipelines that run by default)
     CHECK(Has(usual, "lighting/PTPathsDxr.hlsl "));
     CHECK(Has(usual, "lighting/PrepareLights.hlsl "));
-    CHECK(usual.size() + 4 == passes.size());
+    CHECK_FALSE(Has(usual, "lighting/SkinLight.hlsl "));   // (skin's light: only for a scene with skin)
+    CHECK(usual.size() + 6 == passes.size());
+    CHECK_FALSE(Has(usual, "lighting/HairLight.hlsl "));
+    ShaderPassChoice hair;
+    hair.hair = true;
+    CHECK(Has(SurfaceShaderPasses(kSource / "shaders", hair), "lighting/HairLight.hlsl "));
+    CHECK(GameShaderPasses().hair);
+    ShaderPassChoice skin;
+    skin.skin = true;
+    CHECK(Has(SurfaceShaderPasses(kSource / "shaders", skin), "lighting/SkinLight.hlsl "));
+    CHECK(GameShaderPasses().skin);   // (a game carries it: any of its scenes may have skin)
     ShaderPassChoice reference;
     reference.reference = true;
     const std::vector<std::string> withReference = SurfaceShaderPasses(kSource / "shaders", reference);

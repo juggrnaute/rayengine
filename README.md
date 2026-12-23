@@ -1,6 +1,6 @@
 # RayEngine
 
-RayEngine is an open source path tracing game engine that runs on Windows, Mac, and Linux and on NVIDIA, AMD, Intel, and Apple GPUs. It includes sky and clouds, volumetric fog, water, glass, procedural terrain, foliage, particles, and post processing effects.
+RayEngine is an open source path tracing game engine that runs on Windows, Mac, and Linux and on NVIDIA, AMD, Intel, and Apple GPUs. It includes sky and clouds, volumetric fog, water, glass, skin, hair, cloth, procedural terrain, foliage, particles, and post processing effects.
 
 BEFORE YOU START: RAYENGINE REQUIRES AN UP TO DATE GPU DRIVER AND FOR NVIDIA USERS, RAYENGINE REQUIRES A DEVELOPER PREVIEW DRIVER. PLEASE REVIEW THE REQUIREMENTS BELOW, AND ENSURE YOUR GPU DRIVER IS COMPATIBLE. IF YOUR DRIVER IS OUT OF DATE, RAYENGINE MAY NOT START, OR FEATURES MAY NOT WORK PROPERLY.
 
@@ -307,7 +307,7 @@ The folder holds:
   form (never the source FBX or glTF), pictures as compressed textures (BC7, made now where the
   editor hasn't yet: the first build after many new textures takes longer; a picture a terrain reads
   itself, a heightmap or a rule's image, is packed too), the Cutout leaves' micromaps, shaders compiled for
-  DirectX 12 and Vulkan, and the asset table. Not `Code/` or `UserSettings/`. An asset only your
+  DirectX 12 and Vulkan, and the asset table. Not the code's source or `UserSettings/`. An asset only your
   code names by its path isn't found; a scene loaded by name must be in Build Settings anyway. Each
   file is compressed (zstd) where that makes it smaller: compressed textures are made to compress
   well, trading a little closeness to the picture for a pack half to two thirds smaller on game art
@@ -369,9 +369,9 @@ See [`docs/assets.md`](docs/assets.md#prefabs-and-scenes) for editing them by ha
 exists. Materials are
 `.material` files, assigned in each mesh's `.meta` (see [`docs/assets.md`](docs/assets.md#materials)).
 
-A project's gameplay is C++ in its `Code/` folder: components (data on objects) and systems (code
-run every frame while playing). New projects come with one and an example (older projects: **Code >
-Create Code Folder**); the editor builds it when the project opens. The guide is
+A project's gameplay is C++, in `.cpp` and `.h` files anywhere in its `Assets/` folder: components (data on objects) and
+systems (code run every frame while playing). **Create > Component** in the Explorer makes one; the editor builds the
+code when the project opens and whenever a file is saved. The guide is
 [`docs/code.md`](docs/code.md).
 
 ## The editor

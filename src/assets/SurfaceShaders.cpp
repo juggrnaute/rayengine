@@ -28,6 +28,12 @@ namespace ray
     const Guid kParticlesSharpShader = *Guid::Parse("ed39c4b108f04c068442388ed76e68ec");
     const Guid kParticlesSoftShader = *Guid::Parse("f35b94cb6ae041699cd1e1501c583a47");
     const Guid kParticlesSolidShader = *Guid::Parse("5b0d7c2e91a34f6e8c41d2f07a9e3b16");
+    const Guid kClothShader = *Guid::Parse("c10748d2e5b94f3f9a6d1f0b3e87a254");
+    const Guid kHairShader = *Guid::Parse("8d3b60c7e2f94a15b7c4d1096a5ef328");
+    const Guid kHairSimpleShader = *Guid::Parse("3e9f51b7a4c84d06b2d18c7f60a5e94d");
+    const Guid kSkinShader = *Guid::Parse("5c1aa2e0f6d74b1e9d3870c4be6f1927");
+    const Guid kEyeShader = *Guid::Parse("e7e0b1c25d3a4c6f8b9e0a4d7c1f6235");
+    const Guid kMistShader = *Guid::Parse("5e0c7d3ab1f24986a4d2f7c81b6e930d");
     const Guid kTerrainShader = *Guid::Parse("6f3b2a9c1d7e4f0a8b5c2e9d4a7f1b3c");
 
     Guid ComponentOwnShader(const std::string& componentType)
@@ -454,6 +460,10 @@ namespace ray
             switch (model)
             {
             case ShadingModel::Translucent: return "SHADING_MODEL_TRANSLUCENT";
+            case ShadingModel::Cloth: return "SHADING_MODEL_CLOTH";
+            case ShadingModel::Hair: return "SHADING_MODEL_HAIR";
+            case ShadingModel::HairSimple: return "SHADING_MODEL_HAIR_SIMPLE";
+            case ShadingModel::Skin: return "SHADING_MODEL_SKIN";
             case ShadingModel::Transparent: return "SHADING_MODEL_TRANSPARENT";
             case ShadingModel::Standard:
             default: return "SHADING_MODEL_STANDARD";
@@ -504,14 +514,45 @@ namespace ray
                             + textures[t].name + "; ComputeTexture(" + textures[t].name + ") reads that one (give this one another name)");
                     continue;
                 }
-                if (slots.size() == kSurfaceBlockWords)
+                if (slots.size() == kComputeBufferWord)
                 {
                     if (warnings)
-                        warnings->push_back("Compute shaders: more than " + std::to_string(kSurfaceBlockWords)
+                        warnings->push_back("Compute shaders: more than " + std::to_string(kComputeBufferWord)
                             + " textures; the rest can't be read with ComputeTexture");
                     return slots;
                 }
                 slots.push_back({ i, t, textures[t].name });
+            }
+        }
+        return slots;
+    }
+
+    std::vector<ComputeTextureSlot> ComputeBufferSlots(const std::vector<SurfaceShader>& shaders, std::vector<std::string>* warnings)
+    {
+        constexpr size_t most = kSurfaceBlockWords - kComputeBufferWord;
+        std::vector<ComputeTextureSlot> slots;
+        for (size_t i = 0; i < shaders.size(); ++i)
+        {
+            if (shaders[i].header.model != ShadingModel::Compute)
+                continue;
+            const std::vector<ComputeBuffer>& buffers = shaders[i].header.computeBuffers;
+            for (size_t b = 0; b < buffers.size(); ++b)
+            {
+                if (std::any_of(slots.begin(), slots.end(), [&](const ComputeTextureSlot& slot) { return slot.name == buffers[b].name; }))
+                {
+                    if (warnings)
+                        warnings->push_back("Compute shader " + shaders[i].header.name + ": another Compute shader has a buffer called "
+                            + buffers[b].name + "; ComputeBuffer(" + buffers[b].name + ", ...) reads that one (give this one another name)");
+                    continue;
+                }
+                if (slots.size() == most)
+                {
+                    if (warnings)
+                        warnings->push_back("Compute shaders: more than " + std::to_string(most)
+                            + " buffers; the rest can't be read with ComputeBuffer");
+                    return slots;
+                }
+                slots.push_back({ i, b, buffers[b].name });
             }
         }
         return slots;
@@ -538,6 +579,23 @@ namespace ray
                 out << "\n";
             }
         }
+        {
+            const std::vector<ComputeTextureSlot> slots = ComputeBufferSlots(shaders);
+            if (!slots.empty())
+            {
+                out << "// And their buffers, for ComputeBuffer(Name, index): an element, of the buffer's type.\n";
+                for (size_t s = 0; s < slots.size(); ++s)
+                {
+                    const ComputeBuffer& buffer = shaders[slots[s].shader].header.computeBuffers[slots[s].texture];
+                    const uint32_t bytes = ComputeElementBytes(buffer.element);
+                    const std::string type = ComputeElementName(buffer.element);
+                    out << "#define RAY_COMPUTE_BUF_" << slots[s].name << "(index) " << (type.rfind("uint", 0) == 0 ? "" : type.rfind("int", 0) == 0 ? "asint" : "asfloat")
+                        << "(LoadComputeBuffer(" << (kComputeBufferWord + s) << ", index, " << buffer.count << ", " << bytes << ")."
+                        << std::string("xyzw").substr(0, bytes / 4) << ")\n";
+                }
+                out << "\n";
+            }
+        }
         int standard = 0;
         for (size_t i = 0; i < shaders.size(); ++i)
         {
@@ -552,6 +610,7 @@ namespace ray
             const bool post = shader.header.model == ShadingModel::Post;
             const bool effect = shader.header.model == ShadingModel::SurfaceEffect;
             const bool compute = shader.header.model == ShadingModel::Compute;
+            const bool volume = shader.header.model == ShadingModel::Volume;
             out << "// ---- Shader " << i << ": " << shader.header.name << " (" << shader.include << ") ----\n";
             // (A Compute shader's kernels are each compiled alone, compute/ComputeShader.hlsl with
             // RAY_COMPUTE_SHADER=i and RAY_COMPUTE_KERNEL=k: no other pass has it.)
@@ -560,6 +619,9 @@ namespace ray
             // (A Post shader reads the picture: only the pass that has one compiles it, post/PostShader.hlsl.)
             if (post)
                 out << "#if defined(RAY_RUNS_POST)\n#define Post Post_" << i << "\n";
+            // (A Volume shader: the fog's pass that runs it, and the Reference's; decision 0025.)
+            else if (volume)
+                out << "#if defined(RAY_RUNS_VOLUMES)\n#define Volume Volume_" << i << "\n";
             else if (sky)
                 out << "#define Sky Sky_" << i << "\n#define SkyDetail SkyDetail_" << i << "\n";
             else if (clouds)
@@ -636,6 +698,8 @@ namespace ray
             }
             if (post)
                 out << "#undef Post\n";
+            else if (volume)
+                out << "#undef Volume\n";
             else if (sky)
                 out << "#undef Sky\n#undef SkyDetail\n";
             else if (clouds)
@@ -659,7 +723,7 @@ namespace ray
                     out << "#undef " << property.name << "\n";
             if (shader.header.terrain)
                 out << "#undef TerrainLayers\n";
-            if (post || compute)
+            if (post || compute || volume)
                 out << "#endif\n";
             out << "\n";
         }
@@ -813,6 +877,30 @@ namespace ray
                 anySimulated = true;
             }
         out << (anySimulated ? ";\n" : "    return false;\n")
+            << "}\n\n"
+               "// Whether a shader is on the Skin model: only skin lets out the light that went into skin (lighting/SkinLight.hlsl).\n"
+               "bool SurfaceShaderSkin(uint shader)\n"
+               "{\n";
+        bool anySkin = false;
+        for (size_t i = 0; i < shaders.size(); ++i)
+            if (shaders[i].header.model == ShadingModel::Skin)
+            {
+                out << (anySkin ? " || " : "    return ") << "shader == " << i << "u";
+                anySkin = true;
+            }
+        out << (anySkin ? ";\n" : "    return false;\n")
+            << "}\n\n"
+               "// Whether a shader is on the Hair model: what a strand's light goes on to as hair (lighting/HairLight.hlsl).\n"
+               "bool SurfaceShaderHair(uint shader)\n"
+               "{\n";
+        bool anyHair = false;
+        for (size_t i = 0; i < shaders.size(); ++i)
+            if (shaders[i].header.model == ShadingModel::Hair)
+            {
+                out << (anyHair ? " || " : "    return ") << "shader == " << i << "u";
+                anyHair = true;
+            }
+        out << (anyHair ? ";\n" : "    return false;\n")
             << "}\n\n"
                "// Whether a shader has a Lean function (`lean` on its [Shader] line; Deform D1).\n"
                "bool SurfaceShaderLeans(uint shader)\n"
@@ -972,7 +1060,24 @@ namespace ray
                "        return input.color;\n"
                "    }\n"
                "}\n"
-               "#endif\n\n"
+               "#endif\n\n";
+        out << "// The project's Volume shaders by number (decision 0025), on the settings set in s_SurfaceBlock\n"
+               "// (fog/FogShader.hlsli); any other number, and a pass that runs none: `o` as it was.\n"
+               "void RunVolumeShader(uint shader, VolumeInput input, inout VolumeOutput o)\n"
+               "{\n"
+               "#if defined(RAY_RUNS_VOLUMES)\n"
+               "    switch (shader)\n"
+               "    {\n";
+        for (size_t i = 0; i < shaders.size(); ++i)
+            if (shaders[i].header.model == ShadingModel::Volume)
+                out << "    case " << i << ":\n"
+                    << "        Volume_" << i << "(input, o);\n"
+                    << "        break;\n";
+        out << "    default:\n"
+               "        break;\n"
+               "    }\n"
+               "#endif\n"
+               "}\n\n"
                "#endif // RAY_SURFACE_SHADERS_GENERATED_HLSLI\n";
         return out.str();
     }

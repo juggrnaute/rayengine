@@ -198,7 +198,7 @@ struct ParticleDrawConstants
     float3 smokeOrigin;     // the smoke's volume: its corner,
     uint smokeCells;        // its cells a side (FOG_SMOKE_CELLS),
     float3 smokeCell;       // and its cells' size in metres along x, y and z
-    float pad3;
+    uint volumeCount;       // Volumes that dim what's behind them (fog/VolumeBoxes.hlsli; 0: none)
 };
 
 #ifdef __cplusplus

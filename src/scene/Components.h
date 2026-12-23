@@ -94,6 +94,10 @@ namespace ray
         int cellSize = 8;                   // Custom: screen pixels per grid cell, across
         int sliceCount = 64;                // Custom: grid slices from the camera to Max Distance
         int raysPerCell = 4;                // Custom: light samples per cell per frame
+        // The Fog's Shader (decision 0025): a Volume shader (null: none, the even fog) and its settings by
+        // property name, as a material's.
+        Guid shader;
+        Json::Value settings;
         bool present = true;                // false: an instance removed its prefab's
     };
 
@@ -554,6 +558,22 @@ namespace ray
     struct DecalFade
     {
         float share = 1.f;
+    };
+
+    // A box of mist, smoke or glow (decision 0025, step 2): a cube of a metre round the object, moved, turned and scaled with it, filled
+    // by a Volume shader and lit, shadowed and drawn as smoke is (render/SceneVolumes.h).
+    struct Volume
+    {
+        bool enabled = true;
+        Guid shader;                                     // a Volume shader; null: an even box
+        Json::Value settings;                            // its settings by property name, as a material's
+        donut::math::float3 color = { 0.8f, 0.8f, 0.8f };  // linear: the share of light it scatters
+        float density = 0.5f;                            // per metre: 0.5, you see about 2 m into it
+        float edgeFade = 0.5f;                           // metres in from each side over which it thins to nothing
+        uint32_t detail = 96;                            // cells along its longest side: 48, 96 or 128
+        float maxDistance = 100.f;                       // metres from the camera past which it isn't there
+        bool lightsScene = true;                         // its glow is lights in real time (its shader sets `emission`)
+        bool present = true;                             // false: an instance removed its prefab's
     };
 
     struct Decal

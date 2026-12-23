@@ -264,8 +264,9 @@ TEST_CASE("The generated HLSL is up to date with the library (RAY_UPDATE_GENERAT
         const bool sky = library.Shaders()[i].header.model == ShadingModel::Sky;
         const bool clouds = library.Shaders()[i].header.model == ShadingModel::Clouds;
         const bool particles = library.Shaders()[i].header.model == ShadingModel::Particles;   // (particles P1)
-        const bool effect = library.Shaders()[i].header.model == ShadingModel::SurfaceEffect;   // (the library's Weather)
-        CHECK((generated.find("Surface_" + std::to_string(i) + "(input, o);") != std::string::npos) == !(sky || clouds || particles || effect));
+        const bool effect = library.Shaders()[i].header.model == ShadingModel::SurfaceEffect;
+        const bool volume = library.Shaders()[i].header.model == ShadingModel::Volume;   // (the Fog's: tests/VolumeShaderTests.cpp)   // (the library's Weather)
+        CHECK((generated.find("Surface_" + std::to_string(i) + "(input, o);") != std::string::npos) == !(sky || clouds || particles || effect || volume));
         CHECK((generated.find("SurfaceEffect_" + std::to_string(i) + "(input, o);") != std::string::npos) == effect);
         CHECK((generated.find("Particle_" + std::to_string(i) + "(input, o);") != std::string::npos) == particles);
         CHECK((generated.find("return Sky_" + std::to_string(i) + "(input);") != std::string::npos) == sky);
@@ -418,8 +419,8 @@ TEST_CASE("Property blocks on the GPU: the engine's block (Time) first, then the
 {
     // SurfaceProperties.hlsli's SurfaceBlockOf and SurfaceTime read the same layout.
     // (The engine's block, the Surface Effect's, then the materials': tests/SurfaceEffectTests.cpp.)
-    CHECK(SurfaceBlockOffset(0) == 4 * sizeof(SurfaceBlock));   // (after the engine's, the Surface Effect's, the Sky's and the compute textures')
-    CHECK(SurfaceBlockOffset(3) == 7 * sizeof(SurfaceBlock));
+    CHECK(SurfaceBlockOffset(0) == 5 * sizeof(SurfaceBlock));   // (after the engine's, the Surface Effect's, the Sky's, the compute textures' and the Fog's Shader's)
+    CHECK(SurfaceBlockOffset(3) == 8 * sizeof(SurfaceBlock));
     CHECK(sizeof(SurfaceBlock) == kSurfaceBlockWords * 4);
 }
 

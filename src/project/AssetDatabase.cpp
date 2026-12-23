@@ -34,6 +34,7 @@ namespace ray
         case AssetType::Lookup: return "colour lookup";
         case AssetType::Font: return "font";
         case AssetType::Theme: return "theme";
+        case AssetType::Code: return "code";
         case AssetType::Sound: return "sound";
         default: return "other";
         }
@@ -52,7 +53,7 @@ namespace ray
         if (const size_t object = path.rfind(kObjectSeparator); object != std::string::npos)
             return AssetTypeFromPath(path.substr(0, object));
         const std::string ext = LowerExtension(path);
-        if (ext == ".fbx" || ext == ".gltf" || ext == ".glb")
+        if (ext == ".fbx" || ext == ".gltf" || ext == ".glb" || ext == ".hair")
             return AssetType::Mesh;
         if (ext == ".png" || ext == ".tga" || ext == ".jpg" || ext == ".jpeg" || ext == ".exr" || ext == ".dds")
             return AssetType::Texture;
@@ -66,6 +67,8 @@ namespace ray
             return AssetType::Lookup;
         if (ext == ".ttf" || ext == ".otf")
             return AssetType::Font;
+        if (ext == ".cpp" || ext == ".h" || ext == ".hpp" || ext == ".inl")
+            return AssetType::Code;
         if (ext == ".theme")
             return AssetType::Theme;
         if (ext == ".wav" || ext == ".ogg" || ext == ".flac" || ext == ".mp3")
@@ -80,6 +83,8 @@ namespace ray
         }
         return AssetType::Other;
     }
+
+    bool IsCodeSource(const std::string& path) { return LowerExtension(path) == ".cpp"; }
 
     const char* AssetEventName(AssetEvent::Kind kind)
     {

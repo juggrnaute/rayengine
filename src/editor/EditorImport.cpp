@@ -57,6 +57,21 @@ namespace ray
         }
 
         // What a drop holds, counted through its folders: "14 meshes, 52 textures, 23 other files".
+        // The .cpp files among what was dropped: in Assets they are built and run.
+        size_t CountCode(const std::vector<std::filesystem::path>& files)
+        {
+            size_t n = 0;
+            std::error_code ec;
+            for (const std::filesystem::path& f : files)
+            {
+                n += IsCodeSource(ToUtf8(f)) ? 1 : 0;
+                if (std::filesystem::is_directory(f, ec))
+                    for (const auto& item : std::filesystem::recursive_directory_iterator(f, ec))
+                        n += item.is_regular_file(ec) && IsCodeSource(ToUtf8(item.path())) ? 1 : 0;
+            }
+            return n;
+        }
+
         std::string DropSummary(const std::vector<std::filesystem::path>& files)
         {
             size_t meshes = 0, textures = 0, sounds = 0, others = 0;
@@ -99,6 +114,8 @@ namespace ray
             return text.empty() ? "nothing" : text;
         }
     }
+
+    bool Editor::HoldsCode(const std::vector<std::filesystem::path>& files) { return CountCode(files) > 0; }
 
     std::vector<std::string> Editor::CopyDroppedFiles(const std::vector<std::filesystem::path>& files, const std::string& folder)
     {
@@ -257,12 +274,14 @@ namespace ray
         static std::string folder, summary, name;
         static AssetSource neighbours;
         static bool hasSource = false;
+        static size_t code = 0;
         if (m_importPromptOpen)
         {
             m_importPromptOpen = false;
             files = std::exchange(m_importDropped, {});
             folder = m_importDropFolder;
             summary = DropSummary(files);
+            code = CountCode(files);
             name = files.empty() ? std::string() : ToUtf8(files[0].stem());
             // Into a folder whose files share one source: offered for them, never given without asking
             // (2026-11-20: a folder can mix sources, and a license wrongly handed on is worse than none).
@@ -282,6 +301,14 @@ namespace ray
             return;
         widgets::ModalBackdrop();
         const float width = 190.f * m_scale;
+        if (code)
+        {
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 420.f * m_scale);
+            ImGui::TextColored(ImVec4(0.95f, 0.75f, 0.35f, 1.f), "It has code (%zu .cpp %s), which is built with the project and runs on your "
+                               "computer as any program does. Copy it in only if you trust where it's from.", code, code == 1 ? "file" : "files");
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+        }
         // The copies' files (a dropped folder's, every file in it), for their source.
         auto copiedFiles = [&](const std::vector<std::string>& copies) {
             std::vector<std::filesystem::path> out;

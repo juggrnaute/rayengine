@@ -4,8 +4,10 @@
 #include "render/FogPass.h"
 #include "stats/GpuMemoryTally.h"
 #include "render/Zeroed.h"
+#include "VolumeBoxes.h"
 #include "particles/Particles.h"
 
+#include <utility>
 #include <donut/engine/ShaderFactory.h>
 #include <nvrhi/utils.h>
 #include <algorithm>
@@ -57,9 +59,24 @@ namespace ray
             nvrhi::BindingLayoutItem::Texture_SRV(12),   // the sky (FogLight's SampleSky)
             nvrhi::BindingLayoutItem::Texture_SRV(13),   // the cells lit particles are in (P2a)
             nvrhi::BindingLayoutItem::Texture_SRV(16),  // the smoke's volume (P3)
+            nvrhi::BindingLayoutItem::Texture_SRV(19),   // the Fog's own Shader's shape (decision 0025)
+            nvrhi::BindingLayoutItem::StructuredBuffer_SRV(21),   // the Volumes: their boxes and their texture
+            nvrhi::BindingLayoutItem::Texture_SRV(22),
             nvrhi::BindingLayoutItem::Sampler(0),
         };
         m_lightLayout = m_device->createBindingLayout(light);
+        // The Fog's own Shader (decision 0025): its settings and textures the scene's.
+        nvrhi::BindingLayoutDesc volume;
+        volume.visibility = nvrhi::ShaderType::Compute;
+        volume.bindings = {
+            nvrhi::BindingLayoutItem::VolatileConstantBuffer(0),
+            nvrhi::BindingLayoutItem::Texture_SRV(7),
+            nvrhi::BindingLayoutItem::RawBuffer_SRV(17),
+            nvrhi::BindingLayoutItem::Sampler(1),
+            nvrhi::BindingLayoutItem::Texture_UAV(10),
+            nvrhi::BindingLayoutItem::Texture_UAV(11),
+        };
+        m_volumeLayout = m_device->createBindingLayout(volume);
         nvrhi::BindingLayoutDesc smoke;
         smoke.visibility = nvrhi::ShaderType::Compute;
         smoke.bindings = {
@@ -114,6 +131,8 @@ namespace ray
             nvrhi::BindingLayoutItem::Texture_SRV(11),
             nvrhi::BindingLayoutItem::Texture_SRV(16),   // the smoke's volume (P3): the same
             // The sky's average and lean: the sky's light, worked out per column (fog/FogSky.hlsli).
+            nvrhi::BindingLayoutItem::Texture_SRV(19),   // (the Fog's own Shader's: decision 0025)
+            nvrhi::BindingLayoutItem::Texture_SRV(20),
             nvrhi::BindingLayoutItem::Texture_SRV(18),
             nvrhi::BindingLayoutItem::Sampler(0),
         };
@@ -176,6 +195,13 @@ namespace ray
         noSmoke.keepInitialState = true;
         noSmoke.debugName = "FogNoSmoke";
         m_noSmoke = m_device->createTexture(noSmoke);
+        nvrhi::BufferDesc noVolumes;
+        noVolumes.byteSize = sizeof(shader::VolumeBox);
+        noVolumes.structStride = sizeof(shader::VolumeBox);
+        noVolumes.initialState = nvrhi::ResourceStates::ShaderResource;
+        noVolumes.keepInitialState = true;
+        noVolumes.debugName = "FogNoVolumes";
+        m_noVolumeBoxes = m_device->createBuffer(noVolumes);
     }
 
     void FogPass::SetSpray(nvrhi::ITexture* spray)
@@ -193,13 +219,14 @@ namespace ray
             nvrhi::ComputePipelineDesc desc;
             desc.CS = shader;
             desc.bindingLayouts = { layout };
-            if (layout == m_lightLayout)
+            if (layout == m_lightLayout || layout == m_volumeLayout)
                 desc.bindingLayouts.push_back(m_bindlessLayout);   // (the scene's buffers and textures)
             return m_device->createComputePipeline(desc);
         };
         m_lightPipeline = create("rayengine/fog/FogLight.hlsl", m_lightLayout);
         m_accumulatePipeline = create("rayengine/fog/FogAccumulate.hlsl", m_accumulateLayout);
         m_integratePipeline = create("rayengine/fog/FogIntegrate.hlsl", m_integrateLayout);
+        m_volumePipeline = create("rayengine/fog/FogVolume.hlsl", m_volumeLayout);   // optional: without it a Fog's Shader does nothing
         m_reducePipeline = create("rayengine/fog/FogSpikeReduce.hlsl", m_reduceLayout);   // optional: only the spikes view needs it
         m_tileDepthPipeline = create("rayengine/fog/FogTileDepth.hlsl", m_tileDepthLayout);   // optional: without it every cell is lit
         m_tileWidenPipeline = create("rayengine/fog/FogTileDepth.hlsl", m_tileDepthLayout, "Widen");   // (its second step)
@@ -218,6 +245,31 @@ namespace ray
         if (!m_smokeResolvePipeline)
             m_smokePipeline = nullptr;
         return m_lightPipeline && m_accumulatePipeline && m_integratePipeline;
+    }
+
+    FogPass::ShaderPipelines FogPass::PrepareShaderPipelines(donut::engine::ShaderFactory& factory) const
+    {
+        auto create = [&](const char* path, nvrhi::IBindingLayout* layout) -> nvrhi::ComputePipelineHandle {
+            nvrhi::ShaderHandle shader = factory.CreateShader(path, "main", nullptr, nvrhi::ShaderType::Compute);
+            if (!shader)
+                return nullptr;
+            nvrhi::ComputePipelineDesc desc;
+            desc.CS = shader;
+            desc.bindingLayouts = { layout, m_bindlessLayout };
+            return m_device->createComputePipeline(desc);
+        };
+        return { create("rayengine/fog/FogLight.hlsl", m_lightLayout), create("rayengine/fog/FogVolume.hlsl", m_volumeLayout) };
+    }
+
+    void FogPass::ReloadShaders()
+    {
+        ShaderPipelines made = std::exchange(m_offered, {});
+        if (!made.light || !made.volume)
+            made = PrepareShaderPipelines(*m_shaderFactory);
+        if (made.light)
+            m_lightPipeline = made.light;
+        if (made.volume)
+            m_volumePipeline = made.volume;
     }
 
     void FogPass::Resize(uint32_t width, uint32_t height)
@@ -264,6 +316,9 @@ namespace ray
         m_scatter1[1] = m_device->createTexture(desc);
         desc.debugName = "FogIntegrated";
         m_integrated = m_device->createTexture(desc);
+        m_volumeShape = nullptr;   // (made again at the grid's size by the next Render that wants them)
+        m_volumeGlow = nullptr;
+        m_volumeSet = nullptr;
         desc.format = nvrhi::Format::R8_UINT;
         desc.debugName = "FogParticleCells";
         m_particleCells = m_device->createTexture(desc);
@@ -294,6 +349,32 @@ namespace ray
         m_accumulateSets[0] = m_accumulateSets[1] = nullptr;
         m_integrateSets[0] = m_integrateSets[1] = nullptr;
         m_historyValid = false;
+    }
+
+    void FogPass::MakeVolume(bool on)
+    {
+        if (on == (m_volumeShape != nullptr))
+            return;
+        m_volumeShape = nullptr;
+        m_volumeGlow = nullptr;
+        if (on)
+        {
+            nvrhi::TextureDesc desc;
+            desc.dimension = nvrhi::TextureDimension::Texture3D;
+            desc.width = m_grid.x;
+            desc.height = m_grid.y;
+            desc.depth = m_grid.z;
+            desc.format = nvrhi::Format::RGBA16_FLOAT;
+            desc.isUAV = true;
+            desc.initialState = nvrhi::ResourceStates::ShaderResource;
+            desc.keepInitialState = true;
+            desc.debugName = "FogShaderShape";
+            m_volumeShape = m_device->createTexture(desc);
+            desc.debugName = "FogShaderGlow";
+            m_volumeGlow = m_device->createTexture(desc);
+        }
+        m_volumeSet = nullptr;
+        m_lightSet = nullptr;   // (the light and integrate sets bind them)
     }
 
     void FogPass::MakeSmoke(uint32_t side)
@@ -348,7 +429,7 @@ namespace ray
     uint64_t FogPass::MemoryBytes() const
     {
         const uint64_t smoke = SmokeBytes();   // (its sums and its volume)
-        return uint64_t(m_grid.x) * m_grid.y * m_grid.z * (8 * 7 + 1) + uint64_t(m_grid.x) * m_grid.y * 8 + smoke;   // seven grids of four 16-bit values, the particles' cells, the tile depths
+        return uint64_t(m_grid.x) * m_grid.y * m_grid.z * (8 * 7 + 1 + (m_volumeShape ? 16 : 0)) + uint64_t(m_grid.x) * m_grid.y * 8 + smoke;   // seven grids of four 16-bit values, the particles' cells, the tile depths
     }
 
     bool FogPass::FillSmoke(nvrhi::ICommandList* commandList, const Particles& particles, uint32_t frameIndex, Profiler* profiler)
@@ -404,7 +485,7 @@ namespace ray
         nvrhi::ITexture* viewZ, uint32_t lightCount,
         const shader::CameraConstants& camera, const shader::CameraConstants& prevCamera, const shader::FogConstants& fog,
         const shader::SunConstants& sun, const Spray& spray, const Particles& particles,
-        uint32_t frameIndex, uint32_t debugMode, bool sceneMoving, Profiler* profiler)
+        uint32_t frameIndex, uint32_t debugMode, bool sceneMoving, Profiler* profiler, const Volumes& volumes)
     {
         // The spikes view's last answer, once the GPU has finished with it.
         if (m_spikeWaiting && m_device->pollEventQuery(m_spikeDone))
@@ -424,10 +505,16 @@ namespace ray
         // (Filled earlier this frame, before the surfaces' light, for their shadows: P3b. Else now.)
         if (smokeOn && m_smokeFilledFrame != frameIndex)
             FillSmoke(commandList, particles, frameIndex, profiler);
+        // The Fog's own Shader (decision 0025): its grids made when it first has one, let go when it hasn't.
+        const bool shaded = fog.shaded != 0 && m_volumePipeline;
+        MakeVolume(shaded);
+        nvrhi::ITexture* volumeShape = m_volumeShape ? m_volumeShape.Get() : m_noSmoke.Get();
         nvrhi::ITexture* smokeVolume = m_smokeVolume ? m_smokeVolume.Get() : m_noSmoke.Get();
         nvrhi::ITexture* sky = scene.skyEnvironment ? scene.skyEnvironment : m_noSky.Get();
         nvrhi::ITexture* skyAverage = scene.skyAverage ? scene.skyAverage : m_noSky.Get();
-        if (!m_lightSet || m_boundTlas != tlas || m_boundLights != lights || m_boundLightPower != lightPower || m_boundInstances != scene.instances
+        nvrhi::IBuffer* volumeBoxes = volumes.boxes ? volumes.boxes : m_noVolumeBoxes.Get();
+        nvrhi::ITexture* volumesShape = volumes.shape ? volumes.shape : m_noSmoke.Get();
+        if (!m_lightSet || m_boundVolumeBoxes != volumeBoxes || m_boundVolumeShape != volumesShape || m_boundTlas != tlas || m_boundLights != lights || m_boundLightPower != lightPower || m_boundInstances != scene.instances
             || m_boundSky != sky || m_boundSkyAverage != skyAverage)
         {
             nvrhi::BindingSetDesc light;
@@ -447,10 +534,16 @@ namespace ray
                 nvrhi::BindingSetItem::Texture_SRV(12, sky),
                 nvrhi::BindingSetItem::Texture_SRV(13, m_particleCells),
                 nvrhi::BindingSetItem::Texture_SRV(16, smokeVolume),
+                nvrhi::BindingSetItem::Texture_SRV(19, volumeShape),
+                nvrhi::BindingSetItem::StructuredBuffer_SRV(21, volumeBoxes),
+                nvrhi::BindingSetItem::Texture_SRV(22, volumesShape),
                 nvrhi::BindingSetItem::Sampler(0, m_sampler),
             };
             m_lightSet = m_device->createBindingSet(light, m_lightLayout);
+            m_volumeSet = nullptr;   // (it binds the scene's property buffer too)
             m_boundInstances = scene.instances;
+            m_boundVolumeBoxes = volumeBoxes;
+            m_boundVolumeShape = volumesShape;
             m_boundSky = sky;
             m_boundSkyAverage = skyAverage;
             for (uint32_t i = 0; i < 2; ++i)
@@ -477,6 +570,8 @@ namespace ray
                     nvrhi::BindingSetItem::Texture_SRV(11, m_spray ? m_spray.Get() : m_noSpray.Get()),
                     nvrhi::BindingSetItem::Texture_SRV(16, smokeVolume),
                     nvrhi::BindingSetItem::Texture_SRV(18, skyAverage),
+                    nvrhi::BindingSetItem::Texture_SRV(19, volumeShape),
+                    nvrhi::BindingSetItem::Texture_SRV(20, m_volumeGlow ? m_volumeGlow.Get() : m_noSmoke.Get()),
                     nvrhi::BindingSetItem::Sampler(0, m_sampler),
                 };
                 m_integrateSets[i] = m_device->createBindingSet(integrate, m_integrateLayout);
@@ -544,6 +639,7 @@ namespace ray
         constants.camera = camera;
         constants.prevCamera = prevCamera;
         constants.fog = fog;
+        constants.fog.shaded = shaded ? 1u : 0u;
         constants.gridSize = m_grid;
         constants.frameIndex = frameIndex;
         constants.lightCount = lightCount;
@@ -561,6 +657,7 @@ namespace ray
         constants.particlesOn = particlesOn ? 1u : 0u;
         constants.particleChunks = particlesOn || smokeOn ? particles.chunkCount : 0u;
         constants.smokeOn = smokeOn ? 1u : 0u;
+        constants.volumeCount = volumes.boxes && volumes.shape ? volumes.count : 0u;
         constants.smokeOrigin = particles.smokeOrigin;
         constants.smokeCells = m_smokeCells;
         constants.smokeCell = max(particles.smokeCell, donut::math::float3(1e-3f));
@@ -591,6 +688,28 @@ namespace ray
             state.pipeline = m_particlePipeline;
             commandList->setComputeState(state);
             commandList->dispatch(particles.chunkCount);
+        }
+        if (shaded)
+        {
+            if (!m_volumeSet)
+            {
+                nvrhi::BindingSetDesc set;
+                set.bindings = {
+                    nvrhi::BindingSetItem::ConstantBuffer(0, m_constants),
+                    nvrhi::BindingSetItem::Texture_SRV(7, m_tileDepth),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(17, scene.surfaceProperties),
+                    nvrhi::BindingSetItem::Sampler(1, scene.sampler),
+                    nvrhi::BindingSetItem::Texture_UAV(10, m_volumeShape),
+                    nvrhi::BindingSetItem::Texture_UAV(11, m_volumeGlow),
+                };
+                m_volumeSet = m_device->createBindingSet(set, m_volumeLayout);
+            }
+            GpuScope timing(profiler, commandList, "Fog: its shader");
+            state.bindings = { m_volumeSet, scene.bindless };
+            state.pipeline = m_volumePipeline;
+            commandList->setComputeState(state);
+            commandList->dispatch((m_grid.x + FOG_GROUP_XYZ - 1) / FOG_GROUP_XYZ, (m_grid.y + FOG_GROUP_XYZ - 1) / FOG_GROUP_XYZ,
+                (m_grid.z + FOG_GROUP_XYZ - 1) / FOG_GROUP_XYZ);
         }
         {
             GpuScope timing(profiler, commandList, "Fog: light (froxel grid)");
@@ -647,7 +766,7 @@ namespace ray
 
     void FogPass::TallyMemory(GpuMemoryTally& tally) const
     {
-        tally.AddAll(memory::kFog, m_raw, m_raw1, m_scatter, m_scatter1, m_integrated, m_tileDepth, m_tileOwn, m_particleCells, m_smokeVolume,
+        tally.AddAll(memory::kFog, m_raw, m_raw1, m_scatter, m_scatter1, m_integrated, m_tileDepth, m_tileOwn, m_particleCells, m_volumeShape, m_volumeGlow, m_smokeVolume,
             m_smoke, m_smokeMost, m_noSmoke, m_spikes, m_spikeResult, m_constants, m_noSpray, m_noSky);
     }
 }

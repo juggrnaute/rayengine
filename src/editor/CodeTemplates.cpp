@@ -1084,7 +1084,7 @@ RAY_SYSTEM(ThirdPersonCamera, ray::Phase::AfterGameplay, (ray::Object self, Thir
     {
         static const std::vector<CodeTemplate> templates = {
             { "UI", "HUD", "A HUD: health and coins",
-                "A health bar and a coin count, top left: the guide's recipe, its code put in the Code folder if it isn't "
+                "A health bar and a coin count, top left: the guide's recipe, its code put in Assets/Code if it isn't "
                 "there and its objects made. Then drag the player into its Hud's Player, and give the player a Player Stats.",
                 { { "Hud.cpp", kHudCode } }, { "PlayerStats", "Hud" }, &BuildHud },
             { "UI", "Pause Menu", "A pause menu",
@@ -1095,18 +1095,18 @@ RAY_SYSTEM(ThirdPersonCamera, ray::Phase::AfterGameplay, (ray::Object self, Thir
                 &BuildPauseMenu },
             { "Player", "First Person Player", "A first-person player",
                 "A player to walk around as: WASD or a controller's left stick, the mouse or right stick looks, Space or A "
-                "jumps. The guide's recipe, its code put in the Code folder if it isn't there and its objects made (the "
+                "jumps. The guide's recipe, its code put in Assets/Code if it isn't there and its objects made (the "
                 "player and its Head with the Camera), placed where the view looks.",
                 { { "FirstPerson.cpp", kFirstPersonCode } }, { "FirstPerson" }, &BuildFirstPerson, true },
             { "Player", "Third Person Player", "A third-person player",
                 "A player the camera follows from behind: WASD runs the way the camera looks, the mouse circles it. The "
-                "guide's recipe, its code put in the Code folder if it isn't there, the player placed where the view looks "
+                "guide's recipe, its code put in Assets/Code if it isn't there, the player placed where the view looks "
                 "and a Player Camera made. Then put your character's model under it and pick its Idle and Run clips.",
                 { { "ThirdPerson.cpp", kThirdPersonCode } }, { "ThirdPerson" }, &BuildThirdPerson, true, "Player Camera" },
             { "World", "Weather", "Weather",
                 "Weather that changes: clear, overcast, rain, a storm or snow, easing from one to the next, the ground "
                 "soaking and drying, rain and snow falling round the camera, lightning in a storm. The guide's recipe, its "
-                "code put in the Code folder if it isn't there and its objects made (Weather, with its Rain, Snow and "
+                "code put in Assets/Code if it isn't there and its objects made (Weather, with its Rain, Snow and "
                 "Lightning under it). Its Atmosphere is filled in when the scene has an object with Clouds: that object "
                 "also needs a Surface Effect, Fog and Wind. Then press Play and change Weather (0 to 4).",
                 { { "Weather.cpp", kWeatherCode } }, { "Weather" }, &BuildWeather, false, nullptr, { "Weather", "atmosphere", "Clouds" } },

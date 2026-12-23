@@ -455,7 +455,7 @@ namespace ray
         server.AddTool(tool);
 
         tool.name = "build_code";
-        tool.description = "Builds the project's code now (the editor also does it a moment after a file under Code/ is saved). "
+        tool.description = "Builds the project's code now (the editor also does it a moment after a code file is saved). "
                            "The result shows in get_console and get_state's code a few seconds later.";
         tool.inputSchema = Schema({});
         tool.run = [context](const Json::Value&) {

@@ -648,7 +648,9 @@ namespace ray
                 if (!filled)
                     add("MetallicMap", texture({ "Metalness" }), 0, false);
                 if (const std::string opacity = texture({ "Opacity" }); !opacity.empty() && opacity != base)
-                    unused.push_back({ opacity, "opacity of " + m.name + ": a cutout reads the base colour's alpha; kept", true });
+                {
+                    add("OpacityMap", opacity, 0, false);   // (SettleOpacity: its channel, and Cutout)
+                }
             }
             // Metallic and smoothness: a Mask Map (metallic red, occlusion green, detail mask blue,
             // smoothness alpha), a metallic-smoothness map (metallic red, smoothness alpha), or single maps.
@@ -813,6 +815,31 @@ namespace ray
                 m.values.erase("Metallic");
             if (has("RoughnessMap"))
                 m.values.erase("Roughness");
+        }
+    }
+
+    namespace
+    {
+        // A material's Opacity Map, once its shader is known: which channel holds it, and Cutout, which it does nothing without. Left
+        // out where it's solid all over (exporters write one for every material), and for glass, whose alpha is how clear it is.
+        void SettleOpacity(MaterialGuess& m, const std::vector<TextureInput>& textures, std::vector<UnusedTexture>& unused)
+        {
+            const auto slot = std::find_if(m.slots.begin(), m.slots.end(), [](const SlotGuess& s) { return s.property == "OpacityMap"; });
+            if (slot == m.slots.end())
+                return;
+            ImageLook look;
+            for (const TextureInput& t : textures)
+                if (t.path == slot->texture)
+                    look = t.look;
+            const bool solid = look.known && !look.usesAlpha && look.flat && look.mean[0] > 0.98f;
+            if (solid || m.shader == kTransparentShader)
+            {
+                unused.push_back({ slot->texture, solid ? "opacity of " + m.name + ": solid all over" : "opacity of " + m.name + ": glass has none; kept", !solid });
+                m.slots.erase(slot);
+                return;
+            }
+            slot->channel = look.usesAlpha ? 3 : 0;   // (a picture with a shape in its own alpha is read there)
+            m.cutout = true;
         }
     }
 
@@ -989,7 +1016,7 @@ namespace ray
                 break;
             }
             case TextureMap::Opacity:
-                out.unused.push_back({ t.path, "opacity: a cutout reads the base colour's alpha; kept", true });
+                add("OpacityMap", 0, false);   // (SettleOpacity: its channel, and Cutout)
                 break;
             default: break;
             }
@@ -1020,6 +1047,12 @@ namespace ray
                 m.shaderConfidence = ImportConfidence::Guess;
                 m.shaderWhy = "its name says glass";
             }
+            else if ((alpha || m.cutout) && Has(words, { "hair", "hairs", "haircards", "eyelash", "eyelashes", "lash", "lashes", "eyebrow", "eyebrows", "brow", "brows", "beard", "moustache", "mustache", "fur" }))
+            {
+                m.shader = kHairSimpleShader;
+                m.shaderConfidence = ImportConfidence::Guess;
+                m.shaderWhy = "its name says hair, and it's cut out: hair cards";
+            }
             else if (Has(words, { "leaf", "leaves", "foliage", "plant", "plants", "fern", "bush", "grass", "flower", "flowers", "ivy", "vine" }) || alpha)
             {
                 m.shader = kTranslucentShader;
@@ -1027,6 +1060,9 @@ namespace ray
                 m.shaderWhy = alpha ? "it has an opacity or translucency map" : "its name says a plant";
             }
         }
+
+        for (MaterialGuess& m : out.materials)
+            SettleOpacity(m, textures, out.unused);
 
         // What the pack's prefabs say about each mesh's slots, in slot order. A file holding several
         // meshes has a list per mesh in no known order: the order that gives each slot name one material

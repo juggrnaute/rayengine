@@ -412,7 +412,17 @@ namespace ray
             else if (arg == "--width") { if (!needValue() || !ParseUint(argv[i], options.width)) return false; }
             else if (arg == "--height") { if (!needValue() || !ParseUint(argv[i], options.height)) return false; }
             else if (arg == "--frames") { if (!needValue() || !ParseUint(argv[i], options.frames)) return false; }
-            else if (arg == "--bounces") { if (!needValue() || !ParseUint(argv[i], options.maxBounces)) return false; options.maxBouncesGiven = true; }
+            else if (arg == "--bounces")
+            {
+                // (0 is a number here: direct light only. ParseUint takes none.)
+                if (!needValue())
+                    return false;
+                if (std::string(argv[i]) == "0")
+                    options.maxBounces = 0;
+                else if (!ParseUint(argv[i], options.maxBounces))
+                    return false;
+                options.maxBouncesGiven = true;
+            }
             else if (arg == "--sky-samples") { if (!needValue() || !ParseUint(argv[i], options.diEnvironmentSamples)) return false; }
             else if (arg == "--test-no-mirror-paths") options.testNoMirrorPaths = true;
             else if (arg == "--test-pt-random-first") options.testRandomFirstBounce = true;

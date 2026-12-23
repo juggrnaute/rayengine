@@ -23,6 +23,7 @@ namespace ray
         case AssetType::Sound: return Icon::Sound;
         case AssetType::Shader: return Icon::Shader;
         case AssetType::Theme: return Icon::Theme;
+        case AssetType::Code: return Icon::Script;
         case AssetType::Font: return Icon::Font;
         case AssetType::Lookup: return Icon::Texture;   // (a colour lookup: a picture of colours, of a kind)
         case AssetType::Other: break;
@@ -44,7 +45,7 @@ namespace ray
             { "StaticMesh", Icon::Mesh }, { "Camera", Icon::Camera },
             { "DirectionalLight", Icon::Sun }, { "PointLight", Icon::Lightbulb }, { "SpotLight", Icon::Flashlight },
             { "Water", Icon::Water }, { "Terrain", Icon::Terrain },
-            { "ParticleEmitter", Icon::Particles }, { "Decal", Icon::Decal }, { "MaterialPreview", Icon::Material },
+            { "ParticleEmitter", Icon::Particles }, { "Decal", Icon::Decal }, { "Volume", Icon::Sky }, { "MaterialPreview", Icon::Material },
             { "SoundSource", Icon::Sound }, { "SoundListener", Icon::Listener },
             { "Character", Icon::Character }, { "NavAgent", Icon::Character },
             { "Animator", Icon::Animator }, { "Socket", Icon::Socket },
