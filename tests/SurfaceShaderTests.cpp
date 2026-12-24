@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
+#include <iterator>
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -422,6 +423,32 @@ TEST_CASE("Property blocks on the GPU: the engine's block (Time) first, then the
     CHECK(SurfaceBlockOffset(0) == 5 * sizeof(SurfaceBlock));   // (after the engine's, the Surface Effect's, the Sky's, the compute textures' and the Fog's Shader's)
     CHECK(SurfaceBlockOffset(3) == 8 * sizeof(SurfaceBlock));
     CHECK(sizeof(SurfaceBlock) == kSurfaceBlockWords * 4);
+}
+
+TEST_CASE("Property blocks: a pass's own buffer has its blocks where the shaders look, after the leading ones")
+{
+    // (2026-12-23: the particles' leading blocks were pushed by hand, three of the five, so each emitter read another's settings.)
+    SurfaceBlock engine{}, compute{};
+    engine[0] = 11;
+    compute[0] = 22;
+    std::vector<SurfaceBlock> blocks = LeadingSurfaceBlocks(engine, compute);
+    CHECK(blocks.size() * sizeof(SurfaceBlock) == SurfaceBlockOffset(0));
+    CHECK(blocks[0] == engine);
+    CHECK(blocks[size_t(kSurfaceEffectOffset / sizeof(SurfaceBlock))] == NoSurfaceEffectBlock());
+    CHECK(blocks[size_t(kSkyBlockOffset / sizeof(SurfaceBlock))] == NoSkyDetailBlock());
+    CHECK(blocks[size_t(kComputeBlockOffset / sizeof(SurfaceBlock))] == compute);
+    // Two emitters' (or Volumes') with different settings: each is found by its own number.
+    for (uint32_t number = 0; number < 2; ++number)
+    {
+        SurfaceBlock own{};
+        own[2] = 100 + number;
+        blocks.push_back(own);
+        CHECK(blocks[size_t(SurfaceBlockOffset(number) / sizeof(SurfaceBlock))][2] == 100 + number);
+    }
+    // The shaders count the same leading blocks.
+    std::ifstream file(std::string(RAY_SOURCE_DIR) + "/shaders/surface/SurfaceProperties.hlsli");
+    const std::string hlsl((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CHECK(hlsl.find("return (material + " + std::to_string(kLeadingSurfaceBlocks) + ") * SURFACE_BLOCK_BYTES;") != std::string::npos);
 }
 
 TEST_CASE("A mesh's material with a Sky or Clouds shader (or none this engine has) is drawn with Standard")

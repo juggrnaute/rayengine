@@ -16,6 +16,7 @@ that last saved it, as `savedWith`.
 ### Changes
 
 **2026-12-23**
+- **Particles**: fixed emitters using each other's shader settings (size, colour, brightness), or none, so some particles looked wrong or didn't show. It came in with 0.1.10.
 - **Volumes**: a Volume's glow now lights what's round it, with shadows, flickering and moving as its shader does (**Lights the Scene** turns it off). The shader guide has a flame to paste, with smoke lit from inside.
 - **Volumes**: a new component, **Volume**: a box of mist, smoke or glow anywhere in the scene, filled by a volume shader and lit and shadowed like everything else (**Create > Volume**). It uses the same shaders as the Fog, with cells down to a couple of centimetres. The shader guide has two to paste: swamp mist and a portal.
 - **Hair Simple**: a new shader in the library for hair cards, the flat strips most downloaded characters have for hair, lashes and beards. It has real hair's two highlights, light coming through from behind, and the same natural colors as the Hair shader. Shaders of your own get it with `model HairSimple`.

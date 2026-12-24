@@ -240,7 +240,7 @@ namespace ray
         float dt, float time, const CollisionScene& scene, nvrhi::IDescriptorTable* descriptorTable, Profiler* profiler)
     {
         m_chunkCount = 0;
-        if (!m_simulate || plan.chunks.empty() || blocks.size() < plan.emitters.size() + 3)   // (the engine's block, the Surface Effect's and the Sky's first)
+        if (!m_simulate || plan.chunks.empty() || blocks.size() < plan.emitters.size() + kLeadingSurfaceBlocks)   // (LeadingSurfaceBlocks first)
             return;
         GpuScope timing(profiler, commandList, "Particles (simulate)");
         Grow(plan.emitters.size(), blocks.size());

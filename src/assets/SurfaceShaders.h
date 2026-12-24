@@ -161,7 +161,9 @@ namespace ray
     // On the GPU the buffer starts with one block of the engine's own values for every shader
     // (word 0: Time, in seconds; SurfaceProperties.hlsli), then the materials' blocks by number.
     // (Four blocks between: the Surface Effect's, the Sky's, the Compute Passes' textures and the Fog's Shader's, below.)
-    inline uint64_t SurfaceBlockOffset(uint32_t number) { return (uint64_t(number) + 5) * sizeof(SurfaceBlock); }
+    // A buffer built from a list starts with LeadingSurfaceBlocks, so its own blocks land where this says.
+    inline constexpr uint32_t kLeadingSurfaceBlocks = 5;   // (SurfaceProperties.hlsli's SurfaceBlockOf counts the same; tests/SurfaceShaderTests.cpp)
+    inline uint64_t SurfaceBlockOffset(uint32_t number) { return (uint64_t(number) + kLeadingSurfaceBlocks) * sizeof(SurfaceBlock); }
     // The block between the engine's and the first material's: the scene's Surface Effect's (its
     // shader's number in word 0, kNoSurfaceEffect for none, then its settings as a material's). In
     // every property buffer, so the blocks after it are where SurfaceBlockOffset says in each.
@@ -201,6 +203,19 @@ namespace ray
         SurfaceBlock block;
         block.fill(0xFFFFFFFFu);
         return block;
+    }
+    // The blocks before a buffer's own, in order: the engine's, no Surface Effect, no sky detail, the compute passes' textures,
+    // and the Fog's Shader's place (never read outside the scene's buffer). For passes with a buffer of their own (the particles',
+    // the Volumes'): a block added to the layout above is added here and nowhere else. (The particles' list was once built by hand, and
+    // two blocks added since had every emitter reading another's settings: 2026-12-23.)
+    inline std::vector<SurfaceBlock> LeadingSurfaceBlocks(const SurfaceBlock& engine, const SurfaceBlock& compute)
+    {
+        std::vector<SurfaceBlock> blocks(kLeadingSurfaceBlocks);
+        blocks[0] = engine;
+        blocks[size_t(kSurfaceEffectOffset / sizeof(SurfaceBlock))] = NoSurfaceEffectBlock();
+        blocks[size_t(kSkyBlockOffset / sizeof(SurfaceBlock))] = NoSkyDetailBlock();
+        blocks[size_t(kComputeBlockOffset / sizeof(SurfaceBlock))] = compute;
+        return blocks;
     }
     // A Compute shader's texture that other shaders can read: shader `shader`'s texture number `texture`,
     // `name` its name (ComputeTexture(name)). A name is the first Compute shader's that has it (in the

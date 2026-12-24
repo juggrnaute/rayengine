@@ -3888,11 +3888,7 @@ namespace ray
                          "lower their Rate or Lifetime, or their Max Distance.", plan.leftOut, PARTICLE_POOL);
             m_particleWarned = true;
         }
-        std::vector<SurfaceBlock> blocks;
-        blocks.reserve(plan.emitters.size() + 3);
-        blocks.push_back(engineBlock);
-        blocks.push_back(NoSurfaceEffectBlock());   // (the Surface Effect's block's place: particles take no effect; SurfaceBlockOffset)
-        blocks.push_back(NoSkyDetailBlock());       // (the Sky's block's place: nothing of the particles' reads it)
+        std::vector<SurfaceBlock> blocks = LeadingSurfaceBlocks(engineBlock, m_computeBlock);   // (then an emitter's each, below)
         // Lit particles (P2a) and smoke (P3): the fog's grid lights where they are (and holds the smoke),
         // out to the farthest such emitter's reach (a fog of no thickness when the scene has none; never
         // past kParticleLightReach).

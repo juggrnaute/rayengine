@@ -218,13 +218,9 @@ namespace ray
         if (!toFill.empty())
         {
             GpuScope timing(profiler, commandList, "Volumes (their shaders)");
-            std::vector<SurfaceBlock> blocks(size_t(SurfaceBlockOffset(0) / sizeof(SurfaceBlock)) + volumes.size());
-            blocks[0] = engine;
-            blocks[size_t(kSurfaceEffectOffset / sizeof(SurfaceBlock))] = NoSurfaceEffectBlock();
-            blocks[size_t(kSkyBlockOffset / sizeof(SurfaceBlock))] = NoSkyDetailBlock();
-            blocks[size_t(kComputeBlockOffset / sizeof(SurfaceBlock))] = compute;
-            for (size_t i = 0; i < looks.size(); ++i)
-                blocks[size_t(SurfaceBlockOffset(uint32_t(i)) / sizeof(SurfaceBlock))] = looks[i].block;
+            std::vector<SurfaceBlock> blocks = LeadingSurfaceBlocks(engine, compute);
+            for (const Look& look : looks)
+                blocks.push_back(look.block);
             commandList->writeBuffer(m_properties, blocks.data(), blocks.size() * sizeof(SurfaceBlock));
             if (toFill.size() == volumes.size())
                 commandList->clearBufferUInt(m_most, 0u);
