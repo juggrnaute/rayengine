@@ -1278,6 +1278,82 @@ namespace ray
     // (The engine's: what Volume is, for Get<Volume>.)
     inline detail::ComponentDesc* RayComponentDesc(Volume*) { return &detail::Volume_rayDesc; }
 
+    // The Camera Path component (in files: CameraPath).
+    struct CameraPath
+    {
+        // Size. How big the film is, in pixels. Bigger takes longer and more video memory: 3840 x 2160
+        // may not fit a card with 8 GB. The last one is upright, for phones.
+        // One of: 0 1280 x 720, 1 1920 x 1080, 2 2560 x 1440, 3 3840 x 2160, 4 1080 x 1920.
+        int size = 1;
+        // Frame Rate. Pictures a second in the film. 24 looks like cinema, 60 like a game. However
+        // slowly they're made, it plays at this.
+        // One of: 0 24, 1 30, 2 60.
+        int frameRate = 1;
+        // The choices for Save As.
+        enum class SaveAs : int32_t { Video, Pictures };
+        // Save As. Video: one MP4 file, made with the system's own encoder (Windows and Mac). Pictures:
+        // a folder of numbered PNGs, without any loss, for a video editor; on Linux it's always these.
+        SaveAs saveAs = SaveAs::Video;
+        // The choices for Quality.
+        enum class Quality : int32_t { AsPlayed, Final };
+        // Quality. As Played: the picture a game shows, denoised. Final: each moment is held still
+        // while the Reference Path Tracer adds up Samples, with no denoiser, so hair, leaves and
+        // reflections come out as they are. Far slower: from seconds to minutes a picture. It has no
+        // depth of field, heat haze or surf spray.
+        Quality quality = Quality::AsPlayed;
+        // Samples. Final's light samples for each pixel. Four times as many halve the grain and take
+        // four times as long. 64 to try a move, 256 for daylight, more for rooms lit through a window,
+        // mist and glass.
+        // One of: 0 64, 1 256, 2 1024, 3 4096.
+        int samples = 1;
+        // Ease Ends. The camera starts and stops gently. Off: it's already moving at the first key and
+        // still moving at the last.
+        bool easeEnds = true;
+        // The engine's: which object these values are (set when it hands them out).
+        uint64_t rayObject = 0;
+    };
+    namespace detail
+    {
+    inline const FieldDesc CameraPath_rayFields[] = {
+        { "size", FieldType::Int, static_cast<uint32_t>(offsetof(ray::CameraPath, size)) },
+        { "frameRate", FieldType::Int, static_cast<uint32_t>(offsetof(ray::CameraPath, frameRate)) },
+        { "saveAs", FieldType::Int, static_cast<uint32_t>(offsetof(ray::CameraPath, saveAs)) },
+        { "quality", FieldType::Int, static_cast<uint32_t>(offsetof(ray::CameraPath, quality)) },
+        { "samples", FieldType::Int, static_cast<uint32_t>(offsetof(ray::CameraPath, samples)) },
+        { "easeEnds", FieldType::Bool, static_cast<uint32_t>(offsetof(ray::CameraPath, easeEnds)) },
+        { nullptr, FieldType::Float, 0 } };
+    static_assert(sizeof(ray::CameraPath) == 32 && offsetof(ray::CameraPath, rayObject) == 24, "the engine lays CameraPath out this way");
+    inline ComponentDesc CameraPath_rayDesc = { "engine:CameraPath", static_cast<uint32_t>(sizeof(ray::CameraPath)),
+        static_cast<uint32_t>(alignof(ray::CameraPath)), nullptr, CameraPath_rayFields, 6, nullptr };
+    }
+    // (The engine's: what CameraPath is, for Get<CameraPath>.)
+    inline detail::ComponentDesc* RayComponentDesc(CameraPath*) { return &detail::CameraPath_rayDesc; }
+
+    // The Camera Key component (in files: CameraKey).
+    struct CameraKey
+    {
+        // Time. When the camera is here, in seconds from the start of the film. Two keys in the same
+        // place hold it still between them. (0 to 3600)
+        float seconds = 0.0f;
+        // Field of View. How wide it sees, from the top of the picture to the bottom: small is a long
+        // lens, large a wide one. Different from key to key, it zooms. (5 to 150)
+        float fieldOfView = 50.0f;
+        // The engine's: which object these values are (set when it hands them out).
+        uint64_t rayObject = 0;
+    };
+    namespace detail
+    {
+    inline const FieldDesc CameraKey_rayFields[] = {
+        { "seconds", FieldType::Float, static_cast<uint32_t>(offsetof(ray::CameraKey, seconds)) },
+        { "fieldOfView", FieldType::Float, static_cast<uint32_t>(offsetof(ray::CameraKey, fieldOfView)) },
+        { nullptr, FieldType::Float, 0 } };
+    static_assert(sizeof(ray::CameraKey) == 16 && offsetof(ray::CameraKey, rayObject) == 8, "the engine lays CameraKey out this way");
+    inline ComponentDesc CameraKey_rayDesc = { "engine:CameraKey", static_cast<uint32_t>(sizeof(ray::CameraKey)),
+        static_cast<uint32_t>(alignof(ray::CameraKey)), nullptr, CameraKey_rayFields, 2, nullptr };
+    }
+    // (The engine's: what CameraKey is, for Get<CameraKey>.)
+    inline detail::ComponentDesc* RayComponentDesc(CameraKey*) { return &detail::CameraKey_rayDesc; }
+
     // The Collider component (in files: Collider).
     struct Collider
     {
@@ -2316,6 +2392,8 @@ namespace ray
             &ParticleEmitterFields_rayDesc,
             &Decal_rayDesc,
             &Volume_rayDesc,
+            &CameraPath_rayDesc,
+            &CameraKey_rayDesc,
             &Collider_rayDesc,
             &RigidbodyFields_rayDesc,
             &CharacterFields_rayDesc,

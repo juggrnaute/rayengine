@@ -284,14 +284,15 @@ namespace ray
         c.inChannels = m_inChannels;
         c.outChannels = m_outChannels;
         c.memoryStride = m_memory | (m_historyStride << 8) | (m_exposureFloor << 16) | (m_inputDither << 24) |
-                         RayDenoiserCasterBits(m_tests);   // (Frame.hlsl's ExposureFloor, InputDither, CasterFrames)
+                         RayDenoiserCasterBits(m_tests) | RayDenoiserSurpriseBits(m_tests);   // (Frame.hlsl's ExposureFloor,
+                                                                              // InputDither, CasterFrames, SurpriseRule)
         // (The network's input as signed bytes where every layer reading it runs in 8 bits; check 67108864: halves.)
         c.inputStepInv = (m_tests & 67108864u) != 0 ? 0.f : m_inputStepInv;
         c.starting = starting ? 1 : 0;
         c.jitterShiftX = starting ? 0.f : jitterShiftX;
         c.jitterShiftY = starting ? 0.f : jitterShiftY;
         const uint32_t blocksX = (m_width + 15) / 16, blocksY = (m_height + 15) / 16;   // (as Frame.hlsl's BlocksX, BlocksY)
-        c.view = RayDenoiserViewWord(m_view, m_fused ? m_jitterPhases : 0u);   // (Frame.hlsl's JitterPhases)
+        c.view = RayDenoiserViewWord(m_view, m_fused ? m_jitterPhases : 0u) | RayDenoiserInsideBits(m_tests);   // (Frame.hlsl's JitterPhases, InsideFrames)
         // (The keep follows the file: a network trained with the count rule (option count_keep, net9rq) blends by the
         // hand-built keep, any other by its own, learned keep (net8rq, the bundled one from 2026-12-14: the author, moving
         // shadows "a much better job"). Check 32768 swaps them, to compare.)

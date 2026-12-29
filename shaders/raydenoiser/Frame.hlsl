@@ -101,7 +101,7 @@ Texture2D<float4> t_SpecularLighting : register(t12);
 Texture2D<float4> t_DiffuseFactor : register(t13);
 Texture2D<float4> t_SpecularFactor : register(t14);
 Texture2D<float2> t_SpecularMotion : register(t15);
-Texture2D<uint4> t_DirectChoice : register(t16);   // w: 1 where the pixel's shadow ray was stopped by something that moved (DirectShade.hlsl)
+Texture2D<uint4> t_DirectChoice : register(t16);   // x: the pixel's chosen light plus one (0: none); w: 1 where the pixel's shadow ray was stopped by something that moved (DirectShade.hlsl)
 RWByteAddressBuffer NewInputs : register(u7);    // this frame's inputs, written by Pack (the unfused Gather's)
 // Each pixel's depth and the glass test's depth, two floats a pixel at the picture's size, apart from the inputs: what
 // next frame's four taps a pixel read (DepthAgrees). Read from the inputs, 128 bytes a pixel, they pulled two separate
@@ -159,10 +159,18 @@ static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about
 // crossings); the running mean's weight from its count, Yang et al. 2009. Only for a network that blends light
 // (light_blend) without raw_mean. Check 524288 turns it off.
 // A changed pixel settles in three or four frames.
-// Its length and band, from Tests' bits 28 to 31 while they're being tuned (2026-12-14: at 8 frames moving
+// THE DEFAULT, 2026-12-25: 8 frames, a band of 1 wobble, and the wobble measured over 32 frames of its own (kWobbleFrames)
+// instead of over the short mean's. At 2 frames, below, still views in bounce light lost whole patches of their history at
+// random (2026-12-25: 8 "fixes it. But we set it to 2 to deal with shadows moving and ghosting better"): that noise
+// is spiky, and one bright frame moves a mean of 2 half its own height. At 8 with the wobble over the same 8, a change was
+// itself taken for wobble before the short mean had followed it, so the band widened and shadows lingered. Over 32 the band
+// stays the noise's while the change arrives: in a simulation of this rule, as calm as 8 and nearly as quick as 2
+// (`docs/plans/raydenoiser-short-average.md`).
+// The settings it had before, from Tests' bits 28 to 31 while they're being tuned (2026-12-14: at 8 frames moving
 // shadows still blurred, the short mean itself trailing a shadow by its length; but at 4 "too much stillframe noise",
-// so 8 stayed the default, with a band of 1 wobble, until 2026-12-20): bits 28 and 29 the frames (0: 2, the default;
-// 1: 8; 2: 4; 3: 16), bits 30 and 31 the band in wobbles (0: 2, the default; 1: 0.5; 2: 1; 3: none, the floor alone).
+// so 8 stayed the default, with a band of 1 wobble, until 2026-12-20): bits 28 and 29 the rule (0: the default above; 1: 2
+// frames and 2 wobbles, 2026-12-20 to 25; 2: 8 and 1, before that; 3: 4 and 2; the last three with the wobble over the
+// short mean's own frames), bits 30 and 31 the band in wobbles (0: the rule's own; 1: 0.5; 2: 1; 3: 2).
 // (2 frames and 2 wobbles, 2026-12-20. A shadow that went with nothing moving that frame, an object switched
 // off or a cube pulled away from standing, left its imprint or its edge for a second or two: "shadows do fade. that
 // is working, it's just not working well enough". At 2 frames "it disappear[s] much faster. much, much better", and
@@ -171,6 +179,7 @@ static const float kStillKeep = 0.995;   // (the most a still pixel keeps: about
 // wider band asks for a bigger difference. A rule of answers from the shadow rays, built the same evening to do
 // this, made moving shadows worse twice and was dropped: `docs/plans/raydenoiser-engine.md`.)
 static const float kFastRestart = 1.0;   // (the frames a pixel's counts come down to where its light plainly changed)
+static const float kWobbleFrames = 32.0;
 static const float kFastFloor = 0.003;   // (the curve's space: about a 5 % change of light)
 // The moving-caster rule (the author and agent 2, 2026-12-15, "Shadow signals"; 2026-12-16: "the shadow ray for
 // moving shadows"). The short average answers a change of light only after about its own length, and a moving shadow's
@@ -201,16 +210,97 @@ float CasterRestart()
     const uint pick = (g_Frame.MemoryStride >> 28) & 3u;
     return pick == 0 ? 0.5 : pick == 1 ? 0.0 : pick == 2 ? 1.0 : 2.0;
 }
+// The inside of a moving shadow (2026-12-26: "the interiors of the shadows are noisy";
+// `docs/plans/raydenoiser-inside-shadow.md`). The rule above marks a pixel each frame a mover stops its light, so all the
+// inside of a moving object's shadow, where little changes, ran on CasterRestart()'s half a frame: some 70 % of one frame's
+// noise. Here the mark also counts how many frames the ray to one light has been stopped, and past kInsideAfter of them
+// the counts may grow to InsideFrames().
+// A pixel asks about one light a frame, and the sky is one: a frame that asked another light says nothing of this
+// shadow, so it leaves the count as it is (2026-12-27: "yes ignore it. agreed"); without that, 15 % of frames spent on
+// another light lost two pixels in three (tools/denoiser/bounce_sim's shsoft.py, on the research branch). The first ray to
+// the same light that gets through ends it, and the mark fades over CasterFrames() as before: the shadow lets go as it did.
+// More than kInsideGap frames without an answer end it too, and CasterFrames() of them while it is still counting.
+// The mark, one float in Held: 0 to 1 the rule's own, fading; from 128 up, exact in a float: the light (16 bits, plus 1) x
+// 128 + the frames without an answer (3 bits) x 16 + the frames stopped (4 bits, up to 15).
+// No published source is known. From View's bits 16 and 17 (the editor's checks' bits 38 and 39): 0: 8 frames, the default
+// (2026-12-27, in the engine: "the shadow setting helps. I'd say, 8 frames is best"); 1: 4; 2: 16; 3: off, half a frame as before.
+static const uint kInsideAfter = 6u;
+static const uint kInsideGap = 7u;
+static const float kJustUncovered = 2.0;   // MoveHistory to CasterStep: marked this frame by the uncovered rule, whatever the ray says
+float InsideFrames()
+{
+    const uint pick = (g_Frame.View >> 16) & 3u;
+    return pick == 0u ? 8.0 : pick == 1u ? 4.0 : pick == 2u ? 16.0 : 0.0;
+}
+bool InsideShadow(float mark)
+{
+    return InsideFrames() > 0.0 && mark >= 128.0 && (uint(mark) & 15u) > kInsideAfter;
+}
+// Last frame's mark (0 where the pixel isn't still), brought to this frame by its ray.
+float CasterStep(float before, uint4 choice)
+{
+    const bool stopped = (choice.w & 1u) != 0u;
+    if (before == kJustUncovered)
+        return 1.0;
+    if (InsideFrames() <= 0.0)
+        return stopped ? 1.0 : before >= 128.0 ? 0.0 : saturate(before - 1.0 / CasterFrames());
+    const bool counting = before >= 128.0;
+    const uint word = counting ? uint(before) : 0u;
+    const uint run = word & 15u;
+    const uint gap = (word >> 4) & 7u;
+    const uint was = word >> 7;
+    // (The light's low 16 bits: two lights 65,536 apart in the list read as one, which costs a late answer.)
+    const uint light = choice.x == 0u ? 0u : ((choice.x - 1u) & 0xffffu) + 1u;
+    const bool inside = run > kInsideAfter;
+    if (stopped && !(counting && inside && light != was))
+        return float(light * 128u + (counting && light == was ? min(run + 1u, 15u) : 1u));
+    if (!counting)
+        return saturate(before - 1.0 / CasterFrames());
+    if (light == was)
+        return saturate(1.0 - 1.0 / CasterFrames());   // (it got through: the shadow has gone, or this is its soft edge)
+    // (Another light, or none: nothing learnt.)
+    return gap + 1u >= (inside ? kInsideGap : uint(CasterFrames())) ? 0.0 : float(was * 128u + (gap + 1u) * 16u + run);
+}
+// (Finish moves the history as well as blending it: below, before Pack.)
+bool HistoryInFinish() { return (g_Frame.Tests & 8u) != 0; }
+
+// The summed surprise (2026-12-26: a Kalman filter's "surprise" on the blend; `docs/plans/raydenoiser-surprise.md`),
+// beside the short average. Read as a Kalman filter, keep when still has gain 1 / (n + 1): the
+// history's variance is one frame's over the n frames in it, and nothing ever changes. The surprise is how far this frame's
+// estimate lands from the history, over how far it should by those two (the wobble, and the wobble / n); held to
+// SurpriseTop, so one spike says little. Two sums, brighter and darker, gather it frame by frame less SurpriseSlack, never
+// under 0: the CUSUM test (Page, "Continuous Inspection Schemes", 1954). Noise of both signs keeps them near 0; a change of
+// light has one sign and climbs. Past SurpriseLimit the light has changed: the counts come down to kFastRestart, as the short
+// average brings them, and the sums start over. A faint change shows in time, where the short average needs one wider than
+// its band. The short average runs beside it: the surprise is held to its top and is of the channels' mean, so alone it was
+// slow on a large change and blind to one of colour only (Fable's review, 2026-12-26). The sums: two halves
+// in Held's fourth word, in place, so only a still pixel has them; a moving one is the short average's, as before. Fused passes only (HistoryInFinish).
+// From MemoryStride's bits 30 and 31 (the editor's checks' bits 36 and 37): 0 quick, the default (2026-12-26:
+// "Quick helps the most. the edges are totally gone"); 1 calm; 2 quick too; 3 off, the short average alone.
+// SurpriseRule() itself: 0 off, 1 calm, 2 quick.
+uint SurpriseRule()
+{
+    const uint pick = (g_Frame.MemoryStride >> 30) & 3u;
+    if (!HistoryInFinish() || pick == 3u)
+        return 0u;
+    return pick == 1u ? 1u : 2u;
+}
+float SurpriseTop() { return SurpriseRule() == 1u ? 6.0 : 3.0; }
+float SurpriseSlack() { return SurpriseRule() == 1u ? 1.0 : 0.5; }
+float SurpriseLimit() { return SurpriseRule() == 1u ? 10.0 : 7.0; }
+// (The short average's rule: with the surprise on, its default, whatever is picked: the wobble is over 32 frames.)
+uint FastRule() { return SurpriseRule() != 0u ? 0u : (g_Frame.Tests >> 28) & 3u; }
 float FastFrames()
 {
-    const uint pick = (g_Frame.Tests >> 28) & 3u;
-    return pick == 0 ? 2.0 : pick == 1 ? 8.0 : pick == 2 ? 4.0 : 16.0;
+    const uint pick = FastRule();
+    return pick == 1 ? 2.0 : pick == 3 ? 4.0 : 8.0;
 }
 float FastBand()
 {
-    const uint pick = (g_Frame.Tests >> 30) & 3u;
-    return pick == 0 ? 2.0 : pick == 1 ? 0.5 : pick == 2 ? 1.0 : 0.0;
+    const uint pick = (g_Frame.Tests >> 30) & 3u, rule = FastRule();
+    return pick == 0 ? (rule == 1 || rule == 3 ? 2.0 : 1.0) : pick == 1 ? 0.5 : pick == 2 ? 1.0 : 2.0;
 }
+bool WobbleApart() { return FastRule() == 0u; }   // (over kWobbleFrames, not the short mean's frames)
 
 static const float kAgeMax = 32.0;   // (oidn_unet.py's HISTORY_LENGTH_MAX: the age stops here)
 
@@ -731,7 +821,7 @@ float2 FetchPosition(uint2 pixel, float2 motion)
 // Check 1048576 (the trust view as the still count; 2026-12-18: still foliage below Native stays grainy and
 // "no keep when still" changes nothing there): what set keep when still's count back this frame. 0 nothing; 1 the
 // fetch was off the screen; 2 the depth test at the jitter's shift failed; 3 no in-place tap agreed (the uncovered
-// rule); 4 the pixel moved 0.1 pixel or more; 5 the short average brought it down; 6 the moving-caster rule did.
+// rule); 4 the pixel moved 0.1 pixel or more; 5 the short average brought it down; 6 the moving-caster rule did; 7 the summed surprise.
 static uint s_CountWhy = 0;
 
 struct MovedHistory
@@ -853,10 +943,10 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
         const float before = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 24));
         stillFrames = isfinite(moving) && moving < 0.1 && trust > 0.0 && isfinite(before) ? min(before + 1.0, 4096.0) : 0.0;
         s_CountWhy = !inside ? 1u : !agrees ? 2u : trust <= 0.0 ? 3u : !(isfinite(moving) && moving < 0.1) ? 4u : 0u;
-        // (The moving-caster rule's mark, kept as the still count is: last frame's, a step fainter, where the pixel
-        // is still; this frame's ray sets it again below.)
+        // (The moving-caster rule's mark, kept as the still count is: last frame's, where the pixel
+        // is still; this frame's ray fades it or sets it again below, CasterStep.)
         const float marked = asfloat(Held.Load((pixel.y * g_Frame.PaddedWidth + pixel.x) * 32 + 28));
-        casterMark = stillFrames > 0.0 && isfinite(marked) ? saturate(marked - 1.0 / CasterFrames()) : 0.0;
+        casterMark = stillFrames > 0.0 && isfinite(marked) ? marked : 0.0;
         // (The uncovered rule, 2026-12-20: a still pixel a moving object has just uncovered is marked as the
         // moving-caster rule marks one, so for the frames the mark lasts it keeps next to nothing and its long average
         // starts once the object is clear. A wall is brighter right beside an object standing close in front of it
@@ -873,7 +963,7 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
 #ifdef FUSED
         if ((g_Frame.Tests & 8u) != 0 && (g_Frame.Tests & 8388608u) == 0 && inside && trust <= 0.0 && isfinite(moving) &&
             moving < 0.1 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && Vacated(pixel, true))
-            casterMark = 1.0;
+            casterMark = kJustUncovered;
 #endif
     }
     if (fastHistory && trust > 0.0)
@@ -950,7 +1040,6 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
 
 // Check 8 (set by RayDenoiserTemporal, not a setting: the fused passes, a blind network with the short history, no
 // crossover, raw mean or specular history; check 134217728 off): the history moved in Finish, not Pack.
-bool HistoryInFinish() { return (g_Frame.Tests & 8u) != 0; }
 
 [numthreads(8, 8, 1)]
 void Pack_main(uint3 id : SV_DispatchThreadID)
@@ -1185,8 +1274,7 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
         const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
         Held.Store4(heldAt, asuint(held));
 #ifdef FUSED
-        if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
-            casterMark = 1.0;
+        casterMark = CasterStep(casterMark, (g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height ? t_DirectChoice[pixel] : uint4(0, 0, 0, 0));
 #endif
         Held.Store4(heldAt + 16, asuint(float4(ageMotion, stillFrames, casterMark)));
         if (fastHistory)
@@ -1304,8 +1392,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             ageMotion = float2(0.0, isfinite(moving) ? saturate(moving) : 1.0);
         }
 #ifdef FUSED
-        if ((g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height && (t_DirectChoice[pixel].w & 1u) != 0)
-            casterMark = 1.0;
+        casterMark = CasterStep(casterMark, (g_Frame.Tests & 16777216u) == 0 && pixel.x < g_Frame.Width && pixel.y < g_Frame.Height ? t_DirectChoice[pixel] : uint4(0, 0, 0, 0));
 #endif
         Held.Store2(heldAt + 24, asuint(float2(stillFrames, casterMark)));
     }
@@ -1358,6 +1445,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     const float3 past = min(held.rgb, 1.0);
     const float kFastFrames = FastFrames(), kFastBand = FastBand();
     float fastLimit = -1.0;   // (not under 0: the counts come down to this many frames)
+    uint surpriseSums = 0u;   // (the summed surprise's two sums for the next frame: none unless kept below)
     if (g_Frame.RawMean == 0 && g_Frame.Blend != 0 && g_Frame.LightBlend != 0 && (g_Frame.Tests & 524288u) == 0)
     {
         const uint fastAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 16;
@@ -1370,7 +1458,7 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             const float frames = min(ageMotion.x + 1.0, kFastFrames);
             const float3 step = now - moved.rgb;
             fast = moved.rgb + step / frames;
-            // (The wobble: the step's mean square over the same frames, a frame's share capped at twice the wobble,
+            // (The wobble: the step's mean square over the same frames or kWobbleFrames, a frame's share capped at twice the wobble,
             // so a real change, which is what the band is there to catch, widens it only slowly.)
             // (Capped from the first frame after the wobble's start, not only at the mean's full length: a restart
             // brings the frames down, and uncapped there, the steps of a shadow still crossing the pixel went straight
@@ -1379,7 +1467,44 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             float square = dot(step, step) / 3.0;
             if (moved.w > 0.0)
                 square = min(square, 2.0 * moved.w + 4.0 * kFastFloor * kFastFloor);
-            wobble = lerp(moved.w, square, 1.0 / frames);
+            // (Over frames of its own it isn't started afresh when the counts come down, which is just when it's needed. Its
+            // first step alone says little: twice its square, so a quiet first step doesn't read the next one as a change.)
+            if (WobbleApart())
+                wobble = moved.w > 0.0 ? lerp(moved.w, square, 1.0 / kWobbleFrames) : 2.0 * square;
+            else
+                wobble = lerp(moved.w, square, 1.0 / frames);
+            const uint surpriseRule = SurpriseRule();
+            const float stillFor = surpriseRule != 0u ? asfloat(Held.Load(heldAt + 24)) : 0.0;
+            if (surpriseRule != 0u && stillFor >= 1.0)
+            {
+                // (The summed surprise, above SurpriseRule, beside the short average. Not while the moving-caster rule holds
+                // the counts down, nor on the wobble's first frame: the sums stay at 0.)
+                if (keep > 0.0 && moved.w > 0.0 && !((g_Frame.Tests & 16777216u) == 0 && asfloat(Held.Load(heldAt + 28)) > 0.0))
+                {
+                    const uint word = Held.Load(heldAt + 12);
+                    float2 sums = float2(f16tof32(word & 0xffffu), f16tof32(word >> 16));
+                    // (Whatever the word held before the check was ticked: numbers, and none past the limit.)
+                    sums = all(isfinite(sums)) ? clamp(sums, 0.0, SurpriseLimit()) : 0.0;
+                    if (stillFor < 2.0)
+                        sums = 0.0;
+                    const float frames = max(ageMotion.x, min(stillFor, 1.0 / (1.0 - kStillKeep)));   // (in the history, as the keep has it)
+                    const float miss = dot(now - past, float3(1.0, 1.0, 1.0) / 3.0);
+                    const float expected = sqrt(wobble * (1.0 + 1.0 / max(frames, 1.0))) + kFastFloor;
+                    const float surprise = clamp(miss / expected, -SurpriseTop(), SurpriseTop());
+                    sums = max(sums + float2(surprise, -surprise) - SurpriseSlack(), 0.0);
+                    if (max(sums.x, sums.y) > SurpriseLimit())
+                    {
+                        fastLimit = kFastRestart;
+                        keep = min(keep, fastLimit / (fastLimit + 1.0));
+                        if (s_CountWhy == 0u && stillFor > fastLimit)
+                            s_CountWhy = 7u;
+                        Held.Store(heldAt + 24, asuint(min(stillFor, fastLimit)));
+                        sums = 0.0;
+                    }
+                    surpriseSums = f32tof16(sums.x) | (f32tof16(sums.y) << 16);
+                }
+            }
+            // (On a still pixel both run: the sums find a faint change, the short average a large one or one of colour alone.)
             if (keep > 0.0)
             {
                 const float band = kFastBand * sqrt(wobble) + kFastFloor;
@@ -1392,7 +1517,10 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                     // wobble). The age coming down restarts the short mean too (its frames above), so neither trails
                     // the change. To kFastFrames only, a moving shadow stayed blurred (2026-12-14); the
                     // network's own keep, low everywhere, cleared it but "gets noisy like crazy on bistro".)
-                    fastLimit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(over - 1.0));
+                    const float shortLimit = lerp(1.0 / (1.0 - kStillKeep), kFastRestart, saturate(over - 1.0));
+                    fastLimit = fastLimit >= 0.0 ? min(fastLimit, shortLimit) : shortLimit;
+                    if (shortLimit <= kFastRestart)
+                        surpriseSums = 0u;   // (it let go: the sums start over with it)
                     keep = min(keep, fastLimit / (fastLimit + 1.0));
                     if (s_CountWhy == 0u && asfloat(Held.Load(heldAt + 24)) > fastLimit)
                         s_CountWhy = 5u;
@@ -1403,17 +1531,20 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
         const float3 kept = float3(log(1.0 + max(PuInverse(fast.r / norm), 0.0)), log(1.0 + max(PuInverse(fast.g / norm), 0.0)),
                                    log(1.0 + max(PuInverse(fast.b / norm), 0.0)));
         NewRawMeans.Store4(fastAt, asuint(float4(kept, wobble)));
+        if (SurpriseRule() != 0u)
+            Held.Store(heldAt + 12, surpriseSums);
     }
     // (The moving-caster rule, above CasterFrames: while the pixel's mark lasts, the counts held down to CasterRestart
-    // frames, so the blend is mostly this frame's estimate; they build again from there once the mark has gone.)
+    // frames (InsideFrames well inside a moving shadow), so the blend is mostly this frame's estimate; they build again from there once the mark has gone.)
     if (g_Frame.Blend != 0 && g_Frame.Hold <= 0.0 && (g_Frame.Tests & 16777216u) == 0 && keep > 0.0 &&
         asfloat(Held.Load(heldAt + 28)) > 0.0)
     {
-        const float limit = CasterRestart();
+        const bool insideShadow = InsideShadow(asfloat(Held.Load(heldAt + 28)));   // (the inside of a moving shadow, above InsideFrames)
+        const float limit = insideShadow ? InsideFrames() : CasterRestart();
         fastLimit = fastLimit >= 0.0 ? min(fastLimit, limit) : limit;
         keep = min(keep, limit / (limit + 1.0));
         if (s_CountWhy == 0u && asfloat(Held.Load(heldAt + 24)) > limit)
-            s_CountWhy = 6u;
+            s_CountWhy = insideShadow ? 8u : 6u;
         Held.Store(heldAt + 24, asuint(min(asfloat(Held.Load(heldAt + 24)), limit)));
     }
     float history[12];
@@ -1533,7 +1664,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
             {
                 // (Check 1048576: keep when still's count, black at none to white at 100 frames; where something set
                 // it back this frame, why (s_CountWhy): yellow off the screen, red the depth test, magenta no
-                // in-place tap, blue moving, green the short average, cyan the moving-caster rule. Only with the
+                // in-place tap, blue moving, green the short average, orange the summed surprise, cyan the moving-caster rule,
+                // pink the inside of a moving shadow (InsideFrames). Only with the
                 // history moved in this pass, the default.)
                 const float n = asfloat(Held.Load(heldAt + 24));
                 light = saturate(n / 100.0);
@@ -1543,6 +1675,8 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
                 if (s_CountWhy == 4u) light = float3(0.0, 0.2, 1.0);
                 if (s_CountWhy == 5u) light = float3(0.0, 1.0, 0.0);
                 if (s_CountWhy == 6u) light = float3(0.0, 1.0, 1.0);
+                if (s_CountWhy == 7u) light = float3(1.0, 0.4, 0.0);
+                if (s_CountWhy == 8u) light = float3(1.0, 0.5, 0.8);
             }
             else if (g_Frame.Blend != 0 || g_Frame.Hold > 0.0)
                 light = keep;

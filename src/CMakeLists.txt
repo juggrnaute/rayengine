@@ -17,6 +17,12 @@ set(RAY_SOURCES
     ViewerNavigation.cpp
     ViewerMemory.cpp
     ViewerCapture.cpp
+    ViewerRecording.cpp
+    video/VideoWriter.h
+    video/VideoWriter.cpp
+    video/VideoWriterWindows.cpp
+    scene/CameraPaths.h
+    scene/CameraPaths.cpp
     Benchmark.h
     Benchmark.cpp
     DeformBench.h
@@ -407,6 +413,7 @@ set(RAY_SOURCES
     editor/EditorTemplates.cpp
     editor/EditorPlay.cpp
     editor/EditorCapture.cpp
+    editor/EditorFilming.cpp
     editor/EditorAgents.cpp
     editor/EditorAbout.cpp
     editor/EditorAddons.cpp
@@ -610,6 +617,9 @@ endif()
 if (WIN32)
     # Process memory (GetProcessMemoryInfo) and video memory (DXGI) for the stats panel.
     target_link_libraries(RayEngineCore PUBLIC psapi dxgi dbghelp shell32 ole32)   # (shell32, ole32: the Pictures folder, Screenshots)
+    # Video recording (video/VideoWriterWindows): Media Foundation, opened only when it's used, as an N edition of Windows has none.
+    target_link_libraries(RayEngineCore PUBLIC mfplat mfreadwrite mfuuid delayimp)
+    target_link_options(RayEngineCore PUBLIC /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
     # Debug symbols (a .pdb next to the .exe) in every build, so a crash report can name the
     # function and line. They don't change the optimised code.
     target_compile_options(RayEngineCore PUBLIC /Zi)
@@ -624,10 +634,11 @@ if (MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
 endif()
 if (APPLE)
     target_sources(RayEngineCore PRIVATE project/TrashMac.mm render/mac/MetalFx.mm render/mac/MetalFx.h
-        render/mac/DockIcon.mm render/mac/DockIcon.h)
-    set_source_files_properties(project/TrashMac.mm render/mac/MetalFx.mm render/mac/DockIcon.mm editor/FolderDialogMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        render/mac/DockIcon.mm render/mac/DockIcon.h video/VideoWriterMac.mm)
+    set_source_files_properties(project/TrashMac.mm render/mac/MetalFx.mm render/mac/DockIcon.mm video/VideoWriterMac.mm editor/FolderDialogMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     list(APPEND RAY_EDITOR_SOURCES editor/FolderDialogMac.mm)
-    target_link_libraries(RayEngineCore PUBLIC RayMacWindow "-weak_framework MetalFX")   # (cmake/MacNri.cmake)
+    target_link_libraries(RayEngineCore PUBLIC RayMacWindow "-weak_framework MetalFX"
+        "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")   # (cmake/MacNri.cmake)
 endif()
 if (UNIX AND NOT APPLE)
     # Function names and line numbers in every build, as on Windows, so a crash report can name them

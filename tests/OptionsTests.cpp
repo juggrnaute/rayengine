@@ -388,6 +388,17 @@ TEST_CASE("Options: --vulkan-undeclared-micromaps")
     CHECK_FALSE(options.declareVulkanMicromaps);
 }
 
+TEST_CASE("Options: --raydenoiser-kernels times the network without a window")
+{
+    Options options;
+    CHECK_FALSE(options.rayDenoiserKernels);
+    REQUIRE(Parse({ "--raydenoiser-kernels", "--project", "somewhere" }, options));
+    CHECK(options.rayDenoiserKernels);
+    CHECK(options.headless);
+    Options without;
+    CHECK_FALSE(Parse({ "--raydenoiser-kernels" }, without));   // (any project: none, nothing runs)
+}
+
 TEST_CASE("Options: --raydenoiser-joined-input")
 {
     Options options;

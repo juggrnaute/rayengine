@@ -3480,6 +3480,8 @@ namespace ray
             m_postShader->SetComputeBlock(m_computeBlock);
         if (m_sky)
             m_sky->SetComputeBlock(m_computeBlock);
+        if (m_filmHeld)
+            return;   // (a film's moment drawn again: they've run for it)
         // (The scene as last frame built it: this frame's TLAS is built after.)
         ComputeFrame frame;
         frame.stage = ComputeStage::BeforeRendering;
@@ -3629,7 +3631,7 @@ namespace ray
             kept.emplace(volume.entity, std::move(look));
         }
         m_volumeLooks = std::move(kept);
-        const bool drawn = m_volumes->Update(m_commandList, volumes, looks, engine, m_computeBlock, !m_computeRuns.empty(), m_options.headless,
+        const bool drawn = m_volumes->Update(m_commandList, volumes, looks, engine, m_computeBlock, !m_computeRuns.empty(), m_options.headless || Recording(),
             m_descriptorTable->GetDescriptorTable(), m_profiler.get());
         m_settings.volumeCount = drawn ? m_volumes->Count() : 0u;
         m_settings.volumeBoxes = m_volumes->Boxes();
@@ -6873,7 +6875,7 @@ namespace ray
         // The Reference renderer traces them (P5d) standing still, as its moving materials do (no time
         // passes there: its picture adds up over frames). (The final image only: the debug views have none.)
         if (m_particles && m_particles->Ready() && m_lighting && !m_particlesOff && m_settings.debugView == uint32_t(DebugView::Final))
-            SimulateParticles(camera.position, m_mode == RenderMode::Reference ? 0.f
+            SimulateParticles(camera.position, m_mode == RenderMode::Reference && !m_recording ? 0.f
                     : foamStep * (Playing() && m_gameRuntime ? m_gameRuntime->TimeScale() : 1.f),   // (the game's time scale: UI U4c)
                 engineBlock.time, engineAndClouds,
                 engineBlock.windDirection, engineBlock.windStrength, engineBlock.gustStrength, engineBlock.turbulence);
@@ -7066,7 +7068,7 @@ namespace ray
             CpuScope timing(m_profiler.get(), "Record frame");
             m_settings.skin = m_surfaces.skin;
             m_settings.hair = m_surfaces.hair;
-            m_settings.waitForOwnPasses = m_options.headless;
+            m_settings.waitForOwnPasses = m_options.headless || Recording();   // (a film's first picture has its skin and hair)
             if (m_mode != RenderMode::Reference)
                 m_lighting->Render(m_commandList, *m_scene, *m_gpuScene, m_meshes, camera, m_settings, m_frameCounter,
                     m_mode == RenderMode::RealTime, m_denoiser);
@@ -7193,8 +7195,13 @@ namespace ray
             UpdatePostAssets();
             PostPass::Frame postFrame;
             postFrame.deltaTime = m_frameSeconds;
+            // (A Final film's picture is grainy until its last frame: the exposure is measured then, once a picture.)
+            const bool filmingFinal = FilmingFinal();
+            const bool pictureDone = !filmingFinal || CountFinalSamples();
+            if (filmingFinal)
+                postFrame.deltaTime = pictureDone ? 1.f / float(FilmFrameRate()) : 0.f;
             postFrame.index = m_frameCounter;
-            postFrame.resetExposure = std::exchange(m_resetPostExposure, false);
+            postFrame.resetExposure = pictureDone && std::exchange(m_resetPostExposure, false);
             // (Depth of field needs the real-time renderer's distances; a debug view shows its values unblurred.)
             if (m_mode != RenderMode::Reference && m_settings.debugView == uint32_t(DebugView::Final))
                 postFrame.depth = m_lighting->GetViewZ();
@@ -7212,7 +7219,7 @@ namespace ray
                 width, height, m_postSettings, postFrame, m_profiler.get());
             // The project's compute passes on the finished picture (decision 0024), then its own
             // full-screen effect over that (neither over a debug view's values).
-            if (m_settings.debugView == uint32_t(DebugView::Final))
+            if (m_settings.debugView == uint32_t(DebugView::Final) && pictureDone)
             {
                 ComputeFrame frame;
                 frame.stage = ComputeStage::AfterPost;
@@ -7601,7 +7608,7 @@ namespace ray
         return ok;
     }
 
-    bool Viewer::SaveScreenshot(const std::filesystem::path& file, std::string& error)
+    bool Viewer::ReadPicture(const std::function<bool(const uint8_t*, uint32_t, uint32_t, size_t)>& use, std::string& error)
     {
         // The renderer's own output (sRGB-encoded, before the editor's outline is drawn over a copy),
         // the Scene panel's size of it; the whole window's when there's no panel (a game). Below 100%
@@ -7641,9 +7648,16 @@ namespace ray
             error = "couldn't read the picture back";
             return false;
         }
-        const bool ok = WriteScreenshot(file, static_cast<const uint8_t*>(pixels), int(width), int(height), pitch, error);
+        const bool ok = use(static_cast<const uint8_t*>(pixels), width, height, pitch);
         GetDevice()->unmapStagingTexture(staging);
         return ok;
+    }
+
+    bool Viewer::SaveScreenshot(const std::filesystem::path& file, std::string& error)
+    {
+        return ReadPicture([&](const uint8_t* pixels, uint32_t width, uint32_t height, size_t pitch) {
+            return WriteScreenshot(file, pixels, int(width), int(height), pitch, error);
+        }, error);
     }
 
     bool Viewer::StartPhoto()
@@ -7717,6 +7731,7 @@ namespace ray
     void Viewer::RenderScene(nvrhi::IFramebuffer* framebuffer)
     {
         ++m_framesDrawn;
+        PlaceRecordingCamera();   // (after the game's own camera, while playing)
         const auto& info = framebuffer->getFramebufferInfo();
         if (m_viewportSize.x == 0 || m_viewportSize.y == 0)
         {
@@ -7775,6 +7790,8 @@ namespace ray
             GetDevice()->executeCommandList(m_commandList);
             return;
         }
+        if (std::exchange(m_viewportShrink, false))
+            m_viewportTexture = nullptr;
         if (!m_viewportTexture || m_viewportTexture->getDesc().width < m_viewportSize.x
             || m_viewportTexture->getDesc().height < m_viewportSize.y)
         {
@@ -8136,6 +8153,10 @@ namespace ray
         // settings put back.
         if (m_photo)
             UpdatePhoto(elapsedSeconds);
+        // Filming: the scene's time goes on by the film's, not the clock's.
+        if (m_recording && !Loading())
+            elapsedSeconds = UpdateRecording();
+        m_filmHeld = m_recording && elapsedSeconds <= 0.f;
         // Preloaded textures made on the GPU, a few milliseconds' worth a frame (each in its own command
         // list, its blits' samplers freed after it); done once all are read and none are left to make.
         // Mesh imports finished: their workers let go.
@@ -8214,7 +8235,7 @@ namespace ray
             }
             return;
         }
-        if (m_mode != RenderMode::Reference)
+        if (m_mode != RenderMode::Reference || m_recording)   // (the Reference's picture adds up: time stands still, but between a film's)
             m_surfaceTime += elapsedSeconds;
 
         // The project's code: the build's output and result; while playing, the game's frame.

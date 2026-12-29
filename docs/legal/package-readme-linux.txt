@@ -14,8 +14,9 @@ WHAT YOU NEED
 - A graphics card with hardware ray tracing and a Vulkan driver that offers it
   (ray tracing pipelines and ray queries).
 - The denoiser, RayDenoiser, also needs cooperative matrices: NVIDIA's driver
-  has them, and Mesa's for AMD Radeon RX 7000 and 9000 cards (not yet tried on
-  an AMD card). Without them the engine runs, and its picture stays noisy.
+  has them, and Mesa's for AMD Radeon RX 7000 and 9000 cards. Its network has
+  been run on Linux on an AMD card (RX 7000 generation, Mesa's driver). Without
+  cooperative matrices the engine runs, and its picture stays noisy.
 - For File > Open Project's folder picker: zenity, or kdialog on KDE. Most
   desktops have one. Without it you type the path.
 - Only to write a game's code: a C++20 compiler, CMake and Ninja or Make.

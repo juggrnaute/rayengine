@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/RayDenoiserNetwork.h"
+#include "render/RayDenoiserElements.h"
 #include "render/VulkanLanes.h"
 #include "render/Zeroed.h"
 
@@ -47,6 +48,21 @@ namespace ray
     }
 
     uint32_t RayDenoiserNetwork::Pitch(uint32_t level) const { return RoundUp(std::max(m_width >> level, 1u), 16); }
+
+    const char* RayDenoiserNetwork::KernelName(Kernel kernel)
+    {
+        switch (kernel)
+        {
+        case Kernel::Rows8: return "faster, 8 rows x 16 channels";
+        case Kernel::Rows4: return "faster, 4 rows x 16 channels";
+        case Kernel::Rows8Wide: return "faster, 8 rows x 32 channels";
+        case Kernel::PerLayer: return "the quickest for each layer";
+        case Kernel::Rows8Registers: return "registers, 8 rows x 16 channels";
+        case Kernel::Rows4Registers: return "registers, 4 rows x 16 channels";
+        case Kernel::Rows8WideRegisters: return "registers, 8 rows x 32 channels";
+        default: return "older";
+        }
+    }
 
     uint32_t RayDenoiserNetwork::EightBitLayers() const
     {
@@ -96,6 +112,8 @@ namespace ray
             if (!m_pipelines[i])
                 return "its shaders wouldn't make a pipeline (the driver needs Shader Model 6.10)";
         }
+        m_fastReady = m_registersReady = false;
+        m_kernel = Kernel::Older;
         m_eightBit.assign(m_file.layers.size(), false);
         bool any8 = false;
         for (size_t l = 0; l < m_file.layers.size(); ++l)
@@ -269,6 +287,40 @@ namespace ray
                 if (!m_pipelines8[i])
                     return "its 8-bit shaders wouldn't load or make a pipeline (Conv3x3_8.hlsl)";
             }
+            // (The faster kernel's shapes. Without them the network still runs, on the kernel above.)
+            // (Then the same shapes reading their sums from the registers, if the card holds them in the order these expect.)
+            auto makeShape = [&](int shape) {
+                const int of = shape % 3;   // (8 rows x 16 channels a wave, 4 x 16, 8 x 32)
+                for (int i = 0; i < (of == 2 ? 2 : 3); ++i)
+                {
+                    const std::vector<donut::engine::ShaderMacro> defines = { { "WAVES", std::to_string(1 << i) },
+                                                                              { "TILE_K", std::to_string(eightBitK) },
+                                                                              { "ROWS", of == 1 ? "4" : "8" },
+                                                                              { "OUTS", of == 2 ? "2" : "1" },
+                                                                              { "REGISTERS", shape >= 3 ? "1" : "0" } };
+                    nvrhi::ComputePipelineDesc pipeline;
+                    pipeline.CS = shaders.CreateShader("raydenoiser/Conv3x3_8Fast.hlsl", "main", &defines, nvrhi::ShaderType::Compute);
+                    pipeline.bindingLayouts = { m_layout };
+                    m_pipelinesFast[shape][i] = pipeline.CS ? device->createComputePipeline(pipeline) : nullptr;
+                    if (!m_pipelinesFast[shape][i])
+                        return false;
+                }
+                return true;
+            };
+            m_fastReady = makeShape(0) && makeShape(1) && makeShape(2);
+            if (m_fastReady)
+            {
+                std::string why = ReadElements(shaders);
+                if (why.empty() && !(makeShape(3) && makeShape(4) && makeShape(5)))
+                    why = "their shaders wouldn't load or make a pipeline";
+                m_registersReady = why.empty();
+                if (!why.empty())
+                    donut::log::info("RayDenoiser: the kernels that read their sums from the registers are off: %s", why.c_str());
+            }
+            if (m_fastReady)
+                m_kernel = Kernel::PerLayer;
+            else
+                donut::log::warning("RayDenoiser: the faster kernel wouldn't load or make a pipeline (Conv3x3_8Fast.hlsl); the older one runs");
         }
 
         nvrhi::BufferDesc weights;
@@ -284,6 +336,64 @@ namespace ray
         upload->close();
         device->executeCommandList(upload);
         return {};
+    }
+
+    std::string RayDenoiserNetwork::ReadElements(donut::engine::ShaderFactory& shaders)
+    {
+        if (m_device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D12)
+            return "asked only on DirectX 12 so far";
+        nvrhi::BindingLayoutDesc layoutDesc;
+        layoutDesc.visibility = nvrhi::ShaderType::Compute;
+        layoutDesc.bindings = { nvrhi::BindingLayoutItem::RawBuffer_UAV(0) };
+        nvrhi::BindingLayoutHandle layout = m_device->createBindingLayout(layoutDesc);
+        nvrhi::ComputePipelineDesc pipelineDesc;
+        pipelineDesc.CS = shaders.CreateShader("raydenoiser/Elements.hlsl", "main", nullptr, nvrhi::ShaderType::Compute);
+        pipelineDesc.bindingLayouts = { layout };
+        nvrhi::ComputePipelineHandle pipeline = pipelineDesc.CS ? m_device->createComputePipeline(pipelineDesc) : nullptr;
+        if (!pipeline)
+            return "the shader that asks wouldn't load or make a pipeline (Elements.hlsl)";
+        std::vector<uint32_t> answers(size_t(kRayDenoiserElementThreads) * kRayDenoiserElementAnswers);
+        nvrhi::BufferDesc desc;
+        desc.byteSize = answers.size() * sizeof(uint32_t);
+        desc.canHaveRawViews = true;
+        desc.canHaveUAVs = true;
+        desc.debugName = "RayDenoiser elements";
+        desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
+        desc.keepInitialState = true;
+        nvrhi::BufferHandle buffer = m_device->createBuffer(desc);
+        nvrhi::BufferDesc backDesc;
+        backDesc.byteSize = desc.byteSize;
+        backDesc.cpuAccess = nvrhi::CpuAccessMode::Read;
+        backDesc.debugName = "RayDenoiser elements readback";
+        backDesc.initialState = nvrhi::ResourceStates::CopyDest;
+        backDesc.keepInitialState = true;
+        nvrhi::BufferHandle back = m_device->createBuffer(backDesc);
+        nvrhi::BindingSetDesc setDesc;
+        setDesc.bindings = { nvrhi::BindingSetItem::RawBuffer_UAV(0, buffer) };
+        nvrhi::BindingSetHandle set = m_device->createBindingSet(setDesc, layout);
+        nvrhi::CommandListHandle list = m_device->createCommandList();
+        list->open();
+        nvrhi::ComputeState state;
+        state.pipeline = pipeline;
+        state.bindings = { set };
+        list->setComputeState(state);
+        list->dispatch(1, 1, 1);
+        list->copyBuffer(back, 0, buffer, 0, desc.byteSize);
+        list->close();
+        m_device->executeCommandList(list);
+        m_device->waitForIdle();
+        const void* mapped = m_device->mapBuffer(back, nvrhi::CpuAccessMode::Read);
+        if (!mapped)
+            return "its answer couldn't be read back";
+        std::memcpy(answers.data(), mapped, desc.byteSize);
+        m_device->unmapBuffer(back);
+        if (RayDenoiserElementsFit(answers))
+            return {};
+        // (In the log, so the kernels can be fitted to it: a wave's threads, each its elements as row.column and its neighbour.)
+        for (uint32_t thread = 0; thread < 32; thread += 2)
+            donut::log::info("RayDenoiser elements: %s   %s", DescribeRayDenoiserElements(answers, thread).c_str(),
+                             DescribeRayDenoiserElements(answers, thread + 1).c_str());
+        return "this card holds a tile's sums in another order (above)";
     }
 
     void RayDenoiserNetwork::SetSize(uint32_t width, uint32_t height)
@@ -413,10 +523,15 @@ namespace ray
 
             // As many waves a group as the layer has output tiles of 16, up to 4, so none sits idle.
             const uint32_t tiles = layer.outPadded / 16;
-            const int pick = tiles >= 4 ? 2 : tiles >= 2 ? 1 : 0;
-            const uint32_t waves = 1u << pick;
+            // (The faster kernel's wide shape makes two of them a wave.)
+            const Kernel kernel = m_eightBit[i] ? LayerKernel(m_kernel, layer.outPadded, c.width * c.height, m_registersReady) : Kernel::Older;
+            const bool fast = kernel != Kernel::Older;
+            const uint32_t shape = fast ? uint32_t(kernel) - uint32_t(Kernel::Rows8) : 0u;
+            const uint32_t outs = shape % 3 == 2 ? 2u : 1u;
+            const int pick = tiles / outs >= 4 && outs == 1 ? 2 : tiles / outs >= 2 ? 1 : 0;
+            const uint32_t waves = (1u << pick) * outs;
             nvrhi::ComputeState state;
-            state.pipeline = m_eightBit[i] ? m_pipelines8[pick] : m_pipelines[pick];
+            state.pipeline = fast ? m_pipelinesFast[shape][pick] : m_eightBit[i] ? m_pipelines8[pick] : m_pipelines[pick];
             state.bindings = { folded ? m_setsFold[i] : m_sets[i] };
             commandList->setComputeState(state);
             commandList->setPushConstants(&c, sizeof(c));
@@ -424,7 +539,8 @@ namespace ray
             if (timed)
                 commandList->beginTimerQuery((*layerTimers)[i]);
             // (8-bit layers: m_rows8 rows x 8 / m_rows8 strips of 16 pixels a group; half: 2 rows x 4 strips.)
-            const uint32_t rows = m_eightBit[i] ? m_rows8 : 2u, strip = 16u * (8u / rows);
+            // (The faster one: its shape's rows x 16 pixels.)
+            const uint32_t rows = fast ? (shape % 3 == 1 ? 4u : 8u) : m_eightBit[i] ? m_rows8 : 2u, strip = fast ? 16u : 16u * (8u / rows);
             commandList->dispatch((c.width + strip - 1) / strip, (c.height + rows - 1) / rows, (tiles + waves - 1) / waves);
             if (timed)
                 commandList->endTimerQuery((*layerTimers)[i]);

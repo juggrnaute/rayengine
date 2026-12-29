@@ -723,6 +723,9 @@ namespace ray
                              "trees too, where their prefab has a Collider)." },
                 { "Decal", "A box that puts its material on the surfaces inside it: dirt, grime, a stain, a painted mark. "
                            "It projects along the way the object faces." },
+                { "CameraPath", "A path for the camera, for filming the scene: its children with a Camera Key are the places it goes through. "
+                                "View > Camera Path plays and records it. Nothing in a game reads it." },
+                { "CameraKey", "One place on a Camera Path: where the object is and faces, at a time. " },
                 { "Volume", "A box of mist, smoke or glow, filled by a Volume shader and lit and shadowed like the rest of the scene. "
                             "The object's Position, Rotation and Scale are the box's." },
                 { "Saved", "What a save keeps of its object besides its components' RAY_SAVED fields (which are kept on "

@@ -422,6 +422,7 @@ namespace ray
         DrawBuildSettings();
         DrawLicenseReport();
         DrawMixer();
+        DrawCameraPathWindow();
         DrawNavigationWindow();
         DrawGraphicsSettings();
         DrawAgentSavePrompt();
@@ -1024,6 +1025,10 @@ namespace ray
                 m_showMixer = !m_showMixer;
             ImGui::SetItemTooltip("Every bus's level live while playing, with faders, Mute and Solo: to mix by ear while testing "
                                   "(nothing saved into the game).");
+            if (ImGui::MenuItem("Camera Path", nullptr, m_showCameraPath))
+                m_showCameraPath = !m_showCameraPath;
+            ImGui::SetItemTooltip("Films the scene: a camera move laid out with a few keys, watched, then recorded as a video that plays "
+                                  "smoothly however slowly this machine makes it.");
             if (ImGui::MenuItem("Navigation", nullptr, m_showNavigation))
                 m_showNavigation = !m_showNavigation;
             ImGui::SetItemTooltip("Where things can walk: the agent types (each size of thing that walks) and, while the window is "

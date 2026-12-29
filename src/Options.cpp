@@ -187,6 +187,9 @@ namespace ray
             "      run RayDenoiser on what tools/denoiser/export_engine.py exported and compare with PyTorch:\n"
             "      a frame (the network alone) or a clip (frames in a row: the exposure, the history, the\n"
             "      packing too); needs --project (any project) and a driver with Shader Model 6.10\n"
+            "  --raydenoiser-kernels\n"
+            "      time each version of the code that runs RayDenoiser's network, layer by layer, compare their\n"
+            "      outputs, and quit; needs --project (any project)\n"
             "  --benchmark <file.json>\n"
             "                        with a project and a scene: measure the responsiveness budgets\n"
             "                        (open, move everything, a prefab edit, save) without a window,\n"
@@ -402,6 +405,8 @@ namespace ray
                 options.rayDenoiserCheckFrame = argv[++i];
                 options.headless = true;
             }
+            else if (arg == "--raydenoiser-kernels")
+                options.rayDenoiserKernels = options.headless = true;
             else if (arg == "--deform-bench")
             {
                 if (!needValue()) return false;

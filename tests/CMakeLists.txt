@@ -26,6 +26,7 @@ add_executable(RayEngineTests
     DecalGridTests.cpp
     SceneDecalsTests.cpp
     VolumeBoxTests.cpp
+    CameraPathTests.cpp
     UiEditTests.cpp
     RefTests.cpp
     GamepadTests.cpp
@@ -182,6 +183,9 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/scene/SoundComponents.cpp"
     ExrImplementation.cpp
     "${CMAKE_SOURCE_DIR}/src/Screenshots.cpp"
+    "${CMAKE_SOURCE_DIR}/src/video/VideoWriter.cpp"
+    "${CMAKE_SOURCE_DIR}/src/video/VideoWriterWindows.cpp"
+    "${CMAKE_SOURCE_DIR}/src/scene/CameraPaths.cpp"
     "${CMAKE_SOURCE_DIR}/src/TerrainNoise.cpp"
     "${CMAKE_SOURCE_DIR}/src/TerrainRules.cpp"
     "${CMAKE_SOURCE_DIR}/src/TerrainGrass.cpp"
@@ -339,6 +343,8 @@ target_include_directories(RayEngineTests PRIVATE
 find_package(Threads REQUIRED)
 target_link_libraries(RayEngineTests PRIVATE miniaudio_impl vorbis_enc tinyexr bc7enc libzstd_static donut_core nvrhi flecs::flecs_static jsoncpp_static cgltf ufbx mikktspace freetype harfbuzz ${CMAKE_DL_LIBS} Jolt RecastDetour Threads::Threads)
 if (WIN32)
+    target_link_libraries(RayEngineTests PRIVATE mfplat mfreadwrite mfuuid delayimp)   # (src/video/VideoWriterWindows.cpp)
+    target_link_options(RayEngineTests PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
     target_link_libraries(RayEngineTests PRIVATE shell32 ole32 dbghelp)   # (the Pictures folder: src/Screenshots.cpp; dbghelp: a crashed system's line, play/CrashReport)
 endif()
 
@@ -394,8 +400,9 @@ add_dependencies(RayEngineTests ShaderMake)
 if (APPLE)
     # The Mac's graphics layer, on a stand-in device: no GPU (src/render/mac).
     target_sources(RayEngineTests PRIVATE MacGraphicsTests.cpp MacDesktopTests.cpp "${CMAKE_SOURCE_DIR}/src/project/TrashMac.mm"
-        "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm")
-    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/project/TrashMac.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+        "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm" "${CMAKE_SOURCE_DIR}/src/video/VideoWriterMac.mm")
+    target_link_libraries(RayEngineTests PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
+    set_source_files_properties("${CMAKE_SOURCE_DIR}/src/project/TrashMac.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/MetalFx.mm" "${CMAKE_SOURCE_DIR}/src/render/mac/DockIcon.mm" "${CMAKE_SOURCE_DIR}/src/video/VideoWriterMac.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(RayEngineTests PRIVATE RayMacGraphics NRI imgui "-framework Foundation" "-framework AppKit" "-framework Metal" "-weak_framework MetalFX")
 endif()
 

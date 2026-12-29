@@ -258,6 +258,11 @@ int main(int argc, char** argv)
             exitCode = 1;
             ShowWhyItClosed(console, options);
         }
+        else if (options.rayDenoiserKernels)
+        {
+            if (!ray::RunRayDenoiserKernels(viewer, options.rayDenoiser))
+                exitCode = 1;
+        }
         else if (!options.rayDenoiserCheckNetwork.empty())
         {
             if (!ray::RunRayDenoiserCheck(viewer, options.rayDenoiserCheckNetwork, options.rayDenoiserCheckFrame,

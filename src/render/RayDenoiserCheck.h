@@ -15,4 +15,9 @@ namespace ray
     // half: every layer in half precision; else the layers trained for 8 bits in 8 bits, where the driver can.
     bool RunRayDenoiserCheck(Viewer& viewer, const std::string& networkPath, const std::string& framePath,
                              bool half = false);
+
+    // --raydenoiser-kernels: the network (empty: the one beside the program) on a made-up input at 960 x 544 and 1920 x 1088, each 8-bit kernel
+    // (RayDenoiserNetwork::Kernel) timed, whole and layer by layer, and its output compared with the older kernel's, byte for byte. False if
+    // RayDenoiser can't run here or an output differs.
+    bool RunRayDenoiserKernels(Viewer& viewer, const std::string& networkPath);
 }

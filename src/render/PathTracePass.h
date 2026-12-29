@@ -215,7 +215,7 @@ namespace ray
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
-        uint64_t rayDenoiserTests = 0;  // (bits 32 on: the moving-caster rule's settings, RayDenoiserTemporal::SetTests) RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
+        uint64_t rayDenoiserTests = 0;  // (bits 32 on: the moving-caster rule's settings, RayDenoiserTemporal::SetTests; 40 to 42: the network's kernel, RayDenoiserStage::SetTests) RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
         float rayDenoiserHold = 0.f;    // RayDenoiser's check: a fixed share of the history kept after the network
         float rayDenoiserUpscaleHistory = 16.f;   // RayDenoiser's enlarging below Native: its history counts as at most this many frames
         bool rayDenoiserEnlargePicture = true;   // a network trained on the jittered samples hands the enlarging its blended picture (off: its estimate, which flickers; 2026-12-06)
@@ -274,7 +274,15 @@ namespace ray
         void Resize(uint32_t width, uint32_t height);
 
         // Forgets accumulated frames (call when the camera or scene changes).
-        void ResetAccumulation() { m_accumulatedFrames = 0; }
+        void ResetAccumulation()
+        {
+            if (!m_keepAdding)
+                m_accumulatedFrames = 0;
+        }
+
+        // Filming a moment held still (Viewer): the picture goes on adding up whatever is redrawn round it (clouds settling would start
+        // it over again and again). Only another size, or the scene's buffers replaced, still starts it over.
+        void KeepAdding(bool on) { m_keepAdding = on; }
 
         // One pixel in step x step traced a frame (1, 2, 4, 8 or 16: render/ReferencePacing.h decides); a
         // new step goes on with the picture.
@@ -363,6 +371,7 @@ namespace ray
 
         uint32_t m_width = 0;
         uint32_t m_height = 0;
+        bool m_keepAdding = false;   // KeepAdding
         uint32_t m_accumulatedFrames = 0;
     };
 }

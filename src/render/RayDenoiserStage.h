@@ -71,7 +71,13 @@ namespace ray
         // A network that reads its history's age: the age held to this many frames (32: off).
         void SetAgeCap(float frames) { m_temporal.SetAgeCap(std::clamp(frames, 1.f, 32.f)); }
         // (Check 8192, the stage's own: the passes unfused, to compare; the rest go to the frame passes.)
-        void SetTests(uint64_t tests, float hold) { m_fuse = (tests & 8192u) == 0; m_temporal.SetTests(tests, hold); }
+        // Bits 40 to 42, the stage's too: the 8-bit layers' kernel (RayDenoiserNetwork::Kernel).
+        void SetTests(uint64_t tests, float hold)
+        {
+            m_fuse = (tests & 8192u) == 0;
+            m_network.SetKernel(RayDenoiserNetwork::Kernel((tests >> 40) & 7u));
+            m_temporal.SetTests(tests & ~(uint64_t(7) << 40), hold);
+        }
         // Below Native, which enlarging: 0 its own (Renderer.hlsl's Upscale), 1 AMD's FSR 3.1 where it runs (else its own; the
         // default: 2026-12-06, "the ghosting is ... much better", 0.41 ms on the laptop).
         void SetEnlarger(uint32_t enlarger) { m_enlarger = enlarger; }

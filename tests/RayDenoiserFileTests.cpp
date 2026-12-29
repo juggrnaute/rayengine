@@ -1,5 +1,6 @@
 // RayDenoiser's files read and checked without a GPU (src/render/RayDenoiserFile): the network (.rdnn) and a frame
 // with PyTorch's output (.rdin), as tools/denoiser/export_engine.py writes them.
+#include "render/RayDenoiserElements.h"
 #include "render/RayDenoiserFile.h"
 
 #include <doctest/doctest.h>
@@ -331,6 +332,12 @@ TEST_CASE("RayDenoiser's checks: the caster's settings ride above the checks' 32
     CHECK(RayDenoiserTestsWord((uint64_t(15) << 32) | 2097152u) == 2097152u);
     // (The memory's channels, the history's stride, the exposure's floor and the dither keep bits 0 to 25.)
     CHECK((RayDenoiserCasterBits(~uint64_t(0)) & 0x03FFFFFFu) == 0u);
+    // (The summed surprise's, bits 36 and 37, into bits 30 and 31: apart from the caster's and from every check.)
+    CHECK(RayDenoiserSurpriseBits(0) == 0u);
+    CHECK(RayDenoiserSurpriseBits(uint64_t(1) << 36) == (1u << 30));
+    CHECK(RayDenoiserSurpriseBits(uint64_t(2) << 36) == (2u << 30));
+    CHECK(RayDenoiserSurpriseBits(0xFFFFFFFFFull) == 0u);
+    CHECK((RayDenoiserSurpriseBits(~uint64_t(0)) & RayDenoiserCasterBits(~uint64_t(0))) == 0u);
 }
 
 TEST_CASE("RayDenoiser's checks: no check in the editor shares a bit with another, or with a setting Frame.hlsl reads")
@@ -384,6 +391,10 @@ TEST_CASE("RayDenoiser's same-ray test: the jitter's points ride in the view's w
     CHECK(RayDenoiserViewWord(0, 16) == (16u << 8));
     CHECK(RayDenoiserViewWord(2, 32) == ((32u << 8) | 2u));
     CHECK((RayDenoiserViewWord(1, 72) & 255u) == 1u);
+    // How much the inside of a moving shadow keeps rides above them.
+    CHECK(RayDenoiserInsideBits(uint64_t(3) << 38) == (3u << 16));
+    CHECK(RayDenoiserInsideBits(0x3FFFFFFFFFull) == 0u);
+    CHECK((RayDenoiserInsideBits(~uint64_t(0)) & RayDenoiserViewWord(255, 255)) == 0u);
     // More points than a byte holds: none handed over, the test off, one layer kept for the binding.
     CHECK(RayDenoiserViewWord(1, 300) == 1u);
     CHECK(RayDenoiserRayLayers(300) == 1u);
@@ -395,4 +406,40 @@ TEST_CASE("RayDenoiser's same-ray test: the jitter's points ride in the view's w
     // (Native at 1080p: 66 MB. Performance, a quarter of the pixels and 32 points: the same.)
     CHECK(RayDenoiserRayDepthBytes(1920u * 1080u, 16) == 66355200u);
     CHECK(RayDenoiserRayDepthBytes(960u * 540u, 32) == 33177600u);
+}
+
+TEST_CASE("RayDenoiser: the registers' order the kernels expect covers a tile once, in whole words after a swap")
+{
+    using namespace ray;
+    std::vector<uint32_t> answers;
+    std::vector<int> seen(256, 0);
+    for (uint32_t thread = 0; thread < kRayDenoiserElementThreads; ++thread)
+    {
+        for (uint32_t k = 0; k < 8; ++k)
+        {
+            const uint32_t element = RayDenoiserExpectedElement(thread, k);
+            answers.push_back(element);
+            REQUIRE(element < 256);
+            if (thread < 32)
+                ++seen[element];
+        }
+        answers.push_back(thread ^ 1);
+    }
+    CHECK(std::count(seen.begin(), seen.end(), 1) == 256);
+    CHECK(RayDenoiserExpectedElement(1, 2) == 10);         // (lane 1: channels 2, 3, 10, 11 of pixel 0)
+    CHECK(RayDenoiserExpectedElement(39, 5) == 9 * 16 + 7);   // (the second wave's lane 7)
+    CHECK(RayDenoiserElementsFit(answers));
+    CHECK(DescribeRayDenoiserElements(answers, 1) == "1: 0.2 0.3 0.10 0.11 8.2 8.3 8.10 8.11 (0)");
+
+    std::vector<uint32_t> other = answers;
+    std::swap(other[0], other[1]);   // two elements the other way round
+    CHECK_FALSE(RayDenoiserElementsFit(other));
+    other = answers;
+    other[8] = 2;                    // another neighbour
+    CHECK_FALSE(RayDenoiserElementsFit(other));
+    other = answers;
+    other[7] = 0xffffffff;           // a thread that holds fewer
+    CHECK_FALSE(RayDenoiserElementsFit(other));
+    CHECK(DescribeRayDenoiserElements(other, 0) == "0: 0.0 0.1 0.8 0.9 8.0 8.1 8.8 - (1)");
+    CHECK_FALSE(RayDenoiserElementsFit({}));
 }

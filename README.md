@@ -37,8 +37,8 @@ new: they have been built and tested, but have not yet run on many real machines
 - 64-bit Linux with glibc 2.38 or later (Ubuntu 24.04, Fedora 39 or later).
 - A GPU with hardware ray tracing and a Vulkan driver that offers it (ray tracing pipelines and ray queries).
 - RayDenoiser, the built-in denoiser, also needs **cooperative matrices**: NVIDIA's driver has them, and so does
-  Mesa's for AMD Radeon RX 7000 and 9000 (not yet tried on an AMD card). Without them the engine runs, but the
-  picture stays noisy.
+  Mesa's for AMD Radeon RX 7000 and 9000. RayDenoiser's network has been run on Linux on an AMD card (RX 7000
+  generation, Mesa's driver). Without cooperative matrices the engine runs, but the picture stays noisy.
 - The DLSS plugin isn't available on Linux yet. AMD FSR 3.1 is.
 - For the editor's folder picker: zenity, or kdialog on KDE (most desktops have one). Without it, you type the path.
 - The engine opens its window through X11; on a Wayland desktop it runs through XWayland.

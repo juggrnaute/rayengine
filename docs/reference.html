@@ -230,6 +230,8 @@ th { background: var(--code); }
 <a class="section" href="#components-character">Character</a>
 <a class="section" href="#components-nav-agent">Nav Agent</a>
 <a class="section" href="#components-camera">Camera</a>
+<a class="section" href="#components-camera-path">Camera Path</a>
+<a class="section" href="#components-camera-key">Camera Key</a>
 <a class="section" href="#components-animator">Animator</a>
 <a class="section" href="#components-socket">Socket</a>
 <a class="section" href="#components-screen">Screen</a>
@@ -1458,13 +1460,16 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: blend in linear light</strong>, <strong>Check: sharper history fetch</strong> (last frame's picture moved into place with a cubic, untrained),
 <strong>Check: network blind to its history</strong> (each frame's estimate from that frame alone, the history kept only by the blend; always on for networks trained that way),
 <strong>Check: unfused passes</strong> (the exposure and the network's input are made straight from the renderer's images; this brings back the pass that copied them into a buffer first, about 0.1 ms slower, to compare: the picture shouldn't change),
-<strong>Check: no short average</strong> (RayDenoiser keeps a short average of the last few frames beside its long one; where the two are further apart than the picture's own frame-to-frame wobble, the light there has changed, and it keeps less of the long one for a few frames, so a light or a shadow that changes settles quickly; this turns that off, to compare; <strong>Short average's length</strong> and <strong>Short average's band</strong> beside it set how many frames the short one covers and how far apart the two may sit, while they are being tuned),
+<strong>Check: no short average</strong> (RayDenoiser keeps a short average of the last few frames beside its long one; where the two are further apart than the picture's own frame-to-frame wobble, the light there has changed, and it keeps less of the long one for a few frames, so a light or a shadow that changes settles quickly; this turns that off, to compare; <strong>Short average</strong> beside it picks how many frames the short one covers and over how many a pixel's usual noise is measured, the first being the default and the others the older rules, used only with <strong>Check: summed surprise</strong> off, and <strong>Short average's band</strong> how far apart the two may sit, while they are being tuned),
+<strong>Check: summed surprise</strong> (added to the short average, for changes of light on a still view too faint for it to catch: each frame, how far the new light lands from what was expected, against the pixel's usual noise, is added up; noise cancels out and a change keeps growing until the old light is let go; <strong>Calm</strong> is slower to let go and less likely to jump, <strong>Quick</strong>, the default, the reverse; only on pixels that aren't moving),
+<strong>Check: inside moving shadows</strong> (how much of the past is kept deep inside a moving object's shadow, once the light has been stopped there for more than 6 frames: <strong>8 frames</strong>, the default, 4, 16, or half a frame, the old way; more is calmer, and slower to follow the light bounced into it; a frame in which a pixel looked at another light, the sky among them, changes nothing),
 <strong>Check: depths from the full inputs</strong> (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
 <strong>Check: network input as halves</strong> (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
+<strong>Check: network kernel</strong> (which version of the code runs the network: the quickest for each layer, the default; the older one; or a faster one in each of its three shapes, for every layer, as it is or with its sums read straight from the registers, where the card allows it (the log says; else the default runs); the picture is the same, the network's time in Stats may not be),
 <strong>Check: still pixels use the depth tests (the old way)</strong> (RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells that something was uncovered; a still pixel, with nothing around it moving last frame either, keeps its history whatever the depths say, because foliage smaller than a pixel failed the test every frame with nothing moving and stayed grainy; this puts the tests back for those pixels, to compare),
 <strong>Check: still pixels ask only what was moving (the old way)</strong> (a still pixel keeps its history past the depth test where nothing has changed; RayDenoiser asks its own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a round of the jitter ago, and nothing has changed along it only if it finds the same depth, so an object switched on or off, or one that starts to move or is dragged, starts afresh at once; this asks only what was moving last frame, as before, to compare),
 <strong>Check: uncovered pixels start their average at once (the old way)</strong> (a wall is a little brighter right beside an object close in front of it, and that strip is what a moving object uncovers each frame; RayDenoiser keeps next to nothing there for as many frames as <strong>Moving caster's mark lasts</strong>, so the average starts once the object is clear, and the ground an object's foot leaves, which the depth test can't tell from the object, starts afresh too; this turns both off, as before, to compare),
-<strong>Check: trust view shows the still count</strong> (with Show where history is trusted on: how many frames running each pixel has counted as still, black at none to white at 100; where something set the count back this frame, a colour says what: red the depth test, magenta no matching pixel where the history is fetched, blue the pixel counted as moving, green the short average, cyan the moving-caster rule, yellow off the screen),
+<strong>Check: trust view shows the still count</strong> (with Show where history is trusted on: how many frames running each pixel has counted as still, black at none to white at 100; where something set the count back this frame, a colour says what: red the depth test, magenta no matching pixel where the history is fetched, blue the pixel counted as moving, green the short average, orange the summed surprise, cyan the moving-caster rule, pink the inside of a moving shadow, yellow off the screen),
 <strong>Check: history moved while packing (the old way)</strong> (RayDenoiser moves last frame's picture to where each pixel is now in the same pass that blends it in, so nothing is handed between its passes; this moves it while packing the network's input, as before, to compare the packing's and the picture's time in Stats; the picture is the same),
 <strong>Check: no moving-caster rule</strong> (the renderer tells RayDenoiser, pixel by pixel, where the light was stopped by an object that moved this frame; there a shadow is arriving, crossing or has just left, and very little of the past is kept for a few frames, so a moving object's shadow doesn't trail; this turns that off, to compare; <strong>Moving caster's mark lasts</strong> and <strong>Moving caster keeps</strong> beside it set how many frames a pixel stays marked and how much of the past it keeps meanwhile, while they are being tuned; objects that only bend, like grass in wind, don't count),
 <strong>Check: no keep when still</strong> (a network that blends keeps more of last frame's picture the longer a pixel hasn't moved, up to about 200 frames averaged, and falls back the moment it moves: it calms a still view's slow crawl in dim bounce light, and a light changing over still pixels lags as long; this turns it off, to compare),
@@ -2951,6 +2956,34 @@ air, as a new project's scene has it (the Sky, Clouds, Fog and Wind, at their de
 Post Processing</strong>: an Empty with how the camera sees it (Exposure, Tone Mapping and Bloom, at their
 defaults; the other post effects are added to it). Two objects, not one (until 2026-11-18, one
 Settings), so the world's settings and the camera's are found apart.</p>
+</li>
+<li><p><strong>Create &gt; Camera Path</strong>, or <strong>View &gt; Camera Path</strong> (2026-12-23): films the scene. The camera goes smoothly through a few <strong>keys</strong>, and
+the film is made one picture at a time, each exactly 1/24, 1/30 or 1/60 s of the scene's time after the last, so it plays
+smoothly however slowly this machine makes it.</p>
+<ul>
+<li><strong>Laying it out:</strong> fly to a view and press <strong>Add Key</strong>: the key is where the view is, at the marker's time, or 2 s after the last key when
+there's one at the marker. Keys are objects under the path with a <strong>Camera Key</strong> (<strong>Time</strong>, <strong>Field of View</strong>): select one in the
+strip, the Hierarchy or by its small camera in the Scene view, and move it with the gizmos or <strong>Align with View</strong>
+(Ctrl+Shift+F). Ctrl+Z undoes any of it, and the path is saved with the scene. Two keys in the same place hold the camera still
+between them. Different Fields of View zoom. The camera is always level.</li>
+<li><strong>The strip:</strong> drag a key along it to change its time (steps of 0.05 s; with Ctrl, 0.01 s), click one to go there, drag anywhere else to
+move the marker. <strong>Preview</strong> plays it. <strong>Through the Path</strong> shows the Scene view from it; moving the view leaves it.</li>
+<li><strong>Record</strong> films it into your Videos folder (Movies on a Mac), under RayEngine, with the graphics settings as they are: set
+the denoiser, Resolution and the rest first. The light settles at the first key before the first picture. <strong>Stop</strong> ends it early and keeps
+what's there. The editor can stay in the background.</li>
+<li><strong>Quality</strong> (beside Record, and in the settings): <strong>As Played</strong> is the picture a game shows, denoised. <strong>Final</strong> (2026-12-25) holds each
+moment still while the Reference Path Tracer adds up <strong>Samples</strong> for every pixel (64, 256, 1024 or 4096), with no denoiser: for hair,
+leaves, mist and reflections. It's far slower, from seconds to minutes a picture: 10 seconds at 24 a second is 240 pictures. Try a move with
+64, then film it with more: four times the samples halve the grain. In a project with shaders of its own, the first Final film
+compiles them for the Reference first, a few minutes. Resolution and Resolution Scale don't count (every pixel is traced); Bounces does.
+<strong>Not in it:</strong> depth of field, heat haze, the surf's spray, and Compute Passes set to run before the post effects.</li>
+<li><strong>The path's settings</strong> (press <strong>Settings</strong>): <strong>Size</strong> (1280 x 720 to 3840 x 2160, and 1080 x 1920 upright), <strong>Frame Rate</strong> (24, 30, 60), <strong>Save
+As</strong> (<strong>Video</strong>: an MP4, on Windows and Mac; <strong>Pictures</strong>: numbered PNGs without any loss, and always these on Linux) and <strong>Ease
+Ends</strong> (starts and stops gently).</li>
+<li><strong>Filming the game:</strong> press Play, then Record: the game runs at the film's pace, seen from the path.</li>
+<li><strong>Limits:</strong> no sound; the game's UI is left out; with the Reference Path Tracer on, only Final; a big Size needs the video memory a screen
+that size would.</li>
+</ul>
 </li>
 <li><p><strong>Create &gt; Volume</strong> (2026-12-23): an Empty with a <strong>Volume</strong> component: a box of mist, smoke or glow, filled by its <strong>Shader</strong> (the
 engine's Mist to start with; the shader guide, &quot;Volume shaders&quot;). Position, Rotation and Scale are the box's.</p>
@@ -9889,6 +9922,52 @@ shadows. Off: it's only seen. (The Reference renderer always lights with it.)</p
 </div>
 <div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(Volume*);</code></pre><p>(The engine's: what Volume is, for Get<Volume>.)</p>
 </div>
+<h3 id="api-raycamerapath"><code>ray::CameraPath</code></h3>
+<p>The Camera Path component (in files: CameraPath).</p>
+<div class="decl"><pre><code>int size = 1;</code></pre><p>Size. How big the film is, in pixels. Bigger takes longer and more video memory: 3840 x 2160
+may not fit a card with 8 GB. The last one is upright, for phones.
+One of: 0 1280 x 720, 1 1920 x 1080, 2 2560 x 1440, 3 3840 x 2160, 4 1080 x 1920.</p>
+</div>
+<div class="decl"><pre><code>int frameRate = 1;</code></pre><p>Frame Rate. Pictures a second in the film. 24 looks like cinema, 60 like a game. However
+slowly they're made, it plays at this.
+One of: 0 24, 1 30, 2 60.</p>
+</div>
+<div class="decl"><pre><code>enum class SaveAs : int32_t { Video, Pictures };</code></pre><p>The choices for Save As.</p>
+</div>
+<div class="decl"><pre><code>SaveAs saveAs = SaveAs::Video;</code></pre><p>Save As. Video: one MP4 file, made with the system's own encoder (Windows and Mac). Pictures:
+a folder of numbered PNGs, without any loss, for a video editor; on Linux it's always these.</p>
+</div>
+<div class="decl"><pre><code>enum class Quality : int32_t { AsPlayed, Final };</code></pre><p>The choices for Quality.</p>
+</div>
+<div class="decl"><pre><code>Quality quality = Quality::AsPlayed;</code></pre><p>Quality. As Played: the picture a game shows, denoised. Final: each moment is held still
+while the Reference Path Tracer adds up Samples, with no denoiser, so hair, leaves and
+reflections come out as they are. Far slower: from seconds to minutes a picture. It has no
+depth of field, heat haze or surf spray.</p>
+</div>
+<div class="decl"><pre><code>int samples = 1;</code></pre><p>Samples. Final's light samples for each pixel. Four times as many halve the grain and take
+four times as long. 64 to try a move, 256 for daylight, more for rooms lit through a window,
+mist and glass.
+One of: 0 64, 1 256, 2 1024, 3 4096.</p>
+</div>
+<div class="decl"><pre><code>bool easeEnds = true;</code></pre><p>Ease Ends. The camera starts and stops gently. Off: it's already moving at the first key and
+still moving at the last.</p>
+</div>
+<div class="decl"><pre><code>uint64_t rayObject = 0;</code></pre><p>The engine's: which object these values are (set when it hands them out).</p>
+</div>
+<div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(CameraPath*);</code></pre><p>(The engine's: what CameraPath is, for Get<CameraPath>.)</p>
+</div>
+<h3 id="api-raycamerakey"><code>ray::CameraKey</code></h3>
+<p>The Camera Key component (in files: CameraKey).</p>
+<div class="decl"><pre><code>float seconds = 0.0f;</code></pre><p>Time. When the camera is here, in seconds from the start of the film. Two keys in the same
+place hold it still between them. (0 to 3600)</p>
+</div>
+<div class="decl"><pre><code>float fieldOfView = 50.0f;</code></pre><p>Field of View. How wide it sees, from the top of the picture to the bottom: small is a long
+lens, large a wide one. Different from key to key, it zooms. (5 to 150)</p>
+</div>
+<div class="decl"><pre><code>uint64_t rayObject = 0;</code></pre><p>The engine's: which object these values are (set when it hands them out).</p>
+</div>
+<div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(CameraKey*);</code></pre><p>(The engine's: what CameraKey is, for Get<CameraKey>.)</p>
+</div>
 <h3 id="api-raycollider"><code>ray::Collider</code></h3>
 <p>The Collider component (in files: Collider).</p>
 <div class="decl"><pre><code>enum class Shape : int32_t { Box, Sphere, Capsule, Mesh, Convex };</code></pre><p>The choices for Shape.</p>
@@ -10821,6 +10900,24 @@ put it on the character. The first one that is on counts; with none, the camera 
 <p>What the game looks through while playing: the switched-on one, along its object's forward (+Z). Without one, play keeps the editor's view.</p>
 <table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
 <tr><td>Field Of View</td><td><code>fieldOfView</code></td><td>number</td><td>60 deg</td><td>5 to 150 deg</td><td>How much it sees, top to bottom, in degrees. While playing, the game looks through the switched-on Camera, from this object along its forward (its +Z); put it on the player's head, or on an object that follows them. Without one, play keeps the editor's view.</td></tr>
+</tbody></table>
+<h2 id="components-camera-path">Camera Path</h2>
+<p class="file">In files: <code>CameraPath</code></p>
+<p>A path for the camera, for filming the scene: its children with a Camera Key are the places it goes through. View &gt; Camera Path plays and records it. Nothing in a game reads it.</p>
+<table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
+<tr><td>Size</td><td><code>size</code></td><td>one of: 1280 x 720, 1920 x 1080, 2560 x 1440, 3840 x 2160, 1080 x 1920</td><td>1920 x 1080</td><td></td><td>How big the film is, in pixels. Bigger takes longer and more video memory: 3840 x 2160 may not fit a card with 8 GB. The last one is upright, for phones.</td></tr>
+<tr><td>Frame Rate</td><td><code>frameRate</code></td><td>one of: 24, 30, 60</td><td>30</td><td></td><td>Pictures a second in the film. 24 looks like cinema, 60 like a game. However slowly they're made, it plays at this.</td></tr>
+<tr><td>Save As</td><td><code>saveAs</code></td><td>one of: Video, Pictures</td><td>Video</td><td></td><td>Video: one MP4 file, made with the system's own encoder (Windows and Mac). Pictures: a folder of numbered PNGs, without any loss, for a video editor; on Linux it's always these.</td></tr>
+<tr><td>Quality</td><td><code>quality</code></td><td>one of: As Played, Final</td><td>As Played</td><td></td><td>As Played: the picture a game shows, denoised. Final: each moment is held still while the Reference Path Tracer adds up Samples, with no denoiser, so hair, leaves and reflections come out as they are. Far slower: from seconds to minutes a picture. It has no depth of field, heat haze or surf spray.</td></tr>
+<tr><td>Samples</td><td><code>samples</code></td><td>one of: 64, 256, 1024, 4096</td><td>256</td><td></td><td>Final's light samples for each pixel. Four times as many halve the grain and take four times as long. 64 to try a move, 256 for daylight, more for rooms lit through a window, mist and glass.</td></tr>
+<tr><td>Ease Ends</td><td><code>easeEnds</code></td><td>on or off</td><td>on</td><td></td><td>The camera starts and stops gently. Off: it's already moving at the first key and still moving at the last.</td></tr>
+</tbody></table>
+<h2 id="components-camera-key">Camera Key</h2>
+<p class="file">In files: <code>CameraKey</code></p>
+<p>One place on a Camera Path: where the object is and faces, at a time.</p>
+<table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
+<tr><td>Time</td><td><code>seconds</code></td><td>number</td><td>0 s</td><td>0 to 3600 s</td><td>When the camera is here, in seconds from the start of the film. Two keys in the same place hold it still between them.</td></tr>
+<tr><td>Field of View</td><td><code>fieldOfView</code></td><td>number</td><td>50 deg</td><td>5 to 150 deg</td><td>How wide it sees, from the top of the picture to the bottom: small is a long lens, large a wide one. Different from key to key, it zooms.</td></tr>
 </tbody></table>
 <h2 id="components-animator">Animator</h2>
 <p class="file">In files: <code>Animator</code></p>
@@ -16341,8 +16438,26 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2026-12-29</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: faster (on an RTX 5050 laptop, about 0.8 ms a frame at 1080p Performance and 4 ms at Native), with the same picture.</li>
+</ul>
+<p><strong>2026-12-27</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: the insides of moving shadows are calmer.</li>
+</ul>
+<p><strong>2026-12-26</strong></p>
+<ul>
+<li><strong>RayDenoiser</strong>: on a still view, faint imprints left where an object or a shadow was now clear much sooner, edges included; patches in dim, indirect light no longer jump now and then.</li>
+</ul>
+<p><strong>2026-12-25</strong></p>
+<ul>
+<li><strong>Camera Path</strong>: <strong>Quality</strong> beside Record. <strong>Final</strong> films each picture path traced with no denoiser, held still while up to 4096 samples a pixel add up, for clean hair, leaves, mist and reflections. It takes seconds to minutes a picture. Depth of field, heat haze and the surf's spray aren't in it yet.</li>
+<li><strong>Camera Path</strong>: a game being filmed waits properly between pictures, so code that counts frames rather than time keeps the film's pace.</li>
+</ul>
 <p><strong>2026-12-23</strong></p>
 <ul>
+<li><strong>Camera Path</strong>: film your scene. Lay out a camera move with a few keys (<strong>View &gt; Camera Path</strong>, or <strong>Create &gt; Camera Path</strong>), watch it, then press <strong>Record</strong>: the video plays smoothly however slowly your machine makes it. MP4 on Windows and Mac, numbered pictures on Linux, up to 3840 x 2160 at 24, 30 or 60 a second. It films the scene as you're editing it, or the game while it plays. No sound yet.</li>
 <li><strong>Particles</strong>: fixed emitters using each other's shader settings (size, colour, brightness), or none, so some particles looked wrong or didn't show. It came in with 0.1.10.</li>
 <li><strong>Volumes</strong>: a Volume's glow now lights what's round it, with shadows, flickering and moving as its shader does (<strong>Lights the Scene</strong> turns it off). The shader guide has a flame to paste, with smoke lit from inside.</li>
 <li><strong>Volumes</strong>: a new component, <strong>Volume</strong>: a box of mist, smoke or glow anywhere in the scene, filled by a volume shader and lit and shadowed like everything else (<strong>Create &gt; Volume</strong>). It uses the same shaders as the Fog, with cells down to a couple of centimetres. The shader guide has two to paste: swamp mist and a portal.</li>
@@ -16396,7 +16511,7 @@ that last saved it, as <code>savedWith</code>.</p>
 <li><strong>Graphics settings</strong>: <strong>Light Picking</strong> (2, 4, 8, 16 or 32; 8 by default, the picture as before): how many of the scene's lights each pixel weighs up before it picks one to be lit by. Lower is faster and noisier, and small lights among many can look dimmer; higher is cleaner where there are many lights. In a scene with few lights it may not make any difference. In Edit &gt; Graphics Settings, Build Settings &gt; Graphics, <code>ray::Graphics</code> for a game's code, and the Pause Menu recipe's settings page. Photos use 32.</li>
 <li><strong>Frosted glass</strong>: a lamp or the sky reflected in frosted glass is now blurred by the glass itself, however near or far the things behind the pane are. Before, the reflection was blurred along with whatever showed through the glass, so a lamp's soft reflection had a piece cut out of it wherever something stood just behind the pane. It is a second blur, so frosted glass costs somewhat more; the Stats panel's Frosted glass line shows it. View &gt; Debug &gt; Measurements &gt; Frosted Glass's Reflection Blurred With the Glass brings back the old way, to compare.</li>
 <li><strong>Frosted glass</strong>: something bright in front of frosted glass, such as a lamp hanging before a frosted window, no longer speckles the glass round and below it, shimmering even with the camera still. The blur now takes little from pixels near the glass's edge, which also held a little of the lamp's light. View &gt; Debug &gt; Measurements &gt; Frosted Glass Blurs Its Edges In brings back the old way, and Frosted Glass Not Blurred shows what the blur is given.</li>
-<li><strong>RayDenoiser</strong>: on Linux, RayDenoiser's network can run on AMD cards with matrix units (Radeon RX 7000 and 9000) with Mesa's driver, the one most systems come with. Checked with the driver's own compiler, not on a card: if you have one, please tell us how it goes. Not with AMD's own Vulkan driver (Windows), whose matrices are reported to give wrong results: use DirectX 12 there.</li>
+<li><strong>RayDenoiser</strong>: on Linux, RayDenoiser's network can run on AMD cards with matrix units (Radeon RX 7000 and 9000) with Mesa's driver, the one most systems come with. It has been run on Linux on an AMD card (RX 7000 generation). Not with AMD's own Vulkan driver (Windows), whose matrices are reported to give wrong results: use DirectX 12 there.</li>
 <li><strong>Lighting</strong>: with Vulkan, the shaders and ray tracing pipelines now tell the graphics driver that cut-out leaves carry opacity micromaps, which Vulkan requires. It may make scenes with many leaves cheaper (not yet measured). Starting with <code>--vulkan-undeclared-micromaps</code> leaves it out, to compare.</li>
 <li><strong>RayDenoiser</strong>: the faint rings left in a lamp's smooth falloff are gone. The picture's light reaches its network rounded to 8 bits; a little randomness is now added before the rounding, so the steps average away over frames instead of standing as rings. <code>--raydenoiser-input-dither off</code> brings back the old way, to compare.</li>
 <li><strong>RayDenoiser</strong>: a scene lit by a lamp in the dark no longer turns pink or red at some views. With more than half the picture nearly black, its exposure took the picture for far darker than its lit part and brightened it out of the network's range; now the picture's average brightness sets a floor. Scenes lit throughout don't change. <code>--raydenoiser-exposure-floor 0</code> brings back the old way, to compare.</li>

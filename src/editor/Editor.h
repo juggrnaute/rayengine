@@ -330,6 +330,17 @@ namespace ray
         void DrawBuildSettings();
         void DrawAudioSettings(float labelWidth);   // (Build Settings > Audio: EditorAudioSettings.cpp)
         void DrawMixer();                           // (View > Mixer: EditorMixer.cpp)
+        // View > Camera Path (EditorFilming.cpp): laying a camera move out, watching it and filming it.
+        void DrawCameraPathWindow();
+        void UpdateCameraPath();                    // the marker moved on, the Scene view put there
+        void DrawFilming();
+        void DrawFilmSaid();
+        flecs::entity ShownPath();                  // the path the window shows
+        void NewCameraPath();
+        void AddCameraKey(flecs::entity path, float seconds);   // where the Scene view is
+        void StartFilming(flecs::entity path);
+        void DrawCameraPaths(const ImVec2& origin, const ImVec2& size);   // in the Scene view: each path's line, a small camera a key
+        [[nodiscard]] flecs::entity CameraKeyAt(const ImVec2& origin, const ImVec2& size, const ImVec2& mouse);
         void DrawNavigationWindow();                // (View > Navigation: EditorNavigation.cpp)
         void DrawNavigation(const ImVec2& origin, const ImVec2& size);   // (its mesh over the Scene panel)
         void DrawGameBuild();
@@ -350,6 +361,21 @@ namespace ray
         LicenseReport m_licenseReport;
         void DrawLicenseReport();
         bool m_showMixer = false;   // View > Mixer (sound S3c)
+        bool m_showCameraPath = false;
+        std::string m_pathShownId;      // the path the window shows (its address)
+        float m_pathTime = 0.f;         // the marker, seconds
+        bool m_pathPlaying = false;     // Preview
+        bool m_pathThrough = false;     // the Scene view follows the path
+        std::string m_pathDragged;      // the key being dragged along the strip ("": the marker)
+        bool m_pathDragMoved = false;
+        float m_pathStripSeconds = 2.f; // how much time the strip shows
+        struct FilmSaid                 // the last film's result, shown till the next
+        {
+            std::filesystem::path file;
+            std::string error;
+            uint32_t pictures = 0;
+        };
+        std::optional<FilmSaid> m_filmSaid;
         bool m_showNavigation = false;   // View > Navigation (AI navigation N1): its window, and the mesh drawn while open
         int m_navigationType = 0;        // the agent type whose mesh is drawn
         // Edit > Graphics Settings (2026-11-01; EditorGraphicsSettings.cpp): the denoiser (the

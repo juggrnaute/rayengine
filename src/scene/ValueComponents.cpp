@@ -1477,6 +1477,93 @@ namespace ray
             entity.set<Volume>(volume);
         }
 
+        const ValueType& CameraPathType();
+        const ValueType& CameraKeyType();
+
+        void SetCameraPath(flecs::entity entity, const Json::Value& fields, bool present)
+        {
+            const ValueType& type = CameraPathType();
+            static constexpr uint32_t kSizes[][2] = { { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 3840, 2160 }, { 1080, 1920 } };
+            static constexpr uint32_t kRates[] = { 24, 30, 60 };
+            static constexpr uint32_t kSamples[] = { 64, 256, 1024, 4096 };
+            const int size = std::clamp(ChoiceField(type, fields, "size"), 0, 4);
+            CameraPath path;
+            path.width = kSizes[size][0];
+            path.height = kSizes[size][1];
+            path.frameRate = kRates[std::clamp(ChoiceField(type, fields, "frameRate"), 0, 2)];
+            path.movie = ChoiceField(type, fields, "saveAs") == 0;
+            if (ChoiceField(type, fields, "quality") == 1)
+                path.finalSamples = kSamples[std::clamp(ChoiceField(type, fields, "samples"), 0, 3)];
+            path.easeEnds = ToggleField(type, fields, "easeEnds");
+            path.present = present;
+            entity.set<CameraPath>(path);
+        }
+
+        void SetCameraKey(flecs::entity entity, const Json::Value& fields, bool present)
+        {
+            const ValueType& type = CameraKeyType();
+            CameraKey key;
+            key.seconds = NumberField(type, fields, "seconds");
+            key.fieldOfView = NumberField(type, fields, "fieldOfView");
+            key.present = present;
+            entity.set<CameraKey>(key);
+        }
+
+        const ValueType& CameraPathType()
+        {
+            static const ValueType type = {
+                "CameraPath",
+                "Camera Path",
+                {
+                    { "size", "Size", ValueKind::Choice, { 1.f }, 0.f, 0.f, 0.f, "",
+                        "How big the film is, in pixels. Bigger takes longer and more video memory: 3840 x 2160 may not fit a card with "
+                        "8 GB. The last one is upright, for phones.",
+                        "1280 x 720|1920 x 1080|2560 x 1440|3840 x 2160|1080 x 1920" },
+                    { "frameRate", "Frame Rate", ValueKind::Choice, { 1.f }, 0.f, 0.f, 0.f, "",
+                        "Pictures a second in the film. 24 looks like cinema, 60 like a game. However slowly they're made, it plays at this.",
+                        "24|30|60" },
+                    { "saveAs", "Save As", ValueKind::Choice, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "Video: one MP4 file, made with the system's own encoder (Windows and Mac). Pictures: a folder of numbered PNGs, "
+                        "without any loss, for a video editor; on Linux it's always these.",
+                        "Video|Pictures" },
+                    { "quality", "Quality", ValueKind::Choice, { 0.f }, 0.f, 0.f, 0.f, "",
+                        "As Played: the picture a game shows, denoised. Final: each moment is held still while the Reference Path Tracer adds up "
+                        "Samples, with no denoiser, so hair, leaves and reflections come out as they are. Far slower: from seconds to minutes a "
+                        "picture. It has no depth of field, heat haze or surf spray.",
+                        "As Played|Final" },
+                    { "samples", "Samples", ValueKind::Choice, { 1.f }, 0.f, 0.f, 0.f, "",
+                        "Final's light samples for each pixel. Four times as many halve the grain and take four times as long. 64 to try a move, "
+                        "256 for daylight, more for rooms lit through a window, mist and glass.",
+                        "64|256|1024|4096" },
+                    { "easeEnds", "Ease Ends", ValueKind::Toggle, { 1.f }, 0.f, 1.f, 0.f, "",
+                        "The camera starts and stops gently. Off: it's already moving at the first key and still moving at the last." },
+                },
+                &SetCameraPath,
+                [](flecs::entity entity) { entity.remove<CameraPath>(); },
+                [](flecs::entity entity) { return entity.owns<CameraPath>(); },
+            };
+            return type;
+        }
+
+        const ValueType& CameraKeyType()
+        {
+            static const ValueType type = {
+                "CameraKey",
+                "Camera Key",
+                {
+                    { "seconds", "Time", ValueKind::Number, { 0.f }, 0.f, 3600.f, 0.02f, "%.2f s",
+                        "When the camera is here, in seconds from the start of the film. Two keys in the same place hold it still between them." },
+                    { "fieldOfView", "Field of View", ValueKind::Number, { 50.f }, 5.f, 150.f, 0.1f, "%.1f deg",
+                        "How wide it sees, from the top of the picture to the bottom: small is a long lens, large a wide one. Different from "
+                        "key to key, it zooms." },
+                },
+                &SetCameraKey,
+                [](flecs::entity entity) { entity.remove<CameraKey>(); },
+                [](flecs::entity entity) { return entity.owns<CameraKey>(); },
+            };
+            return type;
+        }
+
         const ValueType& VolumeType()
         {
             static const ValueType type = {
@@ -2381,6 +2468,8 @@ namespace ray
             { "SpotLight", [](flecs::world& w) { return w.component<SpotLight>().id(); } },
             { "Terrain", [](flecs::world& w) { return w.component<Terrain>().id(); } },
             { "ToneMapping", [](flecs::world& w) { return w.component<ToneMapping>().id(); } },
+            { "CameraPath", [](flecs::world& w) { return w.component<CameraPath>().id(); } },
+            { "CameraKey", [](flecs::world& w) { return w.component<CameraKey>().id(); } },
             { "Volume", [](flecs::world& w) { return w.component<Volume>().id(); } },
             { "Vignette", [](flecs::world& w) { return w.component<Vignette>().id(); } },
             { "Water", [](flecs::world& w) { return w.component<Water>().id(); } },
@@ -2415,7 +2504,7 @@ namespace ray
                 CloudsType(), ExposureType(), ToneMappingType(), BloomType(), PostShaderType(), ComputePassType(), SurfaceEffectType(), WhiteBalanceType(), ColourAdjustmentsType(), ChannelMixerType(),
                 LiftGammaGainType(), ShadowsMidtonesHighlightsType(), SplitToningType(), ColourLookupType(), VignetteType(),
                 ChromaticAberrationType(), FilmGrainType(), LensDistortionType(), DepthOfFieldType(), AspectRatioType(), HeatHazeType(), LensFlareType(), WindType(),
-                WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), VolumeType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),
+                WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), VolumeType(), CameraPathType(), CameraKeyType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),
                 SocketType(), ScreenType(), UiRectType(), PanelType(), UiImageType(), LabelType(), ButtonType(), ToggleType(),
                 SliderType(), ProgressBarType(), ScrollViewType(), UiListType(), ListRowType(), UiFollowType(), TextFieldType(),
                 GameCreditsType(), SoundSourceType(), SoundListenerType() };

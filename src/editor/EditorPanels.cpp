@@ -800,6 +800,9 @@ namespace ray
             placement.rotationDegrees = CameraRotationDegrees(view.Forward());
             CreateObject("Camera", "Camera", placement);
         }
+        if (ImGui::MenuItem("Camera Path"))
+            NewCameraPath();
+        ImGui::SetItemTooltip("A path for the camera, to film the scene (View > Camera Path opens with it): its first key is where the Scene view is.");
         // (Sound S3c; 2026-11-17: "add-> sound source to the hierarchy menu".)
         if (ImGui::MenuItem("Sound Source"))
             CreateObject("SoundSource", "Sound Source");

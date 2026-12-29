@@ -27,7 +27,7 @@ namespace ray
     std::string AddComponentGroupOf(const std::string& type)
     {
         static const std::unordered_map<std::string, std::string> groups = {
-            { "StaticMesh", "Rendering" }, { "MaterialSlots", "Rendering" }, { "Camera", "Rendering" },
+            { "StaticMesh", "Rendering" }, { "MaterialSlots", "Rendering" }, { "Camera", "Rendering" }, { "CameraPath", "Rendering" }, { "CameraKey", "Rendering" },
             { "DirectionalLight", "Lights" }, { "PointLight", "Lights" }, { "SpotLight", "Lights" },
             { "Sky", "Atmosphere" }, { "Clouds", "Atmosphere" }, { "HeightFog", "Atmosphere" }, { "Wind", "Atmosphere" },
             { "Water", "Environment" }, { "Terrain", "Environment" },
@@ -99,6 +99,8 @@ namespace ray
             { "Character", "Character" },                  // physics PH5
             { "NavAgent", "Nav Agent" },                   // navigation N3 (2026-11-24)
             { "Camera", "Camera" },
+            { "CameraPath", "Camera Path" },               // filming (docs/plans/video.md, 2026-12-23)
+            { "CameraKey", "Camera Key" },
             { "Animator", "Animator" },                    // animation A2 (2026-10-28)
             { "Socket", "Socket" },                        // animation A4
             { "Screen", "Screen" },                        // game UI U1 (docs/plans/ui.md)

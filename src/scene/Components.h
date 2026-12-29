@@ -576,6 +576,24 @@ namespace ray
         bool present = true;                             // false: an instance removed its prefab's
     };
 
+    // A camera's path for filming (docs/plans/video.md): its children with a Camera Key are the places it goes through (scene/CameraPaths).
+    // The editor's: nothing in a game reads it.
+    struct CameraPath
+    {
+        uint32_t width = 1920, height = 1080;            // the film's size
+        uint32_t frameRate = 30;
+        bool movie = true;                               // an MP4; false: numbered pictures
+        uint32_t finalSamples = 0;                       // Final quality: the Reference's samples a pixel; 0: as played
+        bool easeEnds = true;                            // it starts and stops gently
+        bool present = true;
+    };
+    struct CameraKey
+    {
+        float seconds = 0.f;                             // when the camera is here
+        float fieldOfView = 50.f;                        // vertical, degrees
+        bool present = true;
+    };
+
     struct Decal
     {
         Guid material;                              // a material on a Decal shader (none: not drawn)

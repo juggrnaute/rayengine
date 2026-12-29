@@ -15,7 +15,21 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2026-12-29**
+- **RayDenoiser**: faster (on an RTX 5050 laptop, about 0.8 ms a frame at 1080p Performance and 4 ms at Native), with the same picture.
+
+**2026-12-27**
+- **RayDenoiser**: the insides of moving shadows are calmer.
+
+**2026-12-26**
+- **RayDenoiser**: on a still view, faint imprints left where an object or a shadow was now clear much sooner, edges included; patches in dim, indirect light no longer jump now and then.
+
+**2026-12-25**
+- **Camera Path**: **Quality** beside Record. **Final** films each picture path traced with no denoiser, held still while up to 4096 samples a pixel add up, for clean hair, leaves, mist and reflections. It takes seconds to minutes a picture. Depth of field, heat haze and the surf's spray aren't in it yet.
+- **Camera Path**: a game being filmed waits properly between pictures, so code that counts frames rather than time keeps the film's pace.
+
 **2026-12-23**
+- **Camera Path**: film your scene. Lay out a camera move with a few keys (**View > Camera Path**, or **Create > Camera Path**), watch it, then press **Record**: the video plays smoothly however slowly your machine makes it. MP4 on Windows and Mac, numbered pictures on Linux, up to 3840 x 2160 at 24, 30 or 60 a second. It films the scene as you're editing it, or the game while it plays. No sound yet.
 - **Particles**: fixed emitters using each other's shader settings (size, colour, brightness), or none, so some particles looked wrong or didn't show. It came in with 0.1.10.
 - **Volumes**: a Volume's glow now lights what's round it, with shadows, flickering and moving as its shader does (**Lights the Scene** turns it off). The shader guide has a flame to paste, with smoke lit from inside.
 - **Volumes**: a new component, **Volume**: a box of mist, smoke or glow anywhere in the scene, filled by a volume shader and lit and shadowed like everything else (**Create > Volume**). It uses the same shaders as the Fog, with cells down to a couple of centimetres. The shader guide has two to paste: swamp mist and a portal.
@@ -66,7 +80,7 @@ that last saved it, as `savedWith`.
 - **Graphics settings**: **Light Picking** (2, 4, 8, 16 or 32; 8 by default, the picture as before): how many of the scene's lights each pixel weighs up before it picks one to be lit by. Lower is faster and noisier, and small lights among many can look dimmer; higher is cleaner where there are many lights. In a scene with few lights it may not make any difference. In Edit > Graphics Settings, Build Settings > Graphics, `ray::Graphics` for a game's code, and the Pause Menu recipe's settings page. Photos use 32.
 - **Frosted glass**: a lamp or the sky reflected in frosted glass is now blurred by the glass itself, however near or far the things behind the pane are. Before, the reflection was blurred along with whatever showed through the glass, so a lamp's soft reflection had a piece cut out of it wherever something stood just behind the pane. It is a second blur, so frosted glass costs somewhat more; the Stats panel's Frosted glass line shows it. View > Debug > Measurements > Frosted Glass's Reflection Blurred With the Glass brings back the old way, to compare.
 - **Frosted glass**: something bright in front of frosted glass, such as a lamp hanging before a frosted window, no longer speckles the glass round and below it, shimmering even with the camera still. The blur now takes little from pixels near the glass's edge, which also held a little of the lamp's light. View > Debug > Measurements > Frosted Glass Blurs Its Edges In brings back the old way, and Frosted Glass Not Blurred shows what the blur is given.
-- **RayDenoiser**: on Linux, RayDenoiser's network can run on AMD cards with matrix units (Radeon RX 7000 and 9000) with Mesa's driver, the one most systems come with. Checked with the driver's own compiler, not on a card: if you have one, please tell us how it goes. Not with AMD's own Vulkan driver (Windows), whose matrices are reported to give wrong results: use DirectX 12 there.
+- **RayDenoiser**: on Linux, RayDenoiser's network can run on AMD cards with matrix units (Radeon RX 7000 and 9000) with Mesa's driver, the one most systems come with. It has been run on Linux on an AMD card (RX 7000 generation). Not with AMD's own Vulkan driver (Windows), whose matrices are reported to give wrong results: use DirectX 12 there.
 - **Lighting**: with Vulkan, the shaders and ray tracing pipelines now tell the graphics driver that cut-out leaves carry opacity micromaps, which Vulkan requires. It may make scenes with many leaves cheaper (not yet measured). Starting with `--vulkan-undeclared-micromaps` leaves it out, to compare.
 - **RayDenoiser**: the faint rings left in a lamp's smooth falloff are gone. The picture's light reaches its network rounded to 8 bits; a little randomness is now added before the rounding, so the steps average away over frames instead of standing as rings. `--raydenoiser-input-dither off` brings back the old way, to compare.
 - **RayDenoiser**: a scene lit by a lamp in the dark no longer turns pink or red at some views. With more than half the picture nearly black, its exposure took the picture for far darker than its lit part and brightened it out of the network's range; now the picture's average brightness sets a floor. Scenes lit throughout don't change. `--raydenoiser-exposure-floor 0` brings back the old way, to compare.

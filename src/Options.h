@@ -149,6 +149,7 @@ namespace ray
         bool rayDenoiserJoinedInput = false;   // --raydenoiser-joined-input: the input rounded at the joining layer's step
         // RayDenoiser checked against PyTorch (docs/plans/raydenoiser-engine.md, steps 2 and 3): its weights file (.rdnn)
         // and a frame (.rdin) or a clip (.rdclip) with PyTorch's results, from tools/denoiser/export_engine.py.
+        bool rayDenoiserKernels = false;          // --raydenoiser-kernels: time the network's kernels and quit (RunRayDenoiserKernels)
         std::string rayDenoiserCheckNetwork;
         std::string rayDenoiserCheckFrame;
     };

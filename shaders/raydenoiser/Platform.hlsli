@@ -123,6 +123,16 @@ void RayTileStoreShared(TileSum sum, RaySharedPointer<Element> at, uint stride)
     RaySpvStoreShared(at, sum.m, kRaySpvRowMajor, stride, RAY_SPV_SHARED_STORE, kRaySpvScopeWorkgroup);
 }
 
+// One of the sums this thread holds, by its index among them; a tile of sums from groupshared memory (Elements.hlsl).
+[[vk::ext_instruction(/* OpCompositeExtract */ 81)]] int RaySpvElement(RayTileSum tile, [[vk::ext_literal]] uint index);
+template <class Element>
+TileSum RayTileLoadSum(RaySharedPointer<Element> at, uint stride)
+{
+    TileSum r;
+    r.m = RaySpvLoadShared<RayTileSum>(at, kRaySpvRowMajor, stride, RAY_SPV_SHARED_LOAD, kRaySpvScopeWorkgroup);
+    return r;
+}
+
 // sum + a x b.
 TileSum TileMultiplyAdd(TileA a, TileB b, TileSum sum)
 {
@@ -139,6 +149,11 @@ TileSum TileMultiplyAdd(TileA a, TileB b, TileSum sum)
 // The sum into groupshared memory: `at` and `stride` in its elements.
 #define TILE_STORE(sum, spill, at, stride) RayTileStoreShared(sum, RaySharedAddress(spill[at]), stride)
 #define TILE_ADD(sum, a, b) sum = TileMultiplyAdd(a, b, sum)
+// The k-th (a constant) of the sums this thread holds, how many it holds, and a tile of them from groupshared memory (int sums only).
+// (The length isn't asked on Vulkan yet, and the engine doesn't use these there.)
+#define TILE_GET(sum, k) RaySpvElement(sum.m, k)
+#define TILE_LENGTH(sum) 8
+#define TILE_LOAD_SUM(numbers, at, stride) RayTileLoadSum(RaySharedAddress(numbers[at]), stride)
 // The weights' buffer as a tile load reads it (a ByteAddressBuffer underneath either way).
 #define TILE_WEIGHTS StructuredBuffer<uint>
 
@@ -155,6 +170,9 @@ typedef Matrix<RAY_TILE_SUM_DX, RAY_TILE_M, RAY_TILE_N, MatrixUse::Accumulator, 
 #define TILE_LOAD_B(buffer, byteAt, byteStride) TileB::Load(buffer, byteAt, byteStride, MatrixLayout::RowMajor)
 #define TILE_STORE(sum, spill, at, stride) sum.Store(spill, at, stride, MatrixLayout::RowMajor)
 #define TILE_ADD(sum, a, b) sum.MultiplyAccumulate(a, b)
+#define TILE_GET(sum, k) sum.Get(k)
+#define TILE_LENGTH(sum) sum.Length()
+#define TILE_LOAD_SUM(numbers, at, stride) TileSum::Load(numbers, at, stride, MatrixLayout::RowMajor)
 #define TILE_WEIGHTS ByteAddressBuffer
 
 #endif

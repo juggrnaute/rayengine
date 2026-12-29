@@ -42,7 +42,7 @@ namespace ray
     Icon ComponentIcon(const std::string& type)
     {
         static const std::unordered_map<std::string, Icon> icons = {
-            { "StaticMesh", Icon::Mesh }, { "Camera", Icon::Camera },
+            { "StaticMesh", Icon::Mesh }, { "Camera", Icon::Camera }, { "CameraPath", Icon::Camera }, { "CameraKey", Icon::Camera },
             { "DirectionalLight", Icon::Sun }, { "PointLight", Icon::Lightbulb }, { "SpotLight", Icon::Flashlight },
             { "Water", Icon::Water }, { "Terrain", Icon::Terrain },
             { "ParticleEmitter", Icon::Particles }, { "Decal", Icon::Decal }, { "Volume", Icon::Sky }, { "MaterialPreview", Icon::Material },

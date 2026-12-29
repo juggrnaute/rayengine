@@ -28,6 +28,7 @@
 #include "audio/SoundSystem.h"
 #include "Options.h"
 #include "ProjectContent.h"
+#include "scene/CameraPaths.h"
 #include "scene/Animation.h"
 #include "assets/SurfaceShaders.h"
 #include "render/SceneUpload.h"
@@ -157,6 +158,46 @@ namespace ray
             std::string error;
         };
         std::optional<PhotoResult> TakePhotoResult() { return std::exchange(m_photoResult, std::nullopt); }
+
+        // ---- Filming (View > Camera Path; docs/plans/video.md, ViewerRecording.cpp) ----
+        // The Scene view along a path: put there now, with its lens. Asked each frame while the view follows one. False if the view was
+        // moved since (then it's the editor's again, where it was moved to, with its own lens).
+        bool ShowPathView(const PathView& view);
+        // Back to the view as it was before.
+        void LeavePathView();
+        [[nodiscard]] bool ShowingPathView() const { return m_pathShown.has_value(); }
+        // Films a path: one picture after another, each 1/frameRate s of the scene's time after the last however long it takes to
+        // make, at the size asked for, with the graphics settings as they are. Playing or not: while playing, the game runs at the film's
+        // time too. False with `error`.
+        struct RecordingAsk
+        {
+            std::vector<PathKey> keys;
+            bool easeEnds = true;
+            uint32_t width = 1920, height = 1080, frameRate = 30;
+            bool movie = true;
+            uint32_t finalSamples = 0;   // each picture held still for this many of the Reference's samples a pixel; 0: as played
+            std::string name;   // the file's, before the date
+        };
+        bool StartRecording(RecordingAsk ask, std::string& error);
+        // Ends it now, keeping what has been filmed.
+        void StopRecording();
+        [[nodiscard]] bool Recording() const { return m_recording != nullptr; }
+        struct RecordingProgress
+        {
+            uint32_t made = 0, total = 0;
+            float secondsLeft = -1.f;   // (-1: not known yet)
+            uint32_t samples = 0, samplesWanted = 0;   // Final: this picture's so far (0 wanted: as played, or still settling)
+        };
+        [[nodiscard]] RecordingProgress RecordingSoFar() const;
+        // The last one's result, once: its file (or folder), or `error`; `pictures` how many were made.
+        struct RecordingResult
+        {
+            std::filesystem::path file;
+            std::string error;
+            uint32_t pictures = 0;
+            bool stopped = false;
+        };
+        std::optional<RecordingResult> TakeRecordingResult() { return std::exchange(m_recordingResult, std::nullopt); }
 
         // Renderer settings (the editor's View menu and keys).
         void SetRenderMode(RenderMode mode);
@@ -337,7 +378,8 @@ namespace ray
         // The editor's Scene panel: the size to render at (in pixels), and the texture it shows. The
         // texture only grows, so dragging a panel edge doesn't reallocate it every frame: show the
         // part ViewportUv() gives (0,0 to that corner).
-        void SetViewportSize(const donut::math::uint2& size) { m_viewportSize = size; }
+        // (While filming, the film's size stays: the panel shows it smaller.)
+        void SetViewportSize(const donut::math::uint2& size) { if (!m_recording) m_viewportSize = size; }
         [[nodiscard]] donut::math::uint2 ViewportSize() const { return m_viewportSize; }
         [[nodiscard]] nvrhi::ITexture* ViewportTexture() const { return m_viewportTexture; }
         [[nodiscard]] donut::math::float2 ViewportUv() const;
@@ -596,10 +638,35 @@ namespace ray
             float seconds = 0.f;
         };
         std::optional<PhotoState> m_photo;
+        struct RecordingState;   // (ViewerRecording.cpp)
+        std::shared_ptr<RecordingState> m_recording;
+        std::optional<RecordingResult> m_recordingResult;
+        // The last picture saved, the next moment set up: how much of the scene's time passes before it (0: wait).
+        float UpdateRecording();
+        void PlaceRecordingCamera();
+        // Final: a frame of the Reference added to the moment's picture. True when it has all its samples.
+        bool CountFinalSamples();
+        // Whether the picture being filmed is still adding up (Final).
+        [[nodiscard]] bool FilmingFinal() const;
+        [[nodiscard]] uint32_t FilmFrameRate() const;
+        bool m_filmHeld = false;   // filming, and no time passes this frame: the same moment again
+        void EndRecording(const std::string& error, bool stopped);
+        // The picture shown last, read back: `use(pixels, width, height, bytes a row)`.
+        bool ReadPicture(const std::function<bool(const uint8_t*, uint32_t, uint32_t, size_t)>& use, std::string& error);
+        struct PathShown
+        {
+            EditorCamera before;       // the view's own, to go back to
+            float fovBefore = 50.f;
+            donut::math::float3 eye, forward;   // as put there last: moved since, it's the editor's again
+        };
+        std::optional<PathShown> m_pathShown;
+        void PlaceView(const PathView& view);
+        bool m_viewportShrink = false;   // a film's bigger picture to be let go
+        void SetViewLens(float fovDegrees);
         std::optional<PhotoResult> m_photoResult;
         void UpdatePhoto(float elapsedSeconds);
-        // The game held: the player's window has lost the focus, or a photo is settling.
-        [[nodiscard]] bool GameHeld() const { return m_gamePaused || m_photo.has_value(); }
+        // The game held: the player's window has lost the focus, a photo is settling, or a film's moment is held.
+        [[nodiscard]] bool GameHeld() const { return m_gamePaused || m_photo.has_value() || m_filmHeld; }
         bool m_playerChoseGraphics = false;
         RenderMode m_modeBeforeGame = RenderMode::RealTime;
         uint32_t m_textureQuality = 0;              // the game's Texture Quality (GameGraphics)

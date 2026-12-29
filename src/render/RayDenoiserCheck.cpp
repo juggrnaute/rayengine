@@ -3,6 +3,7 @@
 
 #include "render/RayDenoiserCheck.h"
 
+#include "ProgramFolder.h"
 #include "Viewer.h"
 #include "capture/CaptureFile.h"
 #include "render/RayDenoiserNetwork.h"
@@ -327,5 +328,159 @@ namespace ray
                          d.notNumbers ? ", and some not numbers" : "",
                          d.Matches() ? "the engine's network matches" : "MISMATCH");
         return d.Matches();
+    }
+
+    bool RunRayDenoiserKernels(Viewer& viewer, const std::string& networkPath)
+    {
+        using Kernel = RayDenoiserNetwork::Kernel;
+        nvrhi::IDevice* device = viewer.GetDevice();
+        const RayDenoiserSupport support = QueryRayDenoiserSupport(device);
+        if (!support.CanRun() || !support.int8)
+        {
+            donut::log::error("RayDenoiser kernels: %s.", support.CanRun() ? "this driver has no 8-bit matrices" : support.Describe().c_str());
+            return false;
+        }
+        const std::string path = networkPath.empty() ? (ResourceFolder() / "raydenoiser.rdnn").string() : networkPath;
+        RayDenoiserFile file;
+        std::string why = ParseRayDenoiserFile(ReadAll(path), file);
+        RayDenoiserNetwork network;
+        if (why.empty())
+            why = network.Load(device, *viewer.GetShaderFactory(), file, support.int8K);
+        if (why.empty() && !network.FastKernelReady())
+            why = "the faster kernel didn't load";
+        if (!why.empty())
+        {
+            donut::log::error("RayDenoiser kernels: %s: %s.", path.c_str(), why.c_str());
+            return false;
+        }
+
+        // (The older one first: the others' outputs are compared with its.)
+        constexpr Kernel kOrder[] = { Kernel::Older, Kernel::Rows8, Kernel::Rows4, Kernel::Rows8Wide, Kernel::PerLayer,
+                                      Kernel::Rows8Registers, Kernel::Rows4Registers, Kernel::Rows8WideRegisters };
+        constexpr int kKernels = int(Kernel::Count), kRounds = 24;
+        static_assert(std::size(kOrder) == size_t(Kernel::Count));
+        bool same = true;
+        const uint32_t sizes[2][2] = { { 960, 544 }, { 1920, 1088 } };   // (Performance and Native at 1080p)
+        for (const auto& size : sizes)
+        {
+            network.SetSize(size[0], size[1]);
+            const size_t values = size_t(network.Pitch(0)) * network.Height() * network.InputPadded();
+            std::vector<uint16_t> input(values);
+            uint32_t seed = 1;
+            for (uint16_t& v : input)   // (0 to 1, mostly dark, as the network's input is)
+            {
+                seed = seed * 1664525u + 1013904223u;
+                const float r = float(seed >> 8) / float(1u << 24);
+                v = CaptureFloatToHalf(r * r);
+            }
+            const uint64_t outBytes = uint64_t(network.Pitch(0)) * network.Height() * network.OutputPadded() * 2;
+            nvrhi::BufferHandle back = Readback(device, outBytes, "RayDenoiser kernels readback");
+            nvrhi::TimerQueryHandle timer = device->createTimerQuery();
+            std::vector<nvrhi::TimerQueryHandle> layerTimers;
+            for (size_t l = 0; l < file.layers.size(); ++l)
+                layerTimers.push_back(device->createTimerQuery());
+            {
+                nvrhi::CommandListHandle list = device->createCommandList();
+                list->open();
+                list->writeBuffer(network.Input(), input.data(), input.size() * 2);
+                list->close();
+                device->executeCommandList(list);
+                device->waitForIdle();
+            }
+            std::vector<float> whole[kKernels];
+            std::vector<std::vector<float>> byLayer[kKernels];
+            std::vector<uint8_t> expected;
+            size_t differing[kKernels] = {};
+            double largest[kKernels] = {}, summed[kKernels] = {}, typical = 0.0;   // (how far apart, and the values' own size)
+            // (The kernels in turn, round after round, so a card warming up or slowing down reaches each alike; every other round layer by
+            // layer, as the timers between the layers cost a little.)
+            for (int round = -2; round < kRounds; ++round)
+                for (int k = 0; k < kKernels; ++k)
+                {
+                    if (!network.KernelReady(kOrder[k]))
+                        continue;
+                    network.SetKernel(kOrder[k]);
+                    if (byLayer[k].empty())
+                        byLayer[k].resize(file.layers.size());
+                    const bool layers = (round & 1) != 0;
+                    nvrhi::CommandListHandle list = device->createCommandList();
+                    list->open();
+                    list->beginTimerQuery(timer);
+                    network.Run(list, layers ? &layerTimers : nullptr);
+                    list->endTimerQuery(timer);
+                    if (round == -2)
+                        list->copyBuffer(back, 0, network.Output(), 0, outBytes);
+                    list->close();
+                    device->executeCommandList(list);
+                    device->waitForIdle();
+                    device->runGarbageCollection();
+                    if (round == -2)
+                    {
+                        const uint8_t* got = static_cast<const uint8_t*>(device->mapBuffer(back, nvrhi::CpuAccessMode::Read));
+                        if (k == 0)
+                            expected.assign(got, got + outBytes);
+                        for (uint64_t b = 0; b < outBytes; b += 2)
+                        {
+                            uint16_t now, before;
+                            std::memcpy(&now, got + b, 2);
+                            std::memcpy(&before, expected.data() + b, 2);
+                            if (k == 0)
+                                typical += std::fabs(double(CaptureHalfToFloat(now))) / double(outBytes / 2);
+                            if (now == before)
+                                continue;
+                            const double apart = std::fabs(double(CaptureHalfToFloat(now)) - double(CaptureHalfToFloat(before)));
+                            ++differing[k];
+                            largest[k] = std::max(largest[k], apart);
+                            summed[k] += apart;
+                        }
+                        device->unmapBuffer(back);
+                    }
+                    if (round < 0)
+                        continue;
+                    if (!layers)
+                        whole[k].push_back(device->getTimerQueryTime(timer) * 1000.f);
+                    for (size_t l = 0; layers && l < layerTimers.size(); ++l)
+                        byLayer[k][l].push_back(device->getTimerQueryTime(layerTimers[l]) * 1000.f);
+                }
+            auto median = [](std::vector<float> v) {
+                std::sort(v.begin(), v.end());
+                return v.empty() ? 0.f : v[v.size() / 2];
+            };
+            donut::log::info("RayDenoiser kernels: %u x %u (median of %d):", size[0], size[1], kRounds / 2);
+            const float older = median(whole[0]);
+            for (int k = 0; k < kKernels; ++k)
+            {
+                if (!network.KernelReady(kOrder[k]))
+                {
+                    donut::log::info("RayDenoiser kernels:   %-33s can't run here (why: above, at the start)", RayDenoiserNetwork::KernelName(kOrder[k]));
+                    continue;
+                }
+                const float ms = median(whole[k]);
+                char outputs[192] = "";
+                if (k > 0 && differing[k])
+                    std::snprintf(outputs, sizeof(outputs), "; OUTPUT DIFFERS in %zu of %zu values, by %.5f on average and %.5f at most (a value: %.3f)",
+                                  differing[k], size_t(outBytes / 2), summed[k] / double(differing[k]), largest[k], typical);
+                else if (k > 0)
+                    std::snprintf(outputs, sizeof(outputs), "; the same output");
+                donut::log::info("RayDenoiser kernels:   %-33s %7.3f ms  %+5.1f%%%s", RayDenoiserNetwork::KernelName(kOrder[k]), ms,
+                                 older > 0.f ? (ms / older - 1.f) * 100.f : 0.f, outputs);
+                same = same && differing[k] == 0;
+            }
+            for (size_t l = 0; l < file.layers.size(); ++l)
+            {
+                // (The columns in the order of the lines above.)
+                std::string times;
+                for (int k = 0; k < kKernels; ++k)
+                {
+                    char one[24];
+                    std::snprintf(one, sizeof(one), "  %.3f", byLayer[k].empty() ? 0.f : median(byLayer[k][l]));
+                    times += one;
+                }
+                donut::log::info("RayDenoiser kernels:   %-11s 1/%-2u %3u -> %3u%s ms", file.layers[l].name.c_str(), 1u << file.layers[l].level,
+                                 file.layers[l].InPadded(), file.layers[l].outPadded, times.c_str());
+            }
+        }
+        donut::log::info("RayDenoiser kernels: %s.", same ? "every kernel makes the same output" : "AN OUTPUT DIFFERS");
+        return same;
     }
 }

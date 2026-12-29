@@ -205,4 +205,10 @@ namespace ray
     }
     [[nodiscard]] constexpr uint32_t RayDenoiserTestsWord(uint64_t checks) { return uint32_t(checks); }
     [[nodiscard]] constexpr uint32_t RayDenoiserCasterBits(uint64_t checks) { return uint32_t((checks >> 32) & 15u) << 26; }
+    // Bits 36 and 37: the summed surprise beside the short average (0 quick, the default; 1 calm; 3 off), in MemoryStride's bits 30
+    // and 31 (Frame.hlsl's SurpriseRule).
+    [[nodiscard]] constexpr uint32_t RayDenoiserSurpriseBits(uint64_t checks) { return uint32_t((checks >> 36) & 3u) << 30; }
+    // Bits 38 and 39: how much the inside of a moving shadow keeps (0: 8 frames, the default; 1: 4; 2: 16; 3: the rule's half a frame), in View's
+    // bits 16 and 17 (Frame.hlsl's InsideFrames).
+    [[nodiscard]] constexpr uint32_t RayDenoiserInsideBits(uint64_t checks) { return uint32_t((checks >> 38) & 3u) << 16; }
 }

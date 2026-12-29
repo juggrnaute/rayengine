@@ -266,6 +266,7 @@ namespace ray
             lightCount = 0;
             localLightCount = 0;
         }
+        const uint32_t addedBefore = m_accumulatedFrames;   // (KeepAdding: what follows doesn't start it over)
         // New fog settings, or a different set of lights for it: the picture starts over.
         if (std::memcmp(&settings.fog, &m_lastFog, sizeof(m_lastFog)) != 0 || lightCount != m_lastLightCount
             || std::memcmp(&settings.sun, &m_lastSun, sizeof(m_lastSun)) != 0
@@ -369,6 +370,9 @@ namespace ray
             m_boundVolumeGlow = volumeGlow;
             m_accumulatedFrames = 0;
         }
+
+        if (m_keepAdding)
+            m_accumulatedFrames = addedBefore;
 
         const float aspect = float(m_width) / float(m_height);
         const float tanHalfFov = tanf(radians(settings.verticalFovDegrees) * 0.5f);

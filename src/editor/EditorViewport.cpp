@@ -258,8 +258,16 @@ namespace ray
         if (nvrhi::ITexture* texture = m_viewer.ViewportTexture())
         {
             const float2 uv = m_viewer.ViewportUv();
-            drawList->AddImage(ImTextureRef(ImTextureID(reinterpret_cast<uintptr_t>(texture))), origin,
-                ImVec2(origin.x + size.x, origin.y + size.y), ImVec2(0.f, 0.f), ImVec2(uv.x, uv.y));
+            // (Filming: the film's own shape, as big as fits.)
+            ImVec2 from = origin, to(origin.x + size.x, origin.y + size.y);
+            if (m_viewer.Recording())
+            {
+                const float2 film(m_viewer.ViewportSize());
+                const float scale = std::min(size.x / std::max(film.x, 1.f), size.y / std::max(film.y, 1.f));
+                from = ImVec2(origin.x + 0.5f * (size.x - film.x * scale), origin.y + 0.5f * (size.y - film.y * scale));
+                to = ImVec2(from.x + film.x * scale, from.y + film.y * scale);
+            }
+            drawList->AddImage(ImTextureRef(ImTextureID(reinterpret_cast<uintptr_t>(texture))), from, to, ImVec2(0.f, 0.f), ImVec2(uv.x, uv.y));
             // The scene's Aspect Ratio: its bars over the picture (the game draws only what's between),
             // dimmed while editing so what's under them can still be worked on, black while playing.
             if (m_viewer.PictureAspect() > 0.f && size.x >= 1.f && size.y >= 1.f)
@@ -285,14 +293,15 @@ namespace ray
         {
             DrawVolumes(origin, size);
             DrawColliders(origin, size);
+            DrawCameraPaths(origin, size);
         }
         else
         {
             m_viewer.SetColliderOutlined({});
             DrawGameDebug(origin, size);
         }
-        if (m_viewer.TakingPhoto())
-            m_drag = Drag::None;   // (a photo settling: the view held still, nothing moved or picked)
+        if (m_viewer.TakingPhoto() || m_viewer.Recording())
+            m_drag = Drag::None;   // (a photo settling, or a film: the view is the camera's, nothing moved or picked)
         else if (m_playing || m_flyTool)
         {
             UpdateFlying(origin, size);
@@ -610,7 +619,9 @@ namespace ray
             {
                 // A click: pick what's under the cursor.
                 // (A Volume's edge first: nothing else shows where its box is.)
-                if (const flecs::entity volume = VolumeEdgeAt(origin, size, m_clickStart))
+                if (const flecs::entity key = CameraKeyAt(origin, size, m_clickStart))
+                    SelectClicked(key);
+                else if (const flecs::entity volume = VolumeEdgeAt(origin, size, m_clickStart))
                     SelectClicked(volume);
                 else
                 {

@@ -45,6 +45,7 @@ that are hard to reverse are in `docs/decisions/`.
   commands. Every editor change is a `Command` (undo, redo, later the MCP server); commands name
   instances by scene ID. Camera, commands and console are GPU-free and tested.
 - `src/stats/` profiler (CPU and GPU timings), memory readouts, the Stats panel.
+- `src/video/` writing films (PNGs, or MP4s by the system's encoder); `src/ViewerRecording.cpp` films a camera path.
 - `src/capture/` the training-data capture's file and runs (`docs/capture.md`); `tools/capture` reads and scores the files (Python).
 - `src/agents/` the editor's MCP server: protocol, HTTP, tools (no GPU, tested).
 - `src/player/` RayPlayer, the game without the editor: the splash, the game's input (no menus of its own: the game's code makes its UI, `ray::Graphics`, `ray::Game::Quit`). Shares everything outside `src/editor/` (and the MCP server) with the editor through the `RayEngineCore` object library (`src/CMakeLists.txt`).

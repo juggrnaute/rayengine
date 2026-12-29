@@ -303,16 +303,20 @@ namespace ray
                                                              "that off: changes of light take a second or two to settle on a "
                                                              "still view. To compare.");
                     {
-                        // (The short average's length and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
+                        // (The short average's rule and band while they're tuned: Tests' bits 28 to 31, Frame.hlsl.)
                         int frames = int((tests >> 28) & 3u), band = int((tests >> 30) & 3u);
-                        if (ImGui::Combo("Short average's length", &frames, "2 frames\0008 frames\0004 frames\00016 frames\0"))
+                        if (ImGui::Combo("Short average", &frames, "8 frames, noise over 32\0002 frames (2026-12-20)\0008 frames (before that)\0004 frames\0"))
                         {
                             tests = (tests & ~(uint64_t(3) << 28)) | (uint64_t(frames) << 28);
                             changed = true;
                         }
-                        ImGui::SetItemTooltip("How many frames the short average covers. Shorter: changes of light and moving "
-                                              "shadows settle faster and blur less, and a still view may show more grain.");
-                        if (ImGui::Combo("Short average's band", &band, "2 wobbles\0000.5 wobble\0001 wobble\000None\0"))
+                        ImGui::SetItemTooltip("How many frames the short average covers, and how a pixel's usual noise is measured. "
+                                              "The first, the default: 8 frames, against the noise of the last 32. The others measure "
+                                              "the noise over the short average's own frames, as before 2026-12-25: at 2 frames "
+                                              "shadows clear fast and patches of a still view in bounce light may jump; at 8 it's calm "
+                                              "and shadows linger. To compare, with the summed surprise below off: with it on, the "
+                                              "first is used whatever is picked.");
+                        if (ImGui::Combo("Short average's band", &band, "Its own\0000.5 wobble\0001 wobble\0002 wobbles\0"))
                         {
                             tests = (tests & ~(uint64_t(3) << 30)) | (uint64_t(band) << 30);
                             changed = true;
@@ -320,6 +324,43 @@ namespace ray
                         ImGui::SetItemTooltip("How far the long average may sit from the short one before less of it is kept, in "
                                               "the estimate's own frame-to-frame wobbles. Narrower: less lag left, more grain on "
                                               "a still view.");
+                        // (The summed surprise beside it, to look at: bits 36 and 37, Frame.hlsl's SurpriseRule.)
+                        const int kept = int((tests >> 36) & 3u);   // (0 and 2 quick, 1 calm, 3 off)
+                        int surprise = kept == 1 ? 1 : kept == 3 ? 2 : 0;
+                        if (ImGui::Combo("Check: summed surprise", &surprise, "Quick\0Calm\0Off (the short average alone)\0"))
+                        {
+                            tests = (tests & ~(uint64_t(3) << 36)) | (uint64_t(surprise == 2 ? 3 : surprise) << 36);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("Added to the short average, for changes of light on a still view too faint for it to "
+                                              "catch. Each frame it notes how far the new light lands from what it expected, "
+                                              "against the pixel's usual noise, and adds that up: noise cancels out, a change keeps "
+                                              "growing until the old light is let go. Faint changes should clear sooner. Calm: slower to "
+                                              "let go, less likely to jump. Quick, the default: the reverse. Only on pixels that aren't moving. "
+                                              "Where history is trusted, with the still count shown: orange where it let go. To compare.");
+                        // (The inside of a moving shadow: bits 38 and 39, Frame.hlsl's InsideFrames.)
+                        int insideKeeps = int((tests >> 38) & 3u);
+                        if (ImGui::Combo("Check: inside moving shadows", &insideKeeps, "8 frames\0004 frames\00016 frames\0Half a frame (the old way)\0"))
+                        {
+                            tests = (tests & ~(uint64_t(3) << 38)) | (uint64_t(insideKeeps) << 38);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("How much of the past is kept deep inside a moving object's shadow, where the light has been "
+                                              "stopped for several frames running and little is changing. 8 frames is the default. Half a frame: noisy. "
+                                              "More: calmer, and slower to follow changes in the light bounced into it. Its edges, and "
+                                              "where it has just left, are as before. Where history is trusted, with the still count shown: "
+                                              "pink where this holds, cyan where it doesn't. To compare.");
+                    }
+                    {
+                        // (The network's 8-bit kernel, to time: bits 40 to 42, RayDenoiserNetwork::Kernel.)
+                        int kernel = int((tests >> 40) & 7u);
+                        if (ImGui::Combo("Check: network kernel", &kernel, "The quickest for each layer\0Older\0Faster, 8 rows x 16 channels\0Faster, 4 rows x 16 channels\0Faster, 8 rows x 32 channels\0Registers, 8 rows x 16 channels\0Registers, 4 rows x 16 channels\0Registers, 8 rows x 32 channels\0"))
+                        {
+                            tests = (tests & ~(uint64_t(7) << 40)) | (uint64_t(kernel) << 40);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("Which version of the code runs RayDenoiser's network. The picture is the same with each; the "
+                                              "time may not be: compare RayDenoiser's network in Stats. --raydenoiser-kernels times them all. Registers: only where the card allows it (the log says); else the first.");
                     }
                     flag("Check: depths from the full inputs", 33554432u,
                          "RayDenoiser keeps each pixel's depth in a small buffer of its own, for the next frame's test of "
@@ -345,7 +386,7 @@ namespace ray
                          "black at none to white at 100, which is what lets a still pixel keep a long average. Where "
                          "something set the count back this frame, a colour says what: red the depth test, magenta no "
                          "matching pixel where the history is fetched, blue the pixel counted as moving, green the short "
-                         "average, cyan the moving-caster rule, yellow off the screen.");
+                         "average, cyan the moving-caster rule, pink the inside of a moving shadow, yellow off the screen.");
                     flag("Check: still pixels ask only what was moving (the old way)", 4194304u,
                          "A still pixel keeps its history past the depth test where nothing has changed. RayDenoiser asks its "
                          "own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a "

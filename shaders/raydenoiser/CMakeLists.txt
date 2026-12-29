@@ -6,6 +6,7 @@
 # - Vulkan (Linux, and Windows' --api vulkan): SPIR-V 1.6, for the cooperative matrices (VK_KHR_cooperative_matrix),
 #   compiled by the engine's own DXC (inline SPIR-V: no header of DXC's) into bin/shaders/raydenoiser/spirv.
 set(_sources "${CMAKE_CURRENT_SOURCE_DIR}/Conv3x3.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/Conv3x3_8.hlsl"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Conv3x3_8Fast.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/Conv3x3_8Load.hlsli"
     "${CMAKE_CURRENT_SOURCE_DIR}/Frame.hlsl" "${CMAKE_CURRENT_SOURCE_DIR}/Renderer.hlsl"
     "${CMAKE_CURRENT_SOURCE_DIR}/Platform.hlsli" "${CMAKE_CURRENT_SOURCE_DIR}/Watch.hlsl")
 set(_targets "")

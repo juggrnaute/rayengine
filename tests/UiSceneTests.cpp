@@ -308,7 +308,7 @@ TEST_CASE("Engine components: every one has its component id and is shared by a 
     for (const ValueType& type : ValueTypes())
         if (EngineComponentId(w, type) != 0)
             ++builtIn;
-    CHECK(builtIn == 56);
+    CHECK(builtIn == 58);
 }
 
 TEST_CASE("UI from the scene: a Text's marks, outline, shadow and Shrink to Fit as its letters' quads")
