@@ -54,6 +54,7 @@
 #include "render/LeanPass.h"
 #include "render/PostPass.h"
 #include "render/BadValueCheck.h"
+#include "render/NoiseMeter.h"
 #include "render/PickPass.h"
 #include "render/SelectionOutlinePass.h"
 #include "render/LightingPass.h"
@@ -75,6 +76,7 @@
 #include "render/SkyPass.h"
 #include "render/DenoiserPlugin.h"
 #include "render/RayDenoiserStage.h"
+#include "render/Zeroed.h"
 #include "scene/SceneWorld.h"
 #include "scene/Theme.h"
 #include "scene/ComponentReflection.h"
@@ -306,6 +308,12 @@ namespace ray
         // picture never should (BadValueCheck), and where.
         void SetFindBadPixels(bool on) { m_findBadPixels = on; m_badPixelsReported.clear(); m_badPixelsReportedAt = {}; }
         [[nodiscard]] bool FindBadPixels() const { return m_findBadPixels; }
+        // View > Debug > Noise Meter (its window open): the real-time renderer's signal to noise, live. Null when its shaders didn't load.
+        void SetNoiseMeter(bool on);
+        [[nodiscard]] NoiseMeter* NoiseLight() const { return m_noiseMeterOn ? m_noiseLight.get() : nullptr; }   // the raw diffuse light
+        [[nodiscard]] NoiseMeter* NoiseIn() const { return m_noiseMeterOn ? m_noiseIn.get() : nullptr; }     // the picture the denoiser is handed
+        [[nodiscard]] NoiseMeter* NoiseOut() const { return m_noiseMeterOn ? m_noiseOut.get() : nullptr; }   // and the one it gives back
+        [[nodiscard]] bool ShowsReference() const { return m_mode == RenderMode::Reference; }
         void SetNoPathStopping(bool on) { m_settings.testNoPathStopping = on; }
         [[nodiscard]] bool NoPathStopping() const { return m_settings.testNoPathStopping; }
         void SetSolidCutoutBounces(bool on) { m_settings.testSolidCutoutBounces = on; }
@@ -886,6 +894,7 @@ namespace ray
             std::vector<Bone> skeleton;
             MetaEvents events;      // its clips' events (A6b)
             MeshImportSettings import;   // its sidecar's import settings (Pivot, Split objects)
+            std::vector<std::string> shapes;    // its blend shapes' names
             std::vector<std::string> objects;   // the file's objects (two or more: Split objects can be offered)
             HumanoidMap guessed;
             MetaHumanoid choices;
@@ -1163,11 +1172,15 @@ namespace ray
         std::unique_ptr<LightingPass> m_lighting;
         std::unique_ptr<PostPass> m_post;           // post effects for both renderers
         std::unique_ptr<BadValueCheck> m_badValues; // View > Debug > Find Bad Pixels (off unless asked for)
+        std::unique_ptr<NoiseMeter> m_noiseLight, m_noiseIn, m_noiseOut;   // View > Debug > Noise Meter (made when first opened)
+        [[nodiscard]] uint64_t DenoiserKey() const;  // changes with what the finished picture is made by, as far as it can tell
+        bool m_noiseMeterOn = false;
+        bool m_noiseMeterFailed = false;   // (its shaders didn't load: said once, not tried every frame)
         bool m_findBadPixels = false;
         std::string m_badPixelsReported;            // which textures had which kinds when last said
         std::chrono::steady_clock::time_point m_badPixelsReportedAt{};
         void ReportBadPixels();
-        shader::SunConstants m_sunAsSet{};          // this frame's sun as its Directional Light sets it (before the air)
+        shader::SunConstants m_sunAsSet = Zeroed<shader::SunConstants>(); // this frame's sun as its Directional Light sets it (before the air)
         std::unique_ptr<LeanPass> m_lean;           // shaders' Lean functions (Deform D1)
         std::unique_ptr<DeformPass> m_deform;       // shaders' Deform functions (Deform D2)
         PostSettings m_postSettings;               // this frame's (ScenePost)
@@ -1545,6 +1558,7 @@ namespace ray
         ClipSource PlayableClip(const std::string& clipGuid);
         AnimationSystem m_animation;
         std::unordered_map<Guid, std::vector<Bone>> m_skeletons;
+        std::unordered_map<Guid, std::vector<std::string>> m_shapes;   // their blend shapes' names
         std::unordered_map<Guid, HumanoidMap> m_humanoids;           // their body parts (A5)
         std::string m_previewClip;                                   // A6b: the clip scrubbed in the Inspector
         float m_previewTime = 0.f;

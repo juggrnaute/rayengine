@@ -380,6 +380,14 @@ TEST_CASE("Options: --raydenoiser-half-layers takes a list of layer names")
     CHECK(none.rayDenoiserHalfLayers.empty());
 }
 
+TEST_CASE("Options: --no-pipeline-cache")
+{
+    Options options;
+    CHECK(options.pipelineCache);
+    REQUIRE(Parse({ "--no-pipeline-cache" }, options));
+    CHECK_FALSE(options.pipelineCache);
+}
+
 TEST_CASE("Options: --vulkan-undeclared-micromaps")
 {
     Options options;
@@ -441,4 +449,15 @@ TEST_CASE("Options: --raydenoiser-input-dither takes off, light or all")
     REQUIRE(Parse({ "--raydenoiser-input-dither", "all" }, options));
     CHECK(options.rayDenoiserInputDither == 2);
     CHECK_FALSE(Parse({ "--raydenoiser-input-dither", "some" }, options));
+}
+
+TEST_CASE("Options: lamps left out of glass's reflections, one kind at a time")
+{
+    Options options;
+    REQUIRE(Parse({}, options));
+    CHECK_FALSE((options.testNoLampsFirstGlass || options.testNoLampsLaterGlass || options.testNoLampsTurnedBack));
+    REQUIRE(Parse({ "--test-no-lamps-later-glass" }, options));
+    CHECK((!options.testNoLampsFirstGlass && options.testNoLampsLaterGlass && !options.testNoLampsTurnedBack));
+    REQUIRE(Parse({ "--test-no-lamps-first-glass", "--test-no-lamps-turned-back" }, options));
+    CHECK((options.testNoLampsFirstGlass && options.testNoLampsTurnedBack));
 }

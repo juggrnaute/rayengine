@@ -27,11 +27,17 @@
 [[vk::ext_capability(/* GroupNonUniform */ 61)]] [[vk::ext_builtin_input(/* SubgroupId */ 40)]] static const uint s_raySubgroup;
 #define RAY_WAVE_INDEX(thread, lanes) s_raySubgroup
 #define RAY_WAVE_LANE(thread, lanes) WaveGetLaneIndex()
+// A value swapped between lanes 0 and 1, and 2 and 3, of each four. (The instruction itself: for QuadReadAcrossX in a compute shader DXC
+// also declares ComputeDerivativeGroupLinear, a device feature this doesn't need and the engine doesn't turn on.)
+[[vk::ext_capability(/* GroupNonUniformQuad */ 68)]] [[vk::ext_instruction(/* OpGroupNonUniformQuadSwap */ 366)]]
+uint RaySpvQuadSwap(uint scope, uint value, uint direction);
+#define RAY_SWAP_NEIGHBOURS(value) RaySpvQuadSwap(/* Subgroup */ 3, value, /* horizontal */ 0)
 #else
 #define RAY_PUSH_CONSTANT
 #define RAY_WAVE_SIZE(lanes) [WaveSize(lanes)]
 #define RAY_WAVE_INDEX(thread, lanes) ((thread) / (lanes))
 #define RAY_WAVE_LANE(thread, lanes) ((thread) % (lanes))
+#define RAY_SWAP_NEIGHBOURS(value) QuadReadAcrossX(value)
 #endif
 
 #ifdef RAY_TILE_A   // (a network kernel: the tiles)
@@ -123,6 +129,10 @@ void RayTileStoreShared(TileSum sum, RaySharedPointer<Element> at, uint stride)
     RaySpvStoreShared(at, sum.m, kRaySpvRowMajor, stride, RAY_SPV_SHARED_STORE, kRaySpvScopeWorkgroup);
 }
 
+// How many of a tile's elements this thread holds (OpCooperativeMatrixLengthKHR). It takes a type, not a value, which an inline
+// instruction can't be given: this name is DXC's own hook for it (its vk/khr/cooperative_matrix.impl).
+template <class MatrixType> uint __builtin_spv_CooperativeMatrixLengthKHR();
+
 // One of the sums this thread holds, by its index among them; a tile of sums from groupshared memory (Elements.hlsl).
 [[vk::ext_instruction(/* OpCompositeExtract */ 81)]] int RaySpvElement(RayTileSum tile, [[vk::ext_literal]] uint index);
 template <class Element>
@@ -150,9 +160,8 @@ TileSum TileMultiplyAdd(TileA a, TileB b, TileSum sum)
 #define TILE_STORE(sum, spill, at, stride) RayTileStoreShared(sum, RaySharedAddress(spill[at]), stride)
 #define TILE_ADD(sum, a, b) sum = TileMultiplyAdd(a, b, sum)
 // The k-th (a constant) of the sums this thread holds, how many it holds, and a tile of them from groupshared memory (int sums only).
-// (The length isn't asked on Vulkan yet, and the engine doesn't use these there.)
 #define TILE_GET(sum, k) RaySpvElement(sum.m, k)
-#define TILE_LENGTH(sum) 8
+#define TILE_LENGTH(sum) __builtin_spv_CooperativeMatrixLengthKHR<RayTileSum>()
 #define TILE_LOAD_SUM(numbers, at, stride) RayTileLoadSum(RaySharedAddress(numbers[at]), stride)
 // The weights' buffer as a tile load reads it (a ByteAddressBuffer underneath either way).
 #define TILE_WEIGHTS StructuredBuffer<uint>

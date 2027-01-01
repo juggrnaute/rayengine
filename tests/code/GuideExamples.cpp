@@ -658,6 +658,27 @@ RAY_SYSTEM(MoveByRootMotion, ray::Phase::Gameplay,
     transform.Rotate(ray::Vec3::Up(), step.turnDegrees);
 }
 
+// Blinks now and then. On the object with the Blend Shapes component. Change the two names below to the
+// ones its Inspector lists for closing the left and right eye.
+struct Blink
+{
+    float everySeconds = 4.f;   // about how long between blinks
+    float blinkSeconds = 0.2f;  // how long one takes, shut and open again
+    float next = 1.f;           // (not listed: seconds until the next)
+};
+RAY_COMPONENT(Blink, everySeconds, blinkSeconds);
+
+RAY_SYSTEM(BlinkEyes, ray::Phase::AfterGameplay, (const ray::BlendShapes& face, Blink& blink))
+{
+    blink.next -= ray::Time::Delta();
+    if (blink.next < -blink.blinkSeconds)
+        blink.next = blink.everySeconds * ray::Random::Range(0.4f, 1.6f);
+    // Shut half way through the blink, open at both ends.
+    const float through = blink.next < 0.f ? -blink.next / blink.blinkSeconds : 0.f;
+    const float shut = ray::SmoothStep(1.f - ray::Clamp(through < 0.5f ? 1.f - through * 2.f : through * 2.f - 1.f, 0.f, 1.f));
+    face.SetAll({ { "eyeBlinkLeft", shut }, { "eyeBlinkRight", shut } });
+}
+
 // A burst from the object's Particle Emitter when Space is pressed. In the Inspector: its Rate 0, its
 // Burst at least as many as asked for here (the room kept for them), Burst At Start off.
 struct BurstOnKey

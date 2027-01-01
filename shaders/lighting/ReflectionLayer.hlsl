@@ -156,6 +156,9 @@ void Build(uint2 pixel : SV_DispatchThreadID)
         return;
     }
 
+    // (LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS, a measurement: glass and water here show no lamps.)
+    const bool lamps = !glass || (g_Const.testFlags2 & LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS) == 0;
+
     RayDesc ray;
     ray.Origin = glass ? OffsetRayOrigin(glassPosition, glassNormal) : SurfaceRayOrigin(surface, dir);
     ray.Direction = dir;
@@ -190,7 +193,8 @@ void Build(uint2 pixel : SV_DispatchThreadID)
         // (Sharp particles in front of what it mirrors: P6.)
         const ParticlesOnRay particles = ParticlesAlong(ray.Origin, dir, 1.0e30);
         float3 seen = sky * payload.transmittance * particles.through + particles.light * payload.glass;
-        seen += LocalLightsInMirror(ray.Origin, dir, 1.0e30, true) * payload.glass;
+        if (lamps)
+            seen += LocalLightsInMirror(ray.Origin, dir, 1.0e30, true) * payload.glass;
         if (glass)
             seen += FogInGlassMirror(ray.Origin, dir, 1.0e4, true) * payload.glass * particles.through;
         const SmokeOverRay smoke = SmokeInMirror(pixel, ray.Origin, dir, 1.0e4);
@@ -203,8 +207,10 @@ void Build(uint2 pixel : SV_DispatchThreadID)
     PathSurface layer = SurfaceFromHit(payload, ray);
     // Its emission (through glass and fog; as the path tracer counted it), and the lights' spheres in front of it.
     const ParticlesOnRay particles = ParticlesAlong(ray.Origin, dir, payload.hitT);   // (sharp particles in front of it: P6)
-    float3 seen = LocalLightsInMirror(ray.Origin, dir, payload.hitT, true) * payload.glass + particles.light * payload.glass;
-    if (any(layer.emissive > 0))
+    float3 seen = particles.light * payload.glass;
+    if (lamps)
+        seen += LocalLightsInMirror(ray.Origin, dir, payload.hitT, true) * payload.glass;
+    if (lamps && any(layer.emissive > 0))
         seen += EmissionAtHit(payload, layer) * particles.through;
     if (glass)
         seen += FogInGlassMirror(ray.Origin, dir, payload.hitT, false) * payload.glass;

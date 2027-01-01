@@ -8,6 +8,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 #pragma once
 
+#include "assets/BlendShapes.h"
 #include "assets/Humanoid.h"
 #include "assets/MeshData.h"
 #include "project/AssetMeta.h"
@@ -45,6 +46,8 @@ namespace ray
         std::function<const std::vector<Bone>*(const Guid& mesh)> skeleton;
         // Animation A5: a skinned mesh's body parts (null, or no function: guessed from its bones' names).
         std::function<const HumanoidMap*(const Guid& mesh)> humanoid;
+        // A skinned mesh's blend shapes' names (null, or no function: it has none).
+        std::function<const std::vector<std::string>*(const Guid& mesh)> shapes;
     };
 
     // For each bone of `target`, the bone of `source` that drives it (-1: none, it keeps its rest
@@ -173,6 +176,14 @@ namespace ray
         void SampleOne(const ClipSource& clip, const std::vector<Bone>& skeleton, const HumanoidMap* humanoid,
             const std::string& meshName, float time, bool loop, std::vector<BoneTransform>& pose);
         const std::vector<int32_t>& Match(const std::vector<Bone>& target, const ClipSource& clip, const std::string& meshName);
+        // The blend shapes a track's clips move, on a mesh's `names`: each one's weight (0 for the others)
+        // and, in `moved`, which its clips have.
+        void SampleTrackShapes(const AnimatorTrack& track, const std::vector<std::string>& names, const AnimationSources& sources,
+            std::vector<float>& weights, std::vector<uint8_t>& moved);
+        // Every mesh with blend shapes given its weights this frame (ShapeWeights): what its clips made
+        // plus the nearest BlendShapes on it or above it. Written only when they change.
+        void UpdateShapes(SceneWorld& world, const AnimationSources& sources);
+        const ShapeNames& Names(const std::vector<std::string>& names);
         const HumanoidMap& Guessed(const std::vector<Bone>& bones);
         // A track moved on by `seconds` (times its own speed): wrapped round when looping, else held at its
         // ends; with `events`, the events its clip passed listed in its `fired` (A6b).
@@ -195,6 +206,8 @@ namespace ray
             std::vector<BoneTransform> from;    // the pose it fades from
             float faded = 0.f;                  // seconds into the fade
             float fadeLength = 0.f;
+            std::vector<float> shapes;          // its blend shapes' weights last made, and those it fades from
+            std::vector<float> fromShapes;
         };
         struct Last
         {
@@ -202,6 +215,7 @@ namespace ray
             const void* skeleton = nullptr;
             Fade base;
             std::vector<Fade> layers;
+            std::vector<float> shapes;          // the blend shapes' weights its clips make
         };
         std::unordered_map<flecs::entity_t, float> m_clock;   // editing, Animate in Editor: seconds into the clip
         std::unordered_map<flecs::entity_t, Last> m_last;     // by mesh entity
@@ -219,6 +233,10 @@ namespace ray
         std::vector<BoneTransform> m_layerPose;                           // (reused)
         std::vector<BoneTransform> m_rootPose;                            // (reused)
         std::map<std::pair<const void*, std::string>, std::vector<float>> m_masks;   // (skeleton, mask): A6
+        std::map<const void*, ShapeNames> m_shapeNames;       // by a mesh's list of names
+        std::map<std::pair<const void*, const void*>, std::vector<int>> m_shapeMatches;   // (names, clip): each of the clip's, on the mesh
+        std::vector<float> m_shapes, m_clipShapes;            // (reused)
+        std::vector<uint8_t> m_shapesMoved;
         std::map<std::string, bool> m_said;                   // messages already given
         std::vector<std::string> m_messages;
         std::vector<BoneTransform> m_pose, m_other;           // (reused)

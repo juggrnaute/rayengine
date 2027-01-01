@@ -14,7 +14,7 @@
 #define RAY_TILE_OPERANDS 0xF
 #include "Platform.hlsli"
 
-RWByteAddressBuffer Answers : register(u0);   // a thread: 8 elements' numbers (0xffffffff: it holds fewer), then its quad neighbour's thread
+RWByteAddressBuffer Answers : register(u0);   // a thread: 8 elements' numbers (0xffffffff: it holds fewer), its quad neighbour, how many it holds
 groupshared int Numbers[16 * 16];
 
 RAY_WAVE_SIZE(32)
@@ -24,12 +24,15 @@ void main(uint thread : SV_GroupIndex)
     for (uint i = thread; i < 16 * 16; i += 128)
         Numbers[i] = int(i);
     GroupMemoryBarrierWithGroupSync();
+    // (Threads by wave and lane, as the kernels count them: Vulkan doesn't promise SV_GroupIndex goes the same way.)
+    const uint self = RAY_WAVE_INDEX(thread, 32) * 32 + RAY_WAVE_LANE(thread, 32);
     TileSum tile = TILE_LOAD_SUM(Numbers, 0, 16);
     const uint held = TILE_LENGTH(tile);
     uint numbers[8];
 #define ASK(k) numbers[k] = k < held ? uint(TILE_GET(tile, k)) : 0xffffffff;
     ASK(0) ASK(1) ASK(2) ASK(3) ASK(4) ASK(5) ASK(6) ASK(7)
     [unroll] for (uint k = 0; k < 8; ++k)
-        Answers.Store((thread * 9 + k) * 4, numbers[k]);
-    Answers.Store((thread * 9 + 8) * 4, QuadReadAcrossX(thread));
+        Answers.Store((self * 10 + k) * 4, numbers[k]);
+    Answers.Store((self * 10 + 8) * 4, RAY_SWAP_NEIGHBOURS(self));
+    Answers.Store((self * 10 + 9) * 4, held);
 }

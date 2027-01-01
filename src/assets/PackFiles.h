@@ -109,10 +109,12 @@ namespace ray
     // its name with another extension. A file none of whose links are found adds nothing (names decide);
     // one with any adds all its materials, those without pictures by their colours. Links not found, or
     // to pictures this engine can't read (inside the file, or only in a compressed format), are reported
-    // in `problems`, one line per mesh file.
+    // in `problems`, one line per mesh file. `unpacked`: the pictures that were inside this file, link to the
+    // file each became (ImportMake's UnpackTextures); these win over anything found by name.
     struct SlotMaterial;
     void AddModelMaterials(PackFiles& pack, const std::string& meshFile, const std::vector<SlotMaterial>& slots,
-        const std::vector<std::string>& packFiles, std::vector<std::string>* problems = nullptr);
+        const std::vector<std::string>& packFiles, std::vector<std::string>* problems = nullptr,
+        const std::map<std::string, std::string>* unpacked = nullptr);
     // Where a link's picture is among `packFiles` ("" not found).
     std::string FindLinkedTexture(const std::string& meshFile, const std::string& written, const std::vector<std::string>& packFiles);
 

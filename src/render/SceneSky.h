@@ -7,6 +7,7 @@
 #include "SunParameters.h"
 #include "scene/SceneWorld.h"
 #include "assets/SurfaceShaders.h"
+#include "render/Zeroed.h"
 
 namespace ray
 {
@@ -54,7 +55,7 @@ namespace ray
     // light's Colour x Intensity. No sun: no atmosphere (black, unless a Sky shader draws something).
     // No sky: black.
     shader::SkyPassConstants MakeSkyPassConstants(const SceneSkySettings& sky, const shader::SunConstants& sun,
-        const shader::SunConstants& sunGround = {}, const SkyShaderChoice& choice = {});
+        const shader::SunConstants& sunGround = Zeroed<shader::SunConstants>(), const SkyShaderChoice& choice = {});
 
     // What the sky pass has to draw again for `next`, given what it drew last (`last`: null the first
     // time) and the air its tables were made for (`tables`: null if never).

@@ -21,6 +21,35 @@ float3x4 BoneMatrix(uint bone)
     return float3x4(t_Palette[row], t_Palette[row + 1], t_Palette[row + 2]);
 }
 
+int SignExtend(uint bits, uint count)
+{
+    return int(bits << (32 - count)) >> int(32 - count);
+}
+
+// Adds the vertex's blend shapes, each by its weight: a face's smile and closed eye, before the head's
+// bone turns them.
+void AddShapes(uint vertex, inout float3 position, inout float3 normal)
+{
+    const uint shapePoint = t_Rest.Load(g_Skin.shapeOffset + vertex * 4);
+    if (shapePoint >= g_Skin.shapePoints)
+        return;
+    const uint starts = g_Skin.shapeOffset + g_Skin.vertexCount * 4;
+    const uint2 range = t_Rest.Load2(starts + shapePoint * 4);
+    const uint entries = starts + (g_Skin.shapePoints + 1) * 4;
+    for (uint i = range.x; i < range.y; ++i)
+    {
+        const uint3 entry = t_Rest.Load3(entries + i * 12);
+        const uint shape = entry.x & 0xFFFF;
+        const float4 two = t_Palette[g_Skin.shapeWeights + min(shape, g_Skin.shapeCount - 1) / 2];
+        const float2 weight = (shape & 1) != 0 ? two.zw : two.xy;
+        if (weight.y == 0.0)
+            continue;
+        position += float3(SignExtend(entry.x >> 16, 16), SignExtend(entry.y & 0xFFFF, 16), SignExtend(entry.y >> 16, 16)) / 32767.0 * weight.x;
+        normal += float3(SignExtend(entry.z & 0x3FF, 10), SignExtend((entry.z >> 10) & 0x3FF, 10), SignExtend((entry.z >> 20) & 0x3FF, 10))
+            / 511.0 * 2.0 * weight.y;
+    }
+}
+
 [numthreads(SKIN_GROUP_SIZE, 1, 1)]
 void main(uint vertex : SV_DispatchThreadID)
 {
@@ -34,7 +63,14 @@ void main(uint vertex : SV_DispatchThreadID)
     const float3x4 m = BoneMatrix(bones.x) * weights.x + BoneMatrix(bones.y) * weights.y
                      + BoneMatrix(bones.z) * weights.z + BoneMatrix(bones.w) * weights.w;
 
-    const float3 rest = asfloat(t_Rest.Load3(g_Skin.positionOffset + vertex * 12));
+    float3 rest = asfloat(t_Rest.Load3(g_Skin.positionOffset + vertex * 12));
+    float3 restNormal = g_Skin.normalOffset != 0xFFFFFFFFu ? Unpack_RGB8_SNORM(t_Rest.Load(g_Skin.normalOffset + vertex * 4)) : float3(0.0, 0.0, 0.0);
+    if (g_Skin.shapeOffset != 0xFFFFFFFFu)
+    {
+        const float3 made = restNormal;
+        AddShapes(vertex, rest, restNormal);
+        restNormal = dot(restNormal, restNormal) > 1e-6 ? normalize(restNormal) : made;
+    }
     float3 now = mul(m, float4(rest, 1.0));
     if (!all(isfinite(now)))
         now = rest;   // (a broken pose leaves the vertex where it was made rather than poisoning the BLAS)
@@ -46,7 +82,7 @@ void main(uint vertex : SV_DispatchThreadID)
     const float3x3 rotation = (float3x3)m;   // (and scale)
     if (g_Skin.normalOffset != 0xFFFFFFFFu)
     {
-        const float3 n0 = Unpack_RGB8_SNORM(t_Rest.Load(g_Skin.normalOffset + vertex * 4));
+        const float3 n0 = restNormal;
         const float3 n = mul(rotation, n0);
         u_Vertices.Store(g_Skin.normalOffset + vertex * 4, Pack_RGB8_SNORM(dot(n, n) > 1e-12 ? normalize(n) : n0));
     }

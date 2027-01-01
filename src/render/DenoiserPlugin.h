@@ -13,6 +13,7 @@
 #include <rayengine/DenoiserPlugin.h>
 #include <nvrhi/nvrhi.h>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -31,7 +32,13 @@ namespace ray
         uint32_t megabytes = 0;
         // { the path inside the download when it is a zip archive (empty: the download itself), its name beside the plugin }
         std::vector<std::pair<std::string, std::string>> files;
+        std::vector<std::pair<std::string, std::string>> forInstall;   // the same, for the plugin's Install only: not kept
+        std::vector<std::string> made;                                 // what its Install makes, kept beside the plugin
+        // Every file of this download's that is beside an installed plugin.
+        [[nodiscard]] std::vector<std::string> Kept() const;
     };
+    // The plugin's own last step (RayDenoiserPlugin::Install): makes files in `folder` from the ones there. False, and why.
+    using PluginInstallStep = std::function<bool(const std::filesystem::path& folder, std::string& error)>;
 
     class DenoiserPlugin
     {
@@ -63,6 +70,9 @@ namespace ray
         [[nodiscard]] const std::vector<PluginDownload>& Downloads() const { return m_downloads; }
         [[nodiscard]] const std::vector<std::string>& InstallPrompt() const { return m_installPrompt; }
         [[nodiscard]] const std::string& LicenceUrl() const { return m_licenceUrl; }
+        // Its own last step, empty where it has none. (Asked for, the library stays loaded until the program ends: the step runs on
+        // a thread that may outlive this.)
+        [[nodiscard]] PluginInstallStep InstallStep();
         [[nodiscard]] const std::filesystem::path& Folder() const { return m_folderPath; }
         // Who makes it, for the editor's sentences: "NVIDIA's", or "its maker's" where the plugin names none.
         [[nodiscard]] const std::string& MakersPossessive() const { return m_makers; }
@@ -112,7 +122,7 @@ namespace ray
         std::vector<std::string> m_notice;
         std::string m_splashLine;
         bool m_started = false;       // BeforeDevice went well
-        bool m_everStarted = false;   // BeforeDevice was called: the library is never unloaded
+        bool m_everStarted = false;   // BeforeDevice was called, or its Install may be: the library is never unloaded
         bool m_windowed = false;
         bool m_verbose = false;
         uint32_t m_preset = 0;

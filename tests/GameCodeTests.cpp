@@ -2765,6 +2765,52 @@ TEST_CASE("Project code: a build set up for another engine folder is set up agai
     std::filesystem::remove_all(root);
 }
 
+TEST_CASE("Game code: ray::BlendShapes sets and reads a face's shapes, by the names its mesh has")
+{
+    Scene s;
+    const Guid head = Guid::Generate(), mesh = Guid::Generate();
+    ComponentData face{ "BlendShapes#face" };
+    face.fields["shape.Smile"] = 0.25f;
+    ComponentData model{ "StaticMesh#mesh" };
+    model.fields["mesh"] = mesh.ToString();
+    s.document.SetPrefab(head, "Head.prefab", PrefabWith("Head", { face, model }));
+    const flecs::entity a = s.document.AddInstance(head, float3(0.f));
+    const flecs::entity plain = s.document.AddInstance(kSpinner, float3(0.f));
+    GameRuntime runtime;
+    runtime.SetShaderFields([&](const std::string& type, const Guid& asked) {
+        std::vector<ShaderFieldSpec> specs;
+        if (type == "BlendShapes" && asked == mesh)
+            for (const char* name : { "Jaw_Open", "Smile", "Eye_Blink_L" })
+            {
+                specs.emplace_back();
+                specs.back().property = name;
+            }
+        return specs;
+    });
+    runtime.Begin(s.document, s.world, nullptr);
+    const detail::EngineApi* api = runtime.Api();
+    const char* names[3] = { "jawOpen", "Smile", "Eye_Blink_L" };   // (one written another way)
+    float weights[3] = { 0.5f, 9.f, 0.f };
+    CHECK(api->blendShapes(api->engine, a.id(), names, weights, 3, 1) == 1);
+    REQUIRE(a.try_get<BlendShapes>());
+    CHECK(a.get<BlendShapes>().weights.at("Jaw_Open") == 0.5f);
+    CHECK(a.get<BlendShapes>().weights.at("Smile") == 2.f);   // (kept within -1 and 2)
+    float read[3] = { -1.f, -1.f, -1.f };
+    CHECK(api->blendShapes(api->engine, a.id(), names, read, 3, 0) == 1);
+    CHECK(read[0] == 0.5f);
+    CHECK(read[1] == 2.f);
+    CHECK(read[2] == 0.f);
+    const char* wrong[2] = { "Frown", "Smile" };
+    float two[2] = { 1.f, 0.75f };
+    CHECK(api->blendShapes(api->engine, a.id(), wrong, two, 2, 1) == 0);   // (the other is still set)
+    CHECK(a.get<BlendShapes>().weights.at("Smile") == 0.75f);
+    CHECK(a.get<BlendShapes>().weights.count("Frown") == 0);
+    CHECK(api->blendShapes(api->engine, plain.id(), names, weights, 1, 1) == 0);
+    runtime.End();
+    CHECK(a.get<BlendShapes>().weights.size() == 1);   // (Stop puts the Inspector's back)
+    CHECK(a.get<BlendShapes>().weights.at("Smile") == 0.25f);
+}
+
 TEST_CASE("Game code: ray::ComputePass asks the program for a pass's resources, restarts it, and sets its settings (decision 0024, Phase 3)")
 {
     Scene s;

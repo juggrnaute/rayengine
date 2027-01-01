@@ -48,7 +48,7 @@ namespace ray
             { "ParticleEmitter", Icon::Particles }, { "Decal", Icon::Decal }, { "Volume", Icon::Sky }, { "MaterialPreview", Icon::Material },
             { "SoundSource", Icon::Sound }, { "SoundListener", Icon::Listener },
             { "Character", Icon::Character }, { "NavAgent", Icon::Character },
-            { "Animator", Icon::Animator }, { "Socket", Icon::Socket },
+            { "Animator", Icon::Animator }, { "Socket", Icon::Socket }, { "BlendShapes", Icon::Character },
             { "ComputePass", Icon::Shader },   // (GPU work of the project's own: its shader's icon)
         };
         const auto found = icons.find(type);

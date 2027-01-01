@@ -183,6 +183,91 @@ TEST_CASE("Plugin install: each download checked against its hash, its files put
     fs::remove_all(folder);
 }
 
+TEST_CASE("Plugin install: a plugin's own last step makes a file; what it only needed for that isn't kept")
+{
+    const fs::path folder = fs::temp_directory_path() / "ray-plugin-install-makes", working = fs::temp_directory_path() / "ray-plugin-install-makes-work";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+    fs::copy_file(RAY_TEST_PLUGIN_MAKES_PATH, folder / fs::path(RAY_TEST_PLUGIN_MAKES_PATH).filename());
+    std::string said, error;
+    std::unique_ptr<DenoiserPlugin> plugin = DenoiserPlugin::Open(folder / fs::path(RAY_TEST_PLUGIN_MAKES_PATH).filename(), said);
+    INFO(said);
+    REQUIRE(plugin);
+    CHECK(plugin->NeedsInstall());
+    std::vector<PluginDownload> downloads = plugin->Downloads();
+    REQUIRE(downloads.size() == 1);
+    CHECK(downloads[0].files.empty());
+    REQUIRE(downloads[0].forInstall.size() == 1);
+    CHECK(downloads[0].Kept() == std::vector<std::string>{ "whole.bin" });
+    downloads[0].sha256 = Hash("model");   // (what the stand-in for downloading writes)
+    const PluginInstallStep last = plugin->InstallStep();
+    REQUIRE(last);
+
+    // The step fails, or makes nothing: said, and nothing is left beside the plugin.
+    const auto beside = [&] { return std::distance(fs::directory_iterator(folder), fs::directory_iterator()); };
+    CHECK_FALSE(InstallPluginFiles(downloads, folder, working, Stubs(), {}, error, [](const fs::path&, std::string& why) { why = "no linker"; return false; }));
+    CHECK(error == "Couldn't finish installing: no linker");
+    CHECK(beside() == 1);
+    CHECK_FALSE(InstallPluginFiles(downloads, folder, working, Stubs(), {}, error, [](const fs::path&, std::string&) { return true; }));
+    CHECK(error.find("whole.bin wasn't made") != std::string::npos);
+    CHECK(beside() == 1);
+
+    REQUIRE_MESSAGE(InstallPluginFiles(downloads, folder, working, Stubs(), {}, error, last), error);
+    CHECK(beside() == 2);
+    CHECK_FALSE(fs::exists(folder / "part.bin"));
+    std::string text;
+    std::getline(std::ifstream(folder / "whole.bin"), text);
+    CHECK(text == "whole: model");
+    CHECK_FALSE(plugin->NeedsInstall());
+    RequestPluginUninstall(folder, true);
+    CHECK(ApplyPluginUninstall(*plugin));
+    CHECK(plugin->NeedsInstall());
+    CHECK(beside() == 1);
+    plugin.reset();
+    std::error_code ec;
+    fs::remove_all(folder, ec);   // (Windows: the library stays loaded, so its file stays)
+}
+
+TEST_CASE("The DLSS plugins' sources: no file of NVIDIA's NGX SDK is included or kept")
+{
+    // 2026-12-30: "no NVIDIA code compiled under any circumstances, ever." (The Windows plugin includes Streamline's
+    // headers, which are MIT; NGX's come with NVIDIA's own licence.)
+    for (const char* folder : { "plugins/dlss", "plugins/dlss-linux" })
+        for (const auto& entry : fs::recursive_directory_iterator(fs::path(RAY_SOURCE_DIR) / folder))
+        {
+            const std::string name = entry.path().filename().string();
+            INFO(entry.path().string());
+            CHECK(name.find("nvsdk") == std::string::npos);
+            CHECK(name.find("nvngx") == std::string::npos);
+            std::ifstream file(entry.path());
+            for (std::string line; std::getline(file, line);)
+                if (line.find("#include") != std::string::npos)
+                    CHECK_MESSAGE(line.find("nvsdk") == std::string::npos, line);
+        }
+}
+
+#ifdef RAY_DLSS_LINUX_PLUGIN_PATH
+TEST_CASE("The DLSS plugin for Linux: loads without anything of NVIDIA's, and asks to be installed")
+{
+    std::string said;
+    const std::unique_ptr<DenoiserPlugin> plugin = DenoiserPlugin::Open(RAY_DLSS_LINUX_PLUGIN_PATH, said);
+    INFO(said);
+    REQUIRE(plugin);
+    CHECK(plugin->Name() == "DLSS Ray Reconstruction");
+    REQUIRE(plugin->Downloads().size() == 4);
+    std::vector<std::string> kept;
+    for (const PluginDownload& download : plugin->Downloads())
+    {
+        CHECK(download.url.rfind("https://github.com/", 0) == 0);
+        CHECK(download.sha256.size() == 64);
+        for (const std::string& file : download.Kept())
+            kept.push_back(file);
+    }
+    // (NGX's bundle and the linker aren't kept, so no game carries them.)
+    CHECK(kept == std::vector<std::string>{ "libnvidia-ngx-dlssd.so.310.9.16", "DLSS-LICENSE.txt", "libray-ngx.so" });
+}
+#endif
+
 TEST_CASE("Plugin install: in the background, with a status to show")
 {
     const fs::path folder = fs::temp_directory_path() / "ray-plugin-install-background";

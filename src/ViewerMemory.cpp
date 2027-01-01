@@ -137,6 +137,9 @@ namespace ray
             m_surfacePick->TallyMemory(tally);
         if (m_badValues)
             m_badValues->TallyMemory(tally);
+        for (const NoiseMeter* meter : { m_noiseLight.get(), m_noiseIn.get(), m_noiseOut.get() })
+            if (meter)
+                meter->TallyMemory(tally);
 
         m_stats.memoryGroups = tally.Sorted();
         m_stats.memoryCounted = tally.Total();

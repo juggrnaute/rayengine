@@ -167,6 +167,8 @@ float4 SampleTextureFootprint(SurfaceTexture map, float2 uv, float uvFootprint)
     return image.SampleLevel(s_MaterialSampler, uv, max(log2(max(uvFootprint * float(max(width, height)), 1e-6)), 0.0));
 }
 
+#include "surface/NormalMap.h"
+
 // A normal map's normal, in world space: the texture's
 // tangent-space normal (OpenGL-style: green towards the image's top) turned by the mesh's
 // MikkTSpace frame as MikkTSpace asks (the interpolated tangent, the bitangent sign x cross(normal,
@@ -175,7 +177,7 @@ float3 SampleNormalStrength(SurfaceTexture map, SurfaceInput input, float streng
 {
     if (map.index < 0 || input.tangent.w == 0.0 || strength == 0.0)
         return input.normal;
-    float3 t = SampleTexture(map, input).xyz * 2.0 - 1.0;
+    float3 t = NormalMapDirection(SampleTexture(map, input).xyz);
     t.xy *= strength;
     const float3 bitangent = input.tangent.w * cross(input.normal, input.tangent.xyz);
     float3 n = input.tangent.xyz * t.x + bitangent * t.y + input.normal * t.z;

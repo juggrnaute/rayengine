@@ -5,10 +5,13 @@
 
 #include "assets/MeshImport.h"
 #include "assets/MeshBuilder.h"
+#include "assets/PackedTextures.h"
+#include "assets/TextureCompress.h"
 #include "project/AssetMeta.h"
 
 #include <ufbx.h>
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <unordered_map>
 
@@ -25,6 +28,16 @@ namespace ray
         a.m_linear = float3x3(ToFloat3(m.cols[0]), ToFloat3(m.cols[1]), ToFloat3(m.cols[2]));
         a.m_translation = ToFloat3(m.cols[3]);
         return a;
+    }
+
+    // How a material's link to a picture is written down: its path as the file has it, or, for one packed
+    // inside with no name, "*" and which. "": neither.
+    static std::string TextureLink(const ufbx_texture* t)
+    {
+        const ufbx_string& file = t->relative_filename.length ? t->relative_filename : t->filename;
+        if (file.length)
+            return std::string(file.data, file.length);
+        return t->content.size ? kPackedLink + std::to_string(t->typed_id) : std::string();
     }
 
     static SlotMaterial ToSlot(const ufbx_material* material)
@@ -50,13 +63,12 @@ namespace ray
             const ufbx_texture* t = source.texture;
             if (!t || t->type != UFBX_TEXTURE_FILE)
                 return;
-            const ufbx_string& file = t->relative_filename.length ? t->relative_filename : t->filename;
-            if (!file.length)
+            const std::string path = TextureLink(t);
+            if (path.empty())
             {
-                slot.textures.emplace_back(map, "<not readable>");   // (a picture stored only inside the file)
+                slot.textures.emplace_back(map, "<not readable>");
                 return;
             }
-            const std::string path(file.data, file.length);
             for (const auto& [m, p] : slot.textures)
                 if (p == path && std::string(m) != "BaseColor")
                     return;   // (one picture for two maps: roughness read from the specular map, say)
@@ -68,7 +80,10 @@ namespace ray
         link("Roughness", pbr.roughness);
         link("Metalness", pbr.metalness);
         link("Emission", pbr.emission_color);
-        link("Opacity", pbr.opacity);
+        // (The older kind of material, Phong's and Lambert's, keeps its cut-out map as its transparent colour:
+        // most characters' hair cards and lashes.)
+        link("Opacity", pbr.opacity.texture ? pbr.opacity
+            : material->fbx.transparency_color.texture ? material->fbx.transparency_color : material->fbx.transparency_factor);
         return slot;
     }
 
@@ -134,6 +149,84 @@ namespace ray
         }
     }
 
+    // A blend shape's name, without the deformer's that some programs put before it ("blendShape1.Smile").
+    static std::string ShapeName(const ufbx_blend_channel* channel)
+    {
+        std::string name(channel->name.data, channel->name.length);
+        if (name.empty() && channel->target_shape)
+            name.assign(channel->target_shape->name.data, channel->target_shape->name.length);
+        if (const size_t dot = name.find_last_of('.'); dot != std::string::npos && dot + 1 < name.size())
+            name = name.substr(dot + 1);
+        return name.empty() ? "Shape" : name;
+    }
+
+    // The names of the pictures packed inside, one each (a file links one picture from many materials).
+    static std::vector<std::pair<const ufbx_texture*, std::vector<const ufbx_texture*>>> PackedPictures(const ufbx_scene* scene)
+    {
+        std::vector<std::pair<const ufbx_texture*, std::vector<const ufbx_texture*>>> pictures;
+        for (size_t i = 0; i < scene->textures.count; ++i)
+        {
+            const ufbx_texture* t = scene->textures.data[i];
+            if (t->type != UFBX_TEXTURE_FILE || !t->content.size)
+                continue;
+            auto same = std::find_if(pictures.begin(), pictures.end(), [&](const auto& p) {
+                return p.first->content.size == t->content.size
+                    && (p.first->content.data == t->content.data || std::memcmp(p.first->content.data, t->content.data, t->content.size) == 0);
+            });
+            if (same == pictures.end())
+                same = pictures.insert(pictures.end(), { t, {} });
+            same->second.push_back(t);
+        }
+        return pictures;
+    }
+
+    static std::vector<uint8_t> BytesOf(const ufbx_blob& blob, size_t most = SIZE_MAX)
+    {
+        const uint8_t* data = static_cast<const uint8_t*>(blob.data);
+        return std::vector<uint8_t>(data, data + std::min(blob.size, most));
+    }
+
+    // What to call a packed picture: its own file name, else the material and map it's used for.
+    static std::string PackedName(const ufbx_scene* scene, const ufbx_texture* t)
+    {
+        const ufbx_string& file = t->relative_filename.length ? t->relative_filename : t->filename;
+        if (file.length)
+            return PackedTextureName(std::string(file.data, file.length), BytesOf(t->content, 16));
+        for (size_t m = 0; m < scene->materials.count; ++m)
+            for (const auto& [map, link] : ToSlot(scene->materials.data[m]).textures)
+                if (link == TextureLink(t))
+                    return PackedTextureName(ToSlot(scene->materials.data[m]).name + "_" + map, BytesOf(t->content, 16));
+        const std::string own(t->name.data, t->name.length);
+        return PackedTextureName(own.empty() ? "Texture " + std::to_string(t->typed_id + 1) : own, BytesOf(t->content, 16));
+    }
+
+    bool ReadPackedTexturesFbx(const std::filesystem::path& path, std::vector<EmbeddedTexture>& textures, std::string& error)
+    {
+        ufbx_load_opts options = {};
+        options.ignore_geometry = true;
+        options.ignore_animation = true;
+        ufbx_error ufbxError = {};
+        ufbx_scene* scene = ufbx_load_file(ToUtf8(path).c_str(), &options, &ufbxError);
+        if (!scene)
+        {
+            error = std::string(ufbxError.description.data, ufbxError.description.length);
+            return false;
+        }
+        for (const auto& [picture, users] : PackedPictures(scene))
+        {
+            EmbeddedTexture t;
+            t.bytes = BytesOf(picture->content);
+            t.name = PackedName(scene, picture);
+            for (const ufbx_texture* user : users)
+                if (const std::string link = TextureLink(user); std::find(t.links.begin(), t.links.end(), link) == t.links.end())
+                    t.links.push_back(link);
+            t.readable = CanCompressTexture(t.name);
+            textures.push_back(std::move(t));
+        }
+        ufbx_free_scene(scene);
+        return true;
+    }
+
     bool ImportFbx(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings)
     {
         ufbx_load_opts options = {};
@@ -160,6 +253,11 @@ namespace ray
             bones[b].parent = node->parent ? skeleton.BoneAbove(node->parent) : -1;
             bones[b].rest = ToBone(node->local_transform);
         }
+        // Blend shapes with no skeleton (a head on its own): one bone that stays put, so they move through
+        // the same pass as a character's.
+        const bool onlyShapes = bones.empty() && scene->blend_channels.count > 0;
+        if (onlyShapes)
+            bones.push_back({ "Root" });
         std::vector<bool> bound(bones.size(), false);
 
         MeshBuilder builder;
@@ -173,6 +271,7 @@ namespace ray
             return it->second;
         };
 
+        bool inBetweens = false;
         std::vector<uint32_t> triangles;
         for (size_t n = 0; n < scene->nodes.count; ++n)
         {
@@ -208,6 +307,38 @@ namespace ray
             }
             const int32_t rigidBone = skin ? -1 : skeleton.BoneAbove(node);
 
+            // Its blend shapes: each channel's last shape (one part way, an in-between, is left out).
+            uint32_t firstPoint = MeshBuilder::kNoPoint;
+            for (size_t d = 0; d < source->blend_deformers.count; ++d)
+                for (size_t c = 0; c < source->blend_deformers.data[d]->channels.count; ++c)
+                {
+                    const ufbx_blend_channel* channel = source->blend_deformers.data[d]->channels.data[c];
+                    const ufbx_blend_shape* shape = channel->target_shape;
+                    if (!shape)
+                        continue;
+                    if (channel->keyframes.count > 1)
+                        inBetweens = true;
+                    if (firstPoint == MeshBuilder::kNoPoint)
+                        firstPoint = builder.AddPoints(uint32_t(source->num_vertices));
+                    const std::string name = ShapeName(channel);
+                    // (Some programs write the normals' changes as all zeros: the same as not writing them.)
+                    bool normals = false;
+                    if (shape->normal_offsets.count == shape->num_offsets)
+                        for (size_t o = 0; o < shape->num_offsets && !normals; ++o)
+                        {
+                            const ufbx_vec3 n = shape->normal_offsets.data[o];
+                            normals = n.x != 0.0 || n.y != 0.0 || n.z != 0.0;
+                        }
+                    for (size_t o = 0; o < shape->num_offsets; ++o)
+                    {
+                        const uint32_t vertex = shape->offset_vertices.data[o];
+                        if (vertex >= source->num_vertices)
+                            continue;
+                        const float3 normal = normals ? ToFloat3(shape->normal_offsets.data[o]) : float3(0.f);
+                        builder.AddShapeOffset(name, firstPoint + vertex, ToFloat3(shape->position_offsets.data[o]), normals ? &normal : nullptr);
+                    }
+                }
+
             // Materials can be assigned per instance (node) or on the mesh itself.
             const ufbx_material_list& materials = node->materials.count ? node->materials : source->materials;
 
@@ -227,6 +358,8 @@ namespace ray
                     {
                         const uint32_t index = triangles[t * 3 + uint32_t(c)];
                         MeshBuilder::Vertex& v = corners[c];
+                        if (firstPoint != MeshBuilder::kNoPoint)
+                            v.point = firstPoint + source->vertex_indices.data[index];
                         v.position = ToFloat3(source->vertex_position.values.data[source->vertex_position.indices.data[index]]);
                         if (source->vertex_normal.exists)
                             v.normal = ToFloat3(source->vertex_normal.values.data[source->vertex_normal.indices.data[index]]);
@@ -280,7 +413,7 @@ namespace ray
             }
         }
         // A bone a rigid part follows has no cluster's bind: its own place at rest, in the mesh's space.
-        if (!bones.empty())
+        if (!bones.empty() && !onlyShapes)
         {
             std::vector<affine3> restToMesh(bones.size());
             for (size_t b = 0; b < bones.size(); ++b)
@@ -310,10 +443,42 @@ namespace ray
             for (uint32_t f = 0; f < clip.frameCount; ++f)
             {
                 const double time = stack->time_begin + double(f) / double(clip.frameRate);
-                for (size_t b = 0; b < bones.size(); ++b)
+                for (size_t b = 0; b < skeleton.nodes.size(); ++b)
                     clip.frames[size_t(f) * bones.size() + b] = ToBone(ufbx_evaluate_transform(stack->anim, skeleton.nodes[b], time));
             }
+            // The blend shapes it moves: each channel's weight at the same moments.
+            std::vector<std::vector<float>> tracks;
+            for (size_t c = 0; c < scene->blend_channels.count; ++c)
+            {
+                const ufbx_blend_channel* channel = scene->blend_channels.data[c];
+                const std::string shapeName = ShapeName(channel);
+                if (std::find(clip.shapes.begin(), clip.shapes.end(), shapeName) != clip.shapes.end())
+                    continue;   // (the same shape on another object: moved the same)
+                std::vector<float> track(clip.frameCount);
+                bool moves = false;
+                for (uint32_t f = 0; f < clip.frameCount; ++f)
+                {
+                    const float weight = float(ufbx_evaluate_blend_weight(stack->anim, channel, stack->time_begin + double(f) / double(clip.frameRate)));
+                    track[f] = std::isfinite(weight) ? weight : 0.f;
+                    moves = moves || std::abs(track[f]) > 1e-4f;
+                }
+                if (!moves)
+                    continue;
+                clip.shapes.push_back(shapeName);
+                tracks.push_back(std::move(track));
+            }
+            clip.shapeFrames.reserve(size_t(clip.frameCount) * tracks.size());
+            for (uint32_t f = 0; f < clip.frameCount; ++f)
+                for (const std::vector<float>& track : tracks)
+                    clip.shapeFrames.push_back(track[f]);
             clips.push_back(std::move(clip));
+        }
+        {
+            std::vector<std::string> packed;
+            for (const auto& [picture, users] : PackedPictures(scene))
+                packed.push_back(PackedName(scene, picture));
+            if (std::string note = PackedTexturesNote(path, packed); !note.empty())
+                warnings.push_back(std::move(note));
         }
         ufbx_free_scene(scene);
 
@@ -328,7 +493,8 @@ namespace ray
             mesh.boneIndices.clear();
             mesh.boneWeights.clear();
         }
-        (void)warnings;
+        if (inBetweens)
+            warnings.push_back("some blend shapes have in-between shapes (one part way): only each one's last is imported");
         return true;
     }
 }

@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include "render/Zeroed.h"
 #include "assets/MaterialAsset.h"
 #include "assets/ShaderHeader.h"
 #include "assets/SurfaceShaders.h"
@@ -139,7 +140,7 @@ TEST_CASE("Fog: its Shader is None until one is picked, and the fog that counts 
     CHECK(constants.density == doctest::Approx(1.f / 200.f));
 
     // Spray and lit particles in a scene without fog make a fog of no thickness: never a shaded one.
-    CHECK(FogForSpray(shader::FogConstants{}, 50.f).shaded == 0u);
+    CHECK(FogForSpray(Zeroed<shader::FogConstants>(), 50.f).shaded == 0u);
 }
 
 TEST_CASE("Volume shaders: the guide's samples have a Volume shader's header and function")

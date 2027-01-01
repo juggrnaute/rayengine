@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 #include "assets/OpacityMicromap.h"
 
+#include <bit>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -368,4 +369,13 @@ TEST_CASE("Opacity micromaps: the test switches are bits of their own")
         CHECK((seen & flag) == 0);
         seen |= flag;
     }
+}
+
+TEST_CASE("Glass: the switches that leave lamps out of its reflections are bits no other switch has")
+{
+    const uint32_t lamps = LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS | LIGHTING_TEST2_NO_LAMPS_LATER_GLASS | LIGHTING_TEST2_NO_LAMPS_TURNED_BACK;
+    CHECK(std::popcount(lamps) == 3);
+    for (uint32_t other : { LIGHTING_TEST2_HAIR_FEW, LIGHTING_TEST2_FROST_REFLECTION_WITH_GLASS, LIGHTING_TEST2_FROST_READS_EDGES, LIGHTING_TEST2_FROST_EACH_FRAME,
+             LIGHTING_TEST2_SKY_STILL, LIGHTING_TEST2_CAMERA_NO_REORDER, LIGHTING_TEST2_NOTHING_PAST_GLASS, LIGHTING_TEST2_FIRST_GLASS_ENDS, LIGHTING_TEST2_LATER_LAMPS_IN_LAYER })
+        CHECK((lamps & other) == 0u);
 }

@@ -5,6 +5,7 @@
 
 #include <mikktspace.h>
 
+#include <algorithm>
 #include <cstring>
 #include <unordered_map>
 
@@ -105,6 +106,7 @@ namespace ray
         std::vector<float4> tangents;
         std::vector<uint4> boneIndices;
         std::vector<float4> boneWeights;
+        std::vector<uint32_t> shapePoints;
         const bool skinned = mesh.boneWeights.size() == mesh.positions.size() && mesh.boneIndices.size() == mesh.positions.size();
         positions.reserve(mesh.positions.size());
         normals.reserve(mesh.positions.size());
@@ -125,6 +127,8 @@ namespace ray
                 normals.push_back(mesh.normals[v]);
                 uvs.push_back(mesh.uvs[v]);
                 tangents.push_back(job.cornerTangents[c]);
+                if (!mesh.shapePoints.empty())
+                    shapePoints.push_back(mesh.shapePoints[v]);
                 if (skinned)
                 {
                     boneIndices.push_back(mesh.boneIndices[v]);
@@ -143,5 +147,7 @@ namespace ray
             mesh.boneIndices = std::move(boneIndices);
             mesh.boneWeights = std::move(boneWeights);
         }
+        if (!mesh.shapePoints.empty())
+            mesh.shapePoints = std::move(shapePoints);
     }
 }

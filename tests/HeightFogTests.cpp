@@ -6,8 +6,15 @@
 
 #include <doctest/doctest.h>
 #include <limits>
+#include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <set>
 #include <random>
+#include "render/Zeroed.h"
 #include "editor/Commands.h"
 #include "scene/ComponentReflection.h"
 #include "scene/SceneFiles.h"
@@ -258,7 +265,7 @@ namespace
 
 TEST_CASE("Fog math: the closed-form optical depth matches stepping through the fog, every way a ray can cross Base Height")
 {
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.enabled = 1;
     fog.density = 1.f / 20.f;     // see 20 m below the base
     fog.baseHeight = 2.f;
@@ -290,7 +297,7 @@ TEST_CASE("Fog math: the closed-form optical depth matches stepping through the 
 
 TEST_CASE("Fog math: with a floor (an Ocean's surface, water W3) there is no fog below it, and the closed form still matches")
 {
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.enabled = 1;
     fog.density = 1.f / 20.f;
     fog.baseHeight = 2.f;
@@ -663,7 +670,7 @@ TEST_CASE("Froxel light model: one-way light scatters like the phase function, l
 
 TEST_CASE("Reference fog (F3): scattering distances follow the fog's transmittance, in thick fog, thin fog and across Base Height")
 {
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.enabled = 1;
     fog.density = 1.f / 20.f;
     fog.baseHeight = 1.f;
@@ -830,7 +837,7 @@ TEST_CASE("Fog through a mirror: where the path turned, from the surface's real 
 
 TEST_CASE("The fog far away, lit by the sun beyond Max Distance: the 24-step sum matches a fine integral")
 {
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.enabled = 1;
     fog.density = 1.f / 300.f;
     fog.baseHeight = 0.f;
@@ -875,7 +882,7 @@ TEST_CASE("The fog far away, lit by the sun beyond Max Distance: the 24-step sum
 
 TEST_CASE("Sun Glow: a tight forward lobe added to the sun's phase function, brighter straight at the sun only")
 {
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.anisotropy = 0.8f;
     fog.glow = 0.2f;
     // Over the sphere: Anisotropy's lobe (1) plus Sun Glow's share of the tight one (0.2).
@@ -963,7 +970,7 @@ TEST_CASE("Far fog: the sun's sums over the sky read between every fourth pixel'
     // thin and a thick fog under a low sun, looking at the horizon and above it.)
     for (const float density : { 0.004f, 0.05f })
     {
-        shader::FogConstants fog = {};
+        shader::FogConstants fog = Zeroed<shader::FogConstants>();
         fog.enabled = 1;
         fog.density = density;
         fog.baseHeight = 0.f;
@@ -997,4 +1004,73 @@ TEST_CASE("Far fog: the sun's sums over the sky read between every fourth pixel'
                 worstHigher = std::max(worstHigher, std::abs(0.5f * (weightAt(y, tStart) + weightAt(y + 4.f, tStart)) - weightAt(y + 2.f, tStart)));
         CHECK(worstHigher < 0.004f);
     }
+}
+
+namespace
+{
+    // Leaves the stack full of something that isn't zero, so a value never set shows.
+#if defined(_MSC_VER)
+    __declspec(noinline)
+#else
+    __attribute__((noinline))
+#endif
+    void DirtyStack(unsigned char with)
+    {
+        volatile unsigned char bytes[16384];
+        for (volatile unsigned char& b : bytes)
+            b = with;
+    }
+
+    template <typename T>
+    bool AllZero(const T& value)
+    {
+        const auto* bytes = reinterpret_cast<const unsigned char*>(&value);
+        return std::all_of(bytes, bytes + sizeof(T), [](unsigned char b) { return b == 0; });
+    }
+}
+
+TEST_CASE("Fog: with no fog in the scene the constants are zero to the last byte, every time")
+{
+    // (The Reference starts again when they change, byte by byte: albedo left as the stack had it restarted it about twice a
+    // second in any scene without a Fog. 2026-12-31.)
+    SceneWorld world;
+    size_t count = 7;
+    DirtyStack(0xA5);
+    const shader::FogConstants first = SceneFog(world, &count);
+    CHECK(count == 0);
+    CHECK(AllZero(first));
+    DirtyStack(0x3C);
+    const shader::FogConstants second = SceneFog(world, &count);
+    CHECK(AllZero(second));
+    CHECK(std::memcmp(&first, &second, sizeof(first)) == 0);
+}
+
+TEST_CASE("Structs shared with the shaders are never made with {}: it leaves Donut's vectors as memory had them (render/Zeroed.h)")
+{
+    namespace fs = std::filesystem;
+    const auto each = [](const fs::path& folder, std::initializer_list<const char*> extensions, auto&& with) {
+        for (const auto& entry : fs::recursive_directory_iterator(fs::path(RAY_SOURCE_DIR) / folder))
+            if (std::find(extensions.begin(), extensions.end(), entry.path().extension().string()) != extensions.end())
+            {
+                std::ifstream file(entry.path());
+                int number = 0;
+                for (std::string line; std::getline(file, line);)
+                    with(entry.path(), ++number, line.substr(0, line.find("//")));
+            }
+    };
+    std::set<std::string> shared;
+    const std::regex declared(R"(^\s*struct\s+(\w+))"), made(R"((\w+)\s*(?:&\s*)?(?:\w+\s*(?:=\s*)?)?\{\s*\}\s*[;,)])");
+    each("shaders", { ".h" }, [&](const fs::path&, int, const std::string& line) {
+        std::smatch m;
+        if (std::regex_search(line, m, declared))
+            shared.insert(m[1]);
+    });
+    CHECK(shared.count("FogConstants") == 1);
+    for (const char* folder : { "src", "tests" })
+        each(folder, { ".cpp", ".h" }, [&](const fs::path& path, int number, const std::string& line) {
+            if (line.find("{") == std::string::npos)
+                return;
+            for (std::sregex_iterator m(line.begin(), line.end(), made), end; m != end; ++m)
+                CHECK_MESSAGE(shared.count((*m)[1]) == 0, path.string() << ":" << number << ": " << line);
+        });
 }

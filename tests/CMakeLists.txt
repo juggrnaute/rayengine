@@ -106,6 +106,7 @@ add_executable(RayEngineTests
     TerrainGrassTests.cpp
     ShippedTextTests.cpp
     BadValueTests.cpp
+    NoiseReportTests.cpp
     IdleWaitTests.cpp
     PlayCaptureTests.cpp
     LocalLightTests.cpp
@@ -119,6 +120,8 @@ add_executable(RayEngineTests
     CloudTests.cpp
     ReferencePacingTests.cpp
     DeformTests.cpp
+    GlassLimitsTests.cpp
+    MenusTests.cpp
     TimingGroupsTests.cpp
     OceanTests.cpp
     WaterLightTests.cpp
@@ -135,6 +138,7 @@ add_executable(RayEngineTests
     DlssViewportTests.cpp
     OpacityMicromapTests.cpp
     CoverTests.cpp
+    NormalMapTests.cpp
     NoclipCameraTests.cpp
     GameCodeTests.cpp
     PhysicsTests.cpp
@@ -197,9 +201,11 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/render/LightSlots.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneFog.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/RayDenoiserSupport.cpp"
+    "${CMAKE_SOURCE_DIR}/src/render/PipelineCacheFile.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/RayDenoiserFile.cpp"
     RayDenoiserSupportTests.cpp
     RayDenoiserFileTests.cpp
+    LightCouplingTests.cpp
     "${CMAKE_SOURCE_DIR}/src/ProgramFolder.cpp"
     "${CMAKE_SOURCE_DIR}/src/BuildPaths.cpp"
     "${CMAKE_SOURCE_DIR}/src/EngineLaunch.cpp"
@@ -215,6 +221,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/render/SceneSky.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneClouds.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/BadValueReport.cpp"
+    "${CMAKE_SOURCE_DIR}/src/render/NoiseReport.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneOcean.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/SceneLights.cpp"
     "${CMAKE_SOURCE_DIR}/src/render/DlssMath.cpp"
@@ -264,6 +271,7 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/editor/Commands.cpp"
     "${CMAKE_SOURCE_DIR}/src/editor/DraftEdits.cpp"
     "${CMAKE_SOURCE_DIR}/src/editor/IconKinds.cpp"
+    "${CMAKE_SOURCE_DIR}/src/editor/Menus.cpp"
     "${CMAKE_SOURCE_DIR}/src/editor/PrefabUnpack.cpp"
     "${CMAKE_SOURCE_DIR}/src/editor/ConsoleLog.cpp"
     "${CMAKE_SOURCE_DIR}/src/editor/GizmoMath.cpp"
@@ -305,11 +313,17 @@ add_executable(RayEngineTests
     "${CMAKE_SOURCE_DIR}/src/assets/MeshTangents.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/MeshBuilder.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/Skeleton.cpp"
+    "${CMAKE_SOURCE_DIR}/src/assets/BlendShapes.cpp"
+    BlendShapeTests.cpp
     "${CMAKE_SOURCE_DIR}/src/assets/Humanoid.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/MeshImport.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/StarterCube.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ImportGltf.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/ImportFbx.cpp"
+    "${CMAKE_SOURCE_DIR}/src/assets/PackedTextures.cpp"
+    PackedTexturesTests.cpp
+    TypeNameTests.cpp
+    PipelineCacheTests.cpp
     "${CMAKE_SOURCE_DIR}/src/assets/ImportHair.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/MeshCache.cpp"
     "${CMAKE_SOURCE_DIR}/src/assets/TextureChannels.cpp"
@@ -367,7 +381,9 @@ add_library(RayTestPluginOld SHARED plugin/TestPlugin.c)
 target_compile_definitions(RayTestPluginOld PRIVATE TEST_PLUGIN_VERSION=999u)
 add_library(RayTestPluginNeeds SHARED plugin/TestPlugin.c)
 target_compile_definitions(RayTestPluginNeeds PRIVATE TEST_PLUGIN_DOWNLOADS=1)
-foreach(plugin RayTestPlugin RayTestPluginOld RayTestPluginNeeds)
+add_library(RayTestPluginMakes SHARED plugin/TestPlugin.c)
+target_compile_definitions(RayTestPluginMakes PRIVATE TEST_PLUGIN_INSTALL=1)
+foreach(plugin RayTestPlugin RayTestPluginOld RayTestPluginNeeds RayTestPluginMakes)
     target_include_directories(${plugin} PRIVATE "${CMAKE_SOURCE_DIR}/include")
     set_target_properties(${plugin} PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden FOLDER "RayEngine"
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests-plugins" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests-plugins")
@@ -382,8 +398,13 @@ endforeach()
 set_target_properties(RayTestPlugin PROPERTIES OUTPUT_NAME TestPlugin)
 set_target_properties(RayTestPluginOld PROPERTIES OUTPUT_NAME OldTestPlugin)
 set_target_properties(RayTestPluginNeeds PROPERTIES OUTPUT_NAME NeedsTestPlugin)
+set_target_properties(RayTestPluginMakes PROPERTIES OUTPUT_NAME MakesTestPlugin)
 target_compile_definitions(RayEngineTests PRIVATE RAY_TEST_PLUGIN_PATH="$<TARGET_FILE:RayTestPlugin>" RAY_TEST_PLUGIN_OLD_PATH="$<TARGET_FILE:RayTestPluginOld>"
-    RAY_TEST_PLUGIN_NEEDS_PATH="$<TARGET_FILE:RayTestPluginNeeds>")
+    RAY_TEST_PLUGIN_NEEDS_PATH="$<TARGET_FILE:RayTestPluginNeeds>" RAY_TEST_PLUGIN_MAKES_PATH="$<TARGET_FILE:RayTestPluginMakes>")
+if (RAY_DLSS_LINUX_PLUGIN)
+    target_compile_definitions(RayEngineTests PRIVATE RAY_DLSS_LINUX_PLUGIN_PATH="$<TARGET_FILE:RayDlssLinuxPlugin>")
+    add_dependencies(RayEngineTests RayDlssLinuxPlugin)
+endif()
 
 # Test files: the engine's own test content and ufbx's sample FBX files (read-only).
 target_compile_definitions(RayEngineTests PRIVATE RAY_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -396,6 +417,8 @@ target_compile_definitions(RayEngineTests PRIVATE RAY_CMAKE_COMMAND="${CMAKE_COM
 target_compile_definitions(RayEngineTests PRIVATE RAY_SHADERMAKE_PATH="$<TARGET_FILE:ShaderMake>" RAY_DXC_PATH="${SHADERMAKE_DXC_PATH}"
     RAY_PRECOMPILED_SHADERS="${CMAKE_BINARY_DIR}/bin/shaders/rayengine")
 add_dependencies(RayEngineTests ShaderMake)
+
+target_link_libraries(RayEngineTests PRIVATE imgui)   # (the editor's menus: MenusTests)
 
 if (APPLE)
     # The Mac's graphics layer, on a stand-in device: no GPU (src/render/mac).

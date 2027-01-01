@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 #include <cmath>
+#include "render/Zeroed.h"
 #include "render/SceneFog.h"
 #include "water/Spray.h"
 
@@ -51,7 +52,7 @@ TEST_CASE("Spray: left alone it fades to about a third over its lifetime, and ne
 
 TEST_CASE("Spray: with no fog in the scene, a fog of no thickness draws it; the scene's own fog is kept")
 {
-    shader::FogConstants none = {};
+    shader::FogConstants none = Zeroed<shader::FogConstants>();
     none.hasFloor = 1u;
     none.floorHeight = 2.f;
     const shader::FogConstants drawn = FogForSpray(none, 96.f);
@@ -64,7 +65,7 @@ TEST_CASE("Spray: with no fog in the scene, a fog of no thickness draws it; the 
     CHECK(drawn.cellSize > 0u);
     // Nothing of a fog of no thickness on the way to anything.
     CHECK(FogTransmittance(drawn, float3(0.f, 5.f, 0.f), float3(1.f, 0.f, 0.f), 1000.f) == doctest::Approx(1.f));
-    shader::FogConstants fog = {};
+    shader::FogConstants fog = Zeroed<shader::FogConstants>();
     fog.enabled = 1u;
     fog.density = 0.02f;
     fog.maxDistance = 50.f;

@@ -220,6 +220,8 @@ namespace ray
         m_guessed.clear();
         m_masks.clear();
         m_rest.clear();
+        m_shapeNames.clear();
+        m_shapeMatches.clear();
         m_last.clear();   // (the poses are made again from the new skeletons)
     }
 
@@ -748,7 +750,10 @@ namespace ray
                     fade.fadeLength = track.fade > 0.f && last.skeleton == w.skeleton && fade.local.size() == w.skeleton->size()
                         ? track.fade : 0.f;
                     if (fade.fadeLength > 0.f)
+                    {
                         fade.from = fade.local;
+                        fade.fromShapes = fade.shapes;
+                    }
                 }
             };
             startFade(last.base, playback);
@@ -804,6 +809,24 @@ namespace ray
             if (w.rootMotion != Animator::RootMotion::Off && !playback.hold && !playback.clips.empty())
                 TakeRootMotion(playback, *w.skeleton, w.humanoid, MeshName(w.mesh), sources, mode == Mode::Playing && rooted.insert(w.owner.id()).second
                     ? w.owner : flecs::entity(), w.mesh);
+            // Its blend shapes, from the same clips.
+            const std::vector<std::string>* names = sources.shapes ? sources.shapes(w.mesh.get<MeshAsset>().mesh) : nullptr;
+            auto fadeShapes = [&](Fade& fade, std::vector<float>& weights) {
+                if (fade.faded < fade.fadeLength && fade.fromShapes.size() == weights.size())
+                {
+                    const float t = std::clamp(fade.faded / fade.fadeLength, 0.f, 1.f);
+                    const float smooth = t * t * (3.f - 2.f * t);
+                    for (size_t s = 0; s < weights.size(); ++s)
+                        weights[s] = fade.fromShapes[s] + (weights[s] - fade.fromShapes[s]) * smooth;
+                }
+                fade.shapes = weights;
+            };
+            last.shapes.clear();
+            if (names && !names->empty())
+            {
+                SampleTrackShapes(playback, *names, sources, last.shapes, m_shapesMoved);
+                fadeShapes(last.base, last.shapes);
+            }
             applyFade(last.base, m_pose);
             // Animation A6: the layers over it, in order, each on its mask's bones by its weight.
             for (size_t l = 0; l < playback.layers.size(); ++l)
@@ -813,8 +836,21 @@ namespace ray
                     continue;
                 if (!Sample(layer, *w.skeleton, w.humanoid, MeshName(w.mesh), sources, m_layerPose))
                     continue;
-                applyFade(last.layers[l], m_layerPose);
                 const std::vector<float>& mask = Mask(*w.skeleton, w.humanoid, layer, MeshName(w.mesh));
+                if (!last.shapes.empty())
+                {
+                    // (A layer moves the face when it plays on the head: over the shapes its clips have.)
+                    const HumanoidMap& human = w.humanoid ? *w.humanoid : Guessed(*w.skeleton);
+                    const int32_t head = human[HumanPart::Head];
+                    const bool masked = layer.maskParts != 0 || !layer.maskBone.empty();
+                    const float share = !masked ? 1.f : head >= 0 && size_t(head) < mask.size() ? mask[size_t(head)] : 0.f;
+                    SampleTrackShapes(layer, *names, sources, m_shapes, m_shapesMoved);
+                    fadeShapes(last.layers[l], m_shapes);
+                    for (size_t s = 0; s < m_shapes.size(); ++s)
+                        if (m_shapesMoved[s])
+                            last.shapes[s] += (m_shapes[s] - last.shapes[s]) * std::min(layer.weight, 1.f) * share;
+                }
+                applyFade(last.layers[l], m_layerPose);
                 for (size_t b = 0; b < m_pose.size() && b < m_layerPose.size() && b < mask.size(); ++b)
                     if (mask[b] > 0.f)
                         m_pose[b] = BlendBones(m_pose[b], m_layerPose[b], std::min(layer.weight, 1.f) * mask[b]);
@@ -826,6 +862,82 @@ namespace ray
             last.key = fading ? std::string() : key;   // (mid-fade: made again next frame)
             last.skeleton = w.skeleton;
             ++m_stats.changed;
+        }
+        UpdateShapes(world, sources);
+    }
+
+    const ShapeNames& AnimationSystem::Names(const std::vector<std::string>& names)
+    {
+        const auto [it, made] = m_shapeNames.try_emplace(&names);
+        if (made)
+            it->second = ShapeNames(names);
+        return it->second;
+    }
+
+    void AnimationSystem::SampleTrackShapes(const AnimatorTrack& track, const std::vector<std::string>& names,
+        const AnimationSources& sources, std::vector<float>& weights, std::vector<uint8_t>& moved)
+    {
+        weights.assign(names.size(), 0.f);
+        moved.assign(names.size(), 0);
+        auto add = [&](const std::string& guid, float share, bool blend) {
+            const ClipSource clip = sources.clip ? sources.clip(guid) : ClipSource();
+            if (!clip.clip || clip.clip->shapes.empty())
+                return;
+            const auto [match, made] = m_shapeMatches.try_emplace({ &names, clip.clip });
+            if (made)
+                for (const std::string& shape : clip.clip->shapes)
+                    match->second.push_back(Names(names).Find(shape));
+            SampleShapes(*clip.clip, blend ? track.time * Duration(clip) : track.time, track.loop, m_clipShapes);
+            for (size_t s = 0; s < m_clipShapes.size() && s < match->second.size(); ++s)
+                if (const int at = match->second[s]; at >= 0)
+                {
+                    weights[size_t(at)] += m_clipShapes[s] * share;
+                    moved[size_t(at)] = 1;
+                }
+        };
+        if (track.clips.size() == 1)
+            add(track.clips[0].clip, 1.f, false);
+        else if (!track.clips.empty())
+            for (const auto& [index, weight] : BlendWeights(track))
+                add(track.clips[index].clip, weight, true);
+    }
+
+    void AnimationSystem::UpdateShapes(SceneWorld& world, const AnimationSources& sources)
+    {
+        if (!sources.shapes)
+            return;
+        std::vector<std::pair<flecs::entity, const std::vector<std::string>*>> meshes;
+        std::vector<flecs::entity> without;
+        world.World().each([&](flecs::entity entity, const MeshAsset& mesh, const WorldTransform&) {
+            if (!world.InCurrentStage(entity))
+                return;
+            const std::vector<std::string>* names = mesh.animated ? sources.shapes(mesh.mesh) : nullptr;
+            if (names && !names->empty())
+                meshes.push_back({ entity, names });
+            else if (entity.has<ShapeWeights>())
+                without.push_back(entity);
+        });
+        for (flecs::entity entity : without)
+            entity.remove<ShapeWeights>();
+        for (const auto& [entity, names] : meshes)
+        {
+            m_shapes.assign(names->size(), 0.f);
+            if (const auto last = m_last.find(entity.id()); last != m_last.end() && last->second.shapes.size() == m_shapes.size())
+                m_shapes = last->second.shapes;
+            // (The nearest on it or above it, as an Animator.)
+            for (flecs::entity up = entity; up; up = SceneWorld::ParentOf(up))
+                if (const BlendShapes* set = up.try_get<BlendShapes>(); set && set->present)
+                {
+                    if (set->enabled)
+                        for (const auto& [name, weight] : set->weights)
+                            if (const int at = Names(*names).Find(name); at >= 0)
+                                m_shapes[size_t(at)] = std::clamp(m_shapes[size_t(at)] + weight, -1.f, 2.f);
+                    break;
+                }
+            const ShapeWeights* now = entity.try_get<ShapeWeights>();
+            if (now ? now->weights == m_shapes : std::all_of(m_shapes.begin(), m_shapes.end(), [](float w) { return w == 0.f; }))
+                continue;   // (the same as last frame)
+            entity.set<ShapeWeights>({ m_shapes, ++m_version });
         }
     }
 

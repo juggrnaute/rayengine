@@ -6,6 +6,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "editor/Menus.h"
 #include "scene/Theme.h"
 
 #include "editor/EditorTheme.h"
@@ -92,46 +93,46 @@ namespace ray
 
     void Editor::DrawUiCreateItems()
     {
-        if (!ImGui::BeginMenu("UI"))
+        if (!menu::Begin("UI"))
             return;
-        if (ImGui::MenuItem("Screen"))
+        if (menu::Item("Screen"))
             CreateUiElement("Screen");
-        ImGui::SetItemTooltip("The root of a UI (the HUD, a menu): what's under it with a Rect is laid out over the whole screen.");
-        if (ImGui::MenuItem("Panel"))
+        menu::Tip("The root of a UI (the HUD, a menu): what's under it with a Rect is laid out over the whole screen.");
+        if (menu::Item("Panel"))
             CreateUiElement("Panel");
-        ImGui::SetItemTooltip("A rectangle (rounded, bordered, shadowed if you like), under the selected UI element or Screen.");
-        if (ImGui::MenuItem("Image"))
+        menu::Tip("A rectangle (rounded, bordered, shadowed if you like), under the selected UI element or Screen.");
+        if (menu::Item("Image"))
             CreateUiElement("Image");
-        ImGui::SetItemTooltip("A picture, under the selected UI element or Screen.");
-        if (ImGui::MenuItem("Text"))
+        menu::Tip("A picture, under the selected UI element or Screen.");
+        if (menu::Item("Text"))
             CreateUiElement("Text");
-        ImGui::SetItemTooltip("Words, in any font, under the selected UI element or Screen: as big as its text (its Rect's size "
+        menu::Tip("Words, in any font, under the selected UI element or Screen: as big as its text (its Rect's size "
                               "at Fit).");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Button"))
+        menu::Line();
+        if (menu::Item("Button"))
             CreateUiElement("Button");
-        ImGui::SetItemTooltip("A button with its words on it, ready to click while playing; code reads button->Clicked().");
-        if (ImGui::MenuItem("Toggle"))
+        menu::Tip("A button with its words on it, ready to click while playing; code reads button->Clicked().");
+        if (menu::Item("Toggle"))
             CreateUiElement("Toggle");
-        ImGui::SetItemTooltip("A tick box: clicking it flips its On; code reads toggle->on.");
-        if (ImGui::MenuItem("Slider"))
+        menu::Tip("A tick box: clicking it flips its On; code reads toggle->on.");
+        if (menu::Item("Slider"))
             CreateUiElement("Slider");
-        ImGui::SetItemTooltip("A value dragged along a track; code reads slider->value.");
-        if (ImGui::MenuItem("Progress Bar"))
+        menu::Tip("A value dragged along a track; code reads slider->value.");
+        if (menu::Item("Progress Bar"))
             CreateUiElement("ProgressBar");
-        ImGui::SetItemTooltip("How full something is (health, loading): code sets bar->value, 0 to 1.");
-        if (ImGui::MenuItem("Text Field"))
+        menu::Tip("How full something is (health, loading): code sets bar->value, 0 to 1.");
+        if (menu::Item("Text Field"))
             CreateUiElement("TextField");
-        ImGui::SetItemTooltip("A line the player types into (a name, a search): code reads field->text, and Submitted() when Enter was pressed.");
-        if (ImGui::MenuItem("Scroll View"))
+        menu::Tip("A line the player types into (a name, a search): code reads field->text, and Submitted() when Enter was pressed.");
+        if (menu::Item("Scroll View"))
             CreateUiElement("ScrollView");
-        ImGui::SetItemTooltip("A box whose contents scroll: put elements under it (it stacks them in a column); what doesn't fit is "
+        menu::Tip("A box whose contents scroll: put elements under it (it stacks them in a column); what doesn't fit is "
                               "reached with the wheel, its bar, the right stick or Page Up and Down.");
-        if (ImGui::MenuItem("List"))
+        if (menu::Item("List"))
             CreateUiElement("UiList");
-        ImGui::SetItemTooltip("A Scroll View for a long list: give it a Row Prefab; while playing only the rows in view are made, and "
+        menu::Tip("A Scroll View for a long list: give it a Row Prefab; while playing only the rows in view are made, and "
                               "the game's code sets how many items there are and fills each row in.");
-        ImGui::EndMenu();
+        menu::End();
     }
 
     void Editor::CreateUiElement(const std::string& type)

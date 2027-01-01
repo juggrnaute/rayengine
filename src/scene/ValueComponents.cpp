@@ -1649,6 +1649,7 @@ namespace ray
         const ValueType& CameraType();
         const ValueType& AnimatorType();
         const ValueType& SocketType();
+        const ValueType& BlendShapesType();
 
         void SetAnimator(flecs::entity entity, const Json::Value& fields, bool present)
         {
@@ -1923,6 +1924,35 @@ namespace ray
                 &SetAnimator,
                 [](flecs::entity entity) { entity.remove<Animator>(); },
                 [](flecs::entity entity) { return entity.owns<Animator>(); },
+            };
+            return type;
+        }
+
+        const ValueType& BlendShapesType()
+        {
+            static const ValueType type = {
+                "BlendShapes",
+                "Blend Shapes",
+                {
+                    { "enabled", "Enabled", ValueKind::Toggle, { 1.f }, 0.f, 1.f, 0.f, "",
+                        "Switch these weights on or off. Off: the face moves only by the Animator's clip. Below, each blend "
+                        "shape of the mesh on this object (or the first below it that has any): 0 not at all, 1 fully. What "
+                        "the clip does is added to it." },
+                },
+                [](flecs::entity entity, const Json::Value& fields, bool present) {
+                    BlendShapes shapes;
+                    shapes.enabled = ToggleField(BlendShapesType(), fields, "enabled");
+                    const size_t prefix = std::strlen(kShapeFieldPrefix);
+                    if (fields.isObject())
+                        for (const std::string& name : fields.getMemberNames())
+                            if (name.size() > prefix && name.rfind(kShapeFieldPrefix, 0) == 0 && fields[name].isNumeric())
+                                if (const float weight = fields[name].asFloat(); std::isfinite(weight) && weight != 0.f)
+                                    shapes.weights[name.substr(prefix)] = std::clamp(weight, -1.f, 2.f);
+                    shapes.present = present;
+                    entity.set<BlendShapes>(shapes);
+                },
+                [](flecs::entity entity) { entity.remove<BlendShapes>(); },
+                [](flecs::entity entity) { return entity.owns<BlendShapes>(); },
             };
             return type;
         }
@@ -2464,6 +2494,7 @@ namespace ray
             { "ShadowsMidtonesHighlights", [](flecs::world& w) { return w.component<ShadowsMidtonesHighlights>().id(); } },
             { "Sky", [](flecs::world& w) { return w.component<Sky>().id(); } },
             { "Socket", [](flecs::world& w) { return w.component<Socket>().id(); } },
+            { "BlendShapes", [](flecs::world& w) { return w.component<BlendShapes>().id(); } },
             { "SplitToning", [](flecs::world& w) { return w.component<SplitToning>().id(); } },
             { "SpotLight", [](flecs::world& w) { return w.component<SpotLight>().id(); } },
             { "Terrain", [](flecs::world& w) { return w.component<Terrain>().id(); } },
@@ -2505,7 +2536,7 @@ namespace ray
                 LiftGammaGainType(), ShadowsMidtonesHighlightsType(), SplitToningType(), ColourLookupType(), VignetteType(),
                 ChromaticAberrationType(), FilmGrainType(), LensDistortionType(), DepthOfFieldType(), AspectRatioType(), HeatHazeType(), LensFlareType(), WindType(),
                 WaterType(), ParticleEmitterType(), TerrainType(), DecalType(), VolumeType(), CameraPathType(), CameraKeyType(), MaterialPreviewType(), SavedType(), ColliderType(), RigidbodyType(), CharacterType(), NavAgentValueType(), CameraType(), AnimatorType(),
-                SocketType(), ScreenType(), UiRectType(), PanelType(), UiImageType(), LabelType(), ButtonType(), ToggleType(),
+                SocketType(), BlendShapesType(), ScreenType(), UiRectType(), PanelType(), UiImageType(), LabelType(), ButtonType(), ToggleType(),
                 SliderType(), ProgressBarType(), ScrollViewType(), UiListType(), ListRowType(), UiFollowType(), TextFieldType(),
                 GameCreditsType(), SoundSourceType(), SoundListenerType() };
             for (ValueType& type : list)
@@ -2686,6 +2717,14 @@ namespace ray
             error = name.substr(std::strlen(kShaderFieldPrefix)) + " is a number, true or false, three numbers, or a texture's GUID";
             return false;
         }
+        // A blend shape's weight, by the shape's name.
+        if (!field && type.type == std::string("BlendShapes") && name.rfind(kShapeFieldPrefix, 0) == 0 && name.size() > std::strlen(kShapeFieldPrefix))
+        {
+            if (value.isNumeric())
+                return true;
+            error = name.substr(std::strlen(kShapeFieldPrefix)) + " is a number, 0 to 1";
+            return false;
+        }
         // A link to a Theme value (game UI U4b, scene/Theme.h): "<field>@theme", the link or "" (none).
         static const std::string linkSuffix = "@theme";
         if (!field && name.size() > linkSuffix.size() && name.compare(name.size() - linkSuffix.size(), linkSuffix.size(), linkSuffix) == 0)
@@ -2708,6 +2747,8 @@ namespace ray
                 error += ". Its fields: " + names;
             if (HoldsShaderSettings(type))
                 error += std::string(names.empty() ? ". " : "; ") + "its shader's settings as \"" + kShaderFieldPrefix + "<Name>\"";
+            if (type.type == std::string("BlendShapes"))
+                error += std::string(", and its mesh's shapes as \"") + kShapeFieldPrefix + "<Name>\"";
             return false;
         }
         return CheckFieldValue(*field, value, error);
@@ -3041,6 +3082,11 @@ namespace ray
             if (field.kind == ValueKind::Shader)
                 return true;
         return false;
+    }
+
+    const char* NamedFieldPrefix(const ValueType& type)
+    {
+        return HoldsShaderSettings(type) ? kShaderFieldPrefix : type.type == std::string("BlendShapes") ? kShapeFieldPrefix : nullptr;
     }
 
     Json::Value ShaderSettings(const Json::Value& fields)

@@ -141,6 +141,8 @@ namespace ray
         // Animation A2: the skeletons of the skinned meshes drawn, by mesh asset (the Animator poses
         // them; a still one's for its sockets, A4); and every skinned mesh drawn (A3: the Inspector's Animated).
         std::unordered_map<Guid, std::vector<Bone>> skeletons;
+        // Their blend shapes' names, by mesh asset (only meshes with any).
+        std::unordered_map<Guid, std::vector<std::string>> shapes;
         // Animation A5: their body parts (guessed from the bones' names, then the sidecar's choices).
         std::unordered_map<Guid, HumanoidMap> humanoids;
         std::unordered_set<Guid> skinnedMeshes;

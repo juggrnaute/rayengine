@@ -12,6 +12,12 @@
 // in the same layer, added to its colour: it lies on the water, in front of the surface the guides
 // describe, so as part of the noisy light DLSS-RR took the glints for noise and blurred them into a
 // bright smear that never settled (2026-10-18).
+//
+// !!! NOTHING NOISY GOES IN THAT LAYER. DLSS-RR doesn't denoise it: noise in it reaches the screen untouched, while RayDenoiser,
+// which has no such layer, cleans the same light and looks better than it should. It happened (found 2026-12-31): lamps mirrored in
+// the far side of bottles (Bistro's bar) were in it from 2026-10-18, and DLSS took the blame. GRAIN WITH DLSS IN GLASS, WATER OR
+// FOG THAT RAYDENOISER CLEANS UP: LOOK HERE FIRST. Still in it: the fog, water's glitter, the sky mirrored in glass past the first.
+// The story: docs/plans/denoiser-plugins.md, "Nothing noisy in the transparency layer".
 // Copyright (c) 2026 RayEngine contributors.
 // [Runs] surfaces
 

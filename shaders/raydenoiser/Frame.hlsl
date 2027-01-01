@@ -119,6 +119,15 @@ RWByteAddressBuffer NewDepths : register(u8);
 #endif
 RWTexture2DArray<float> RayDepths : register(u9);
 #include "Gather.hlsli"
+// COUPLED (a define, with FUSED): the light coupling (Couple.hlsl), for a network trained with it. Pack also adds the raw light up
+// over 4 x 4 cells, and Finish multiplies the network's light by the gain worked out from them, before anything else reads it.
+#ifdef COUPLED
+RWByteAddressBuffer RawCells : register(u10);   // a cell: the raw light's sum over the pixels that count, / 16; which count, a bit each
+ByteAddressBuffer LightGain : register(t17);
+#include "CoupleGain.hlsli"
+static float4 s_RawLight = float4(0.0, 0.0, 0.0, 0.0);   // (this pixel's raw light at the frame's exposure, and 1 where it counts)
+groupshared float4 s_RawCell[64];
+#endif
 // (Their own entry names, so the compiled files sit beside the unfused ones and don't replace them.)
 #define Blocks_main BlocksFused_main
 #define Pack_main PackFused_main
@@ -1041,8 +1050,12 @@ MovedHistory MoveHistory(uint2 pixel, float4 noisyDepth, float3 motionIn, float 
 // Check 8 (set by RayDenoiserTemporal, not a setting: the fused passes, a blind network with the short history, no
 // crossover, raw mean or specular history; check 134217728 off): the history moved in Finish, not Pack.
 
+#ifdef COUPLED
+void PackPixel(uint3 id)
+#else
 [numthreads(8, 8, 1)]
 void Pack_main(uint3 id : SV_DispatchThreadID)
+#endif
 {
     const uint2 pixel = id.xy;
     if (pixel.x >= g_Frame.PaddedWidth || pixel.y >= g_Frame.PaddedHeight)
@@ -1086,6 +1099,13 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
     // (Option demod: the network's light input is the reflected light over its reflectance, at this frame's exposure as
     // the picture; the history's difference stays from the noisy picture, as oidn_unet.py's forward.)
     const float3 noisy = g_Frame.Demod != 0 ? ToPu(min(Sanitised(current[5].rgb), kLightTop) * scale) : picturePu;
+#ifdef COUPLED
+    {
+        const float3 reflect = current[6].rgb;
+        const bool counts = min(reflect.r, min(reflect.g, reflect.b)) > kCoupleUsable;
+        s_RawLight = counts ? float4(min(Sanitised(current[5].rgb) * scale, kLightTop), 1.0) : float4(0.0, 0.0, 0.0, 0.0);
+    }
+#endif
     // (Option oidn_inputs: the albedo 0 to 1, the normal from -1..1 to 0..1, as Open Image Denoise was trained on them;
     // no_specular: the specular colour read as zero.)
     const float3 albedo = saturate(current[1].rgb);
@@ -1325,12 +1345,40 @@ void Pack_main(uint3 id : SV_DispatchThreadID)
             NetworkInput.Store(at + q * 4, f32tof16(channels[q * 2]) | (f32tof16(channels[q * 2 + 1]) << 16));
 }
 
+#ifdef COUPLED
+// (A group is 2 x 2 cells: the network's size is a multiple of 16.)
+[numthreads(8, 8, 1)]
+void PackCoupled_main(uint3 id : SV_DispatchThreadID, uint3 group : SV_GroupID, uint thread : SV_GroupIndex)
+{
+    PackPixel(id);
+    s_RawCell[thread] = s_RawLight;
+    GroupMemoryBarrierWithGroupSync();
+    if (thread >= 4)
+        return;
+    const uint2 within = uint2(thread & 1u, thread >> 1);
+    const uint2 cell = group.xy * 2 + within;
+    float3 sum = 0.0;
+    uint counts = 0u;
+    for (uint i = 0; i < 16; ++i)
+    {
+        const float4 raw = s_RawCell[(within.y * 4 + i / 4) * 8 + within.x * 4 + i % 4];
+        sum += raw.rgb;
+        counts |= raw.w > 0.0 ? 1u << i : 0u;
+    }
+    RawCells.Store4((cell.y * (g_Frame.PaddedWidth / 4) + cell.x) * 16, uint4(asuint(sum / 16.0), counts));
+}
+#endif
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 // (Finish: the unfused build's, reading this frame's inputs as Pack, either way, stored them; and, FUSED, FinishFused,
 // which moves the history itself (HistoryInFinish), reading them from where the fused Pack wrote them.)
 #ifdef FUSED
+#ifdef COUPLED
+#define Finish_main FinishCoupled_main
+#else
 #define Finish_main FinishFused_main
+#endif
 float4 ThisFrameInput(uint2 p, uint part) { return asfloat(NewInputs.Load4((PixelOf(p) * 8 + part) * 16)); }
 #else
 float4 ThisFrameInput(uint2 p, uint part) { return Input(Inputs, p, part); }
@@ -1354,6 +1402,18 @@ void Finish_main(uint3 id : SV_DispatchThreadID)
     // The picture back from the curve, as log(1 + light) at this frame's exposure: the history keeps it so; the memory
     // bounded to -1..1.
     const float norm = PuNormScale();
+#ifdef COUPLED
+    {
+        // (The light coupling, above: the network's light times the gain at this pixel, and back through the curve.)
+        const float3 reflect = ThisFrameInput(pixel, 6).rgb;
+        if (min(reflect.r, min(reflect.g, reflect.b)) > kCoupleUsable)
+        {
+            const float3 gain = GainAt(pixel, g_Frame.PaddedWidth / 4, g_Frame.PaddedHeight / 4);
+            [unroll] for (uint g = 0; g < 3; ++g)
+                raw[g] = PuForward(max(PuInverse(min(raw[g], 1.0) / norm), 0.0) * gain[g]) * norm;
+        }
+    }
+#endif
     // (Hold, the check: a fixed share of the history, times its trust, kept: the blend the design proposes, untrained.)
     const uint heldAt = (pixel.y * g_Frame.PaddedWidth + pixel.x) * 32;
     float4 held;

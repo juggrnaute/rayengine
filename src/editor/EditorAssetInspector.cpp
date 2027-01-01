@@ -1417,6 +1417,8 @@ namespace ray
             }
             if (mesh.bones > 0)
                 InfoRow("Skeleton", "%u bones%s", mesh.bones, mesh.skinned ? ", skinned" : "");
+            if (!mesh.shapes.empty())
+                InfoRow("Blend Shapes", "%zu", mesh.shapes.size());
             const float3 size = mesh.bounds.isempty() ? float3(0.f) : mesh.bounds.diagonal();
             if (mesh.triangles > 0)   // (a file of animations only has no size)
                 InfoRow("Size", "%.2f x %.2f x %.2f m", size.x, size.y, size.z);

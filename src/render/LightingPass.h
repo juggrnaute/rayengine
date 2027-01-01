@@ -17,6 +17,7 @@
 #pragma once
 
 #include <chrono>
+#include <functional>
 #include <future>
 #include <cstdint>
 #include "render/Zeroed.h"
@@ -154,6 +155,12 @@ namespace ray
         [[nodiscard]] nvrhi::ITexture* GetOutput() const { return m_output; }
         // Each pixel's distance along the view, metres (at the render size; the sky far beyond): depth of field's.
         [[nodiscard]] nvrhi::ITexture* GetViewZ() const { return m_viewZ; }
+        // Called each frame with the picture a denoiser is about to be handed, linear (the noise meter's: NoiseMeter.h). Null: not.
+        void SetOnNoisyPicture(std::function<void(nvrhi::ICommandList*, nvrhi::ITexture*)> call) { m_onNoisyPicture = std::move(call); }
+        // The noisy diffuse light, over the surfaces' reflectance, before any denoiser (the noise meter's too).
+        [[nodiscard]] nvrhi::ITexture* GetNoisyDiffuse() const { return m_diffuseLighting; }
+        // Changes when the view, the sun or a setting the light is made by does (this frame's from before that call).
+        [[nodiscard]] uint64_t LightKey() const { return m_lightKey; }
         // The last frame rendered's G-buffer positions (xyz: the surface each pixel shows, where it
         // really is, in a mirror too; w its apparent depth): with GetViewZ, where a mirror is.
         [[nodiscard]] nvrhi::ITexture* GetGBufferPosition() const { return m_gbuffers[1 - m_parity].position; }
@@ -379,7 +386,10 @@ namespace ray
         bool m_lightRadianceDirty = false;
 
         shader::CameraConstants m_prevCamera = Zeroed<shader::CameraConstants>();
+        bool m_saidNoMemory = false;   // the images of this size couldn't all be made (Resize)
         bool m_historyDirty = true;
+        uint64_t m_lightKey = 0;
+        std::function<void(nvrhi::ICommandList*, nvrhi::ITexture*)> m_onNoisyPicture;
         std::unique_ptr<FogPass> m_fog;         // the froxel fog (fog spike F2), lit before the composite
         bool m_fogReady = false;
         Profiler* m_profiler = nullptr;

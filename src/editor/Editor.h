@@ -46,6 +46,7 @@
 
 namespace ray
 {
+    class NoiseMeter;
     class Viewer;
     struct Options;
     struct Terrain;
@@ -362,6 +363,7 @@ namespace ray
         void DrawLicenseReport();
         bool m_showMixer = false;   // View > Mixer (sound S3c)
         bool m_showCameraPath = false;
+        bool m_showNoiseMeter = false;
         std::string m_pathShownId;      // the path the window shows (its address)
         float m_pathTime = 0.f;         // the marker, seconds
         bool m_pathPlaying = false;     // Preview
@@ -591,6 +593,9 @@ namespace ray
         void ReplacePrefab(const Guid& prefab);
         // The Stats, over the Scene view's top right corner while its toolbar's Stats button is on.
         void DrawSceneStats(const ImVec2& origin, const ImVec2& size);
+        // The noise meter, over its top left corner while the Noise button is on (EditorNoiseMeter.cpp; --developer-menus only).
+        void DrawSceneNoise(const ImVec2& origin, const ImVec2& size);
+        void DrawNoiseReadings(NoiseMeter& light, NoiseMeter& in, NoiseMeter& out);
 
         // EditorAssetInspector.cpp: an asset clicked in the Explorer, shown in the Inspector (step
         // 8b), as in Unity: the scene's selection is cleared, and selecting in the scene again

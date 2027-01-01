@@ -7,6 +7,7 @@
 #include <cmath>
 #include <complex>
 #include <vector>
+#include "render/Zeroed.h"
 #include "assets/SurfaceShaders.h"
 #include "render/SceneOcean.h"
 #include "scene/Components.h"
@@ -238,7 +239,7 @@ TEST_CASE("A `simulated` water shader's settings: swell from its own, the chop f
         header, errors));
     CHECK(errors.empty());
     CHECK(header.simulated);
-    shader::EngineBlock wind = {};
+    shader::EngineBlock wind = Zeroed<shader::EngineBlock>();
     wind.windDirection = float3(1.f, 0.f, 0.f);   // (towards +X: 90 degrees)
     wind.windStrength = 4.f;
     MaterialValues values;
@@ -279,7 +280,7 @@ TEST_CASE("The library's Water (simulated): a simulated water shader the Water c
     // Water Simple isn't simulated.
     CHECK_FALSE(library.Shaders()[size_t(library.IndexOf(kWaterSimpleShader))].header.simulated);
     // Every setting the engine reads is there, with sensible defaults.
-    shader::EngineBlock wind = {};
+    shader::EngineBlock wind = Zeroed<shader::EngineBlock>();
     const OceanSettings s = OceanSettingsFrom(header, {}, wind);
     CHECK(s.enabled);
     CHECK(s.swellHeight == doctest::Approx(0.25f));
@@ -752,7 +753,7 @@ TEST_CASE("Glints: on by default, a Water's Glints toggle turns them off, passed
     std::vector<std::string> errors;
     REQUIRE(ParseShaderHeader("// [Shader] name \"W\" model Transparent deform simulated\n"
                               "// [Property] toggle Glints = true \"Glints\"\n", header, errors));
-    shader::EngineBlock wind = {};
+    shader::EngineBlock wind = Zeroed<shader::EngineBlock>();
     MaterialValues values;
     CHECK(OceanSettingsFrom(header, values, wind).glints);
     values["Glints"] = MaterialValue::MakeToggle(false);
@@ -847,7 +848,7 @@ TEST_CASE("Wet Sand: on by default, a Water's Wet Sand toggle turns it off")
     std::vector<std::string> errors;
     REQUIRE(ParseShaderHeader("// [Shader] name \"W\" model Transparent deform simulated\n"
                               "// [Property] toggle WetSand = true \"Wet Sand\"\n", header, errors));
-    shader::EngineBlock wind = {};
+    shader::EngineBlock wind = Zeroed<shader::EngineBlock>();
     MaterialValues values;
     CHECK(OceanSettingsFrom(header, values, wind).wetSand);
     values["WetSand"] = MaterialValue::MakeToggle(false);

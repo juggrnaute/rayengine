@@ -4,7 +4,9 @@
 
 #include "assets/MeshImport.h"
 #include "assets/MeshBuilder.h"
+#include "assets/PackedTextures.h"
 #include "assets/Skeleton.h"
+#include "assets/TextureCompress.h"
 #include "project/AssetMeta.h"
 
 #include <cgltf.h>
@@ -63,7 +65,13 @@ namespace ray
         }
     }
 
-    static SlotMaterial ToSlot(const cgltf_material& material, size_t index)
+    // Whether a picture is inside the file: in one of its buffers (as nearly every .glb's), or as text.
+    static bool IsPacked(const cgltf_image& image)
+    {
+        return image.buffer_view || (image.uri && std::strncmp(image.uri, "data:", 5) == 0);
+    }
+
+    static SlotMaterial ToSlot(const cgltf_material& material, size_t index, const cgltf_image* images)
     {
         SlotMaterial slot;
         slot.name = material.name ? material.name : "Material " + std::to_string(index);
@@ -83,12 +91,18 @@ namespace ray
         }
         const float strength = material.has_emissive_strength ? material.emissive_strength.emissive_strength : 1.f;
         slot.emissive = float3(material.emissive_factor[0], material.emissive_factor[1], material.emissive_factor[2]) * strength;
-        // Its pictures (one inside the file, with no name of its own: none).
+        // Its pictures.
         auto link = [&](const char* map, const cgltf_texture_view& view) {
             if (!view.texture)
                 return;
-            // A picture inside the file, or only in a format for the web (Basis, WebP): noted, not read.
-            if (!view.texture->image || !view.texture->image->uri || std::strncmp(view.texture->image->uri, "data:", 5) == 0)
+            // One inside the file: by which it is (PackedTextures.h).
+            if (view.texture->image && IsPacked(*view.texture->image))
+            {
+                slot.textures.emplace_back(map, kPackedLink + std::to_string(view.texture->image - images));
+                return;
+            }
+            // Only in a format for the web (Basis, WebP): noted, not read.
+            if (!view.texture->image || !view.texture->image->uri)
             {
                 slot.textures.emplace_back(map, "<not readable>");
                 return;
@@ -162,7 +176,15 @@ namespace ray
                         wanted.push_back(data->animations[a].channels[c].target_node);
             GltfSkeleton skeleton;
             if (wanted.empty())
+            {
+                // (Blend shapes with no skeleton, a head on its own: the root alone, which stays put, so
+                // they move through the same pass as a character's.)
+                for (size_t m = 0; m < data->meshes_count; ++m)
+                    for (size_t p = 0; p < data->meshes[m].primitives_count; ++p)
+                        if (data->meshes[m].primitives[p].targets_count > 0 && skeleton.nodes.empty())
+                            skeleton.nodes.push_back(nullptr);
                 return skeleton;
+            }
             std::vector<const cgltf_node*> all;
             std::unordered_map<const cgltf_node*, bool> seen;
             for (const cgltf_node* node : wanted)
@@ -183,6 +205,43 @@ namespace ray
                 skeleton.nodes.push_back(node);
             }
             return skeleton;
+        }
+
+        // A morph target's name ("Smile"), as the file's targetNames has it.
+        std::string ShapeName(const cgltf_mesh& mesh, size_t target)
+        {
+            const char* name = target < mesh.target_names_count ? mesh.target_names[target] : nullptr;
+            return name && *name ? name : "Shape " + std::to_string(target + 1);
+        }
+
+        // Morph target `target`'s weight at `time`: a channel's keys each hold all `count` targets'.
+        float SampleWeight(const cgltf_animation_sampler& sampler, float time, size_t target, size_t count)
+        {
+            const cgltf_accessor* input = sampler.input;
+            const cgltf_accessor* output = sampler.output;
+            if (!input || !output || input->count == 0)
+                return 0.f;
+            const bool cubic = sampler.interpolation == cgltf_interpolation_type_cubic_spline;
+            auto value = [&](size_t key) {
+                float v = 0.f;
+                cgltf_accessor_read_float(output, (cubic ? key * 3 + 1 : key) * count + target, &v, 1);
+                return std::isfinite(v) ? v : 0.f;
+            };
+            auto at = [&](size_t key) {
+                float t = 0.f;
+                cgltf_accessor_read_float(input, key, &t, 1);
+                return t;
+            };
+            size_t next = 0;
+            while (next < input->count && at(next) <= time)
+                ++next;
+            if (next == 0 || next == input->count)
+                return value(next == 0 ? 0 : input->count - 1);
+            if (sampler.interpolation == cgltf_interpolation_type_step)
+                return value(next - 1);
+            const float t0 = at(next - 1), t1 = at(next);
+            const float a = value(next - 1);
+            return a + (value(next) - a) * (t1 > t0 ? (time - t0) / (t1 - t0) : 0.f);
         }
 
         // A channel's value at `time`: `count` floats (3, or 4 for a rotation), between its keys.
@@ -245,6 +304,84 @@ namespace ray
         }
     }
 
+    // A packed picture's bytes (none: it can't be had). `most`: only the first so many, to see what it is.
+    static std::vector<uint8_t> PackedBytes(const cgltf_options& options, const cgltf_image& image, size_t most = SIZE_MAX)
+    {
+        if (image.buffer_view)
+        {
+            // (Checked against its buffer: a damaged file's can run past the end.)
+            const cgltf_buffer_view& view = *image.buffer_view;
+            const bool inside = view.data || (view.buffer && view.offset <= view.buffer->size && view.size <= view.buffer->size - view.offset);
+            const uint8_t* bytes = inside ? cgltf_buffer_view_data(&view) : nullptr;
+            return bytes ? std::vector<uint8_t>(bytes, bytes + std::min<size_t>(image.buffer_view->size, most)) : std::vector<uint8_t>();
+        }
+        const char* text = image.uri ? std::strstr(image.uri, ";base64,") : nullptr;
+        if (!text)
+            return {};
+        text += 8;
+        size_t letters = std::strlen(text);
+        while (letters > 0 && text[letters - 1] == '=')
+            --letters;
+        const size_t size = std::min(letters * 3 / 4, most);
+        void* data = nullptr;
+        if (size == 0 || cgltf_load_buffer_base64(&options, size, text, &data) != cgltf_result_success)
+            return {};
+        std::vector<uint8_t> bytes(static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
+        std::free(data);
+        return bytes;
+    }
+
+    // What to call one: its own name, else the material and map it's used for.
+    static std::string PackedName(const cgltf_options& options, const cgltf_data* data, size_t image)
+    {
+        const std::vector<uint8_t> start = PackedBytes(options, data->images[image], 16);
+        if (data->images[image].name && *data->images[image].name)
+            return PackedTextureName(data->images[image].name, start);
+        const std::string link = kPackedLink + std::to_string(image);
+        for (size_t m = 0; m < data->materials_count; ++m)
+        {
+            const SlotMaterial slot = ToSlot(data->materials[m], m, data->images);
+            for (const auto& [map, written] : slot.textures)
+                if (written == link)
+                    return PackedTextureName(slot.name + "_" + map, start);
+        }
+        return PackedTextureName("Texture " + std::to_string(image + 1), start);
+    }
+
+    bool ReadPackedTexturesGltf(const std::filesystem::path& path, std::vector<EmbeddedTexture>& textures, std::string& error)
+    {
+        cgltf_options options = {};
+        options.file.read = ReadFile;
+        options.file.release = ReleaseFile;
+        const std::string utf8Path = ToUtf8(path);
+        cgltf_data* data = nullptr;
+        cgltf_result result = cgltf_parse_file(&options, utf8Path.c_str(), &data);
+        if (result != cgltf_result_success)
+        {
+            error = ResultText(result);
+            return false;
+        }
+        bool any = false;
+        for (size_t i = 0; i < data->images_count; ++i)
+            any = any || IsPacked(data->images[i]);
+        if (any && cgltf_load_buffers(&options, data, utf8Path.c_str()) == cgltf_result_success)
+            for (size_t i = 0; i < data->images_count; ++i)
+            {
+                if (!IsPacked(data->images[i]))
+                    continue;
+                EmbeddedTexture t;
+                t.bytes = PackedBytes(options, data->images[i]);
+                if (t.bytes.empty())
+                    continue;
+                t.name = PackedName(options, data, i);
+                t.links.push_back(kPackedLink + std::to_string(i));
+                t.readable = CanCompressTexture(t.name);
+                textures.push_back(std::move(t));
+            }
+        cgltf_free(data);
+        return true;
+    }
+
     bool ImportGltf(const std::filesystem::path& path, MeshData& mesh, std::string& error, std::vector<std::string>& warnings)
     {
         cgltf_options options = {};
@@ -280,7 +417,7 @@ namespace ray
         if (!bones.empty())
             builder.SetHasSkin();
         for (size_t i = 0; i < data->materials_count; ++i)
-            builder.AddSlot(ToSlot(data->materials[i], i));
+            builder.AddSlot(ToSlot(data->materials[i], i, data->images));
         uint32_t defaultSlot = UINT32_MAX;   // added on first use
 
         bool skippedPrimitives = false;
@@ -347,8 +484,39 @@ namespace ray
                     slot = defaultSlot;
                 }
 
+                // Its blend shapes (morph targets): each vertex's change at weight 1.
+                uint32_t firstPoint = MeshBuilder::kNoPoint;
+                if (primitive.targets_count > 0)
+                {
+                    firstPoint = builder.AddPoints(uint32_t(positions->count));
+                    for (size_t t = 0; t < primitive.targets_count; ++t)
+                    {
+                        const cgltf_accessor* moved = nullptr;
+                        const cgltf_accessor* turned = nullptr;
+                        for (size_t a = 0; a < primitive.targets[t].attributes_count; ++a)
+                        {
+                            const cgltf_attribute& attribute = primitive.targets[t].attributes[a];
+                            if (attribute.type == cgltf_attribute_type_position) moved = attribute.data;
+                            else if (attribute.type == cgltf_attribute_type_normal) turned = attribute.data;
+                        }
+                        if (!moved)
+                            continue;
+                        const std::string name = ShapeName(*node.mesh, t);
+                        for (size_t v = 0; v < std::min(moved->count, positions->count); ++v)
+                        {
+                            float3 position(0.f), normal(0.f);
+                            cgltf_accessor_read_float(moved, v, &position.x, 3);
+                            if (turned)
+                                cgltf_accessor_read_float(turned, v, &normal.x, 3);
+                            builder.AddShapeOffset(name, firstPoint + uint32_t(v), position, turned ? &normal : nullptr);
+                        }
+                    }
+                }
+
                 auto vertex = [&](size_t index) {
                     MeshBuilder::Vertex v;
+                    if (firstPoint != MeshBuilder::kNoPoint)
+                        v.point = firstPoint + uint32_t(index);
                     cgltf_accessor_read_float(positions, index, &v.position.x, 3);
                     v.normal = float3(0.f);   // no normals: the builder uses flat ones (glTF's rule)
                     if (normals)
@@ -475,7 +643,45 @@ namespace ray
                     }
                 }
             }
+            // The blend shapes it moves, at the same moments.
+            std::vector<std::vector<float>> tracks;
+            for (size_t c = 0; c < animation.channels_count; ++c)
+            {
+                const cgltf_animation_channel& channel = animation.channels[c];
+                if (channel.target_path != cgltf_animation_path_type_weights || !channel.target_node || !channel.target_node->mesh || !channel.sampler)
+                    continue;
+                const cgltf_mesh& target = *channel.target_node->mesh;
+                const size_t count = target.primitives_count ? target.primitives[0].targets_count : 0;
+                for (size_t t = 0; t < count; ++t)
+                {
+                    const std::string name = ShapeName(target, t);
+                    if (std::find(clip.shapes.begin(), clip.shapes.end(), name) != clip.shapes.end())
+                        continue;
+                    std::vector<float> track(clip.frameCount);
+                    bool moves = false;
+                    for (uint32_t f = 0; f < clip.frameCount; ++f)
+                    {
+                        track[f] = SampleWeight(*channel.sampler, float(f) / clip.frameRate, t, count);
+                        moves = moves || std::abs(track[f]) > 1e-4f;
+                    }
+                    if (!moves)
+                        continue;
+                    clip.shapes.push_back(name);
+                    tracks.push_back(std::move(track));
+                }
+            }
+            for (uint32_t f = 0; f < clip.frameCount; ++f)
+                for (const std::vector<float>& track : tracks)
+                    clip.shapeFrames.push_back(track[f]);
             clips.push_back(std::move(clip));
+        }
+        {
+            std::vector<std::string> packed;
+            for (size_t p = 0; p < data->images_count; ++p)
+                if (IsPacked(data->images[p]))
+                    packed.push_back(PackedName(options, data, p));
+            if (std::string note = PackedTexturesNote(path, packed); !note.empty())
+                warnings.push_back(std::move(note));
         }
         cgltf_free(data);
 

@@ -752,6 +752,9 @@ namespace ray
                               "Editor); Hold Pose holds it at Moment, in the editor and in Play. While playing, game code changes "
                               "what plays (`ray::Animator`). A Static Mesh that isn't Animated is bent into the held pose once "
                               "and shared." },
+                { "BlendShapes", "Moves a face: the blend shapes its mesh was made with (a smile, a closed eye, an open jaw), each by a "
+                                 "weight, in the editor, or in Play from the game's code (`ray::BlendShapes`). What an Animator's clip does to "
+                                 "the face is added to it. Its Static Mesh has to be Animated." },
                 { "Socket", "Holds its object on a bone of the character it hangs under: the object follows the bone, its "
                             "Transform the offset (the grip), and whatever is under it follows too." },
                 { "Screen", "The root of a game's UI (the HUD, a menu): everything under it with a **Rect** is laid out over the "

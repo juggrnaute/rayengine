@@ -6,6 +6,7 @@
 #pragma once
 
 #include "render/FsrUpscaler.h"
+#include "render/RayDenoiserCoupling.h"
 #include "render/RayDenoiserNetwork.h"
 #include "render/RayDenoiserTemporal.h"
 
@@ -71,12 +72,13 @@ namespace ray
         // A network that reads its history's age: the age held to this many frames (32: off).
         void SetAgeCap(float frames) { m_temporal.SetAgeCap(std::clamp(frames, 1.f, 32.f)); }
         // (Check 8192, the stage's own: the passes unfused, to compare; the rest go to the frame passes.)
-        // Bits 40 to 42, the stage's too: the 8-bit layers' kernel (RayDenoiserNetwork::Kernel).
+        // Bits 40 to 42, the stage's too: the 8-bit layers' kernel (RayDenoiserNetwork::Kernel); 43 and 44 the light coupling (RayDenoiserCouples).
         void SetTests(uint64_t tests, float hold)
         {
             m_fuse = (tests & 8192u) == 0;
             m_network.SetKernel(RayDenoiserNetwork::Kernel((tests >> 40) & 7u));
-            m_temporal.SetTests(tests & ~(uint64_t(7) << 40), hold);
+            m_checks = tests;
+            m_temporal.SetTests(tests & ~(uint64_t(31) << 40), hold);
         }
         // Below Native, which enlarging: 0 its own (Renderer.hlsl's Upscale), 1 AMD's FSR 3.1 where it runs (else its own; the
         // default: 2026-12-06, "the ghosting is ... much better", 0.41 ms on the laptop).
@@ -101,6 +103,8 @@ namespace ray
         std::string m_status = "not loaded";
         RayDenoiserNetwork m_network;
         RayDenoiserTemporal m_temporal;
+        RayDenoiserCoupling m_coupling;
+        uint64_t m_checks = 0;   // (as SetTests was given them: the coupling's bits, RayDenoiserCouples)
         nvrhi::BindingLayoutHandle m_layout;
         nvrhi::ComputePipelineHandle m_gather, m_show;
         nvrhi::TextureHandle m_placeholder;   // (a write slot Gather doesn't use)
@@ -117,6 +121,7 @@ namespace ray
         std::string m_fsrWhyNot = "not loaded";   // (empty once it loaded: then its own status)
         nvrhi::BindingLayoutHandle m_fsrLayout;
         nvrhi::ComputePipelineHandle m_fsrInputs;
+        bool m_noMemory = false;   // its buffers for this size couldn't all be made: nothing runs
         nvrhi::TextureHandle m_fsrColour, m_fsrDepth, m_fsrMotion;
         uint32_t m_enlarger = 1;
         float m_verticalFov = 1.f;

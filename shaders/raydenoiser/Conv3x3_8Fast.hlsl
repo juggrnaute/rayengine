@@ -122,7 +122,7 @@ void Finish4(int4 sums, uint x, uint y, uint firstOut, uint column, Channels4 c)
         const uint4 q = uint4(int4(clamp(round(v * g_Layer.OutStepInv), -127.0, 127.0))) & 0xff;
         const uint mine = q.x | (q.y << 8) | (q.z << 16) | (q.w << 24);
         // (Two channels and the two 8 further on: the neighbour has the two next to each. The even thread stores the first word.)
-        const uint next = QuadReadAcrossX(mine);
+        const uint next = RAY_SWAP_NEIGHBOURS(mine);
         const bool odd = (column & 1) != 0;
         Output.Store(pixelAt + (column & 2) * 2 + (odd ? 8 : 0),
                      odd ? (next >> 16) | (mine & 0xffff0000) : (mine & 0xffff) | (next << 16));

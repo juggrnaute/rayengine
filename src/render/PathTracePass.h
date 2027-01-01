@@ -107,6 +107,9 @@ namespace ray
         bool testCameraPicksLight = false;    // as before 2026-12-16: the camera's pass picks each pixel's light itself (RayGen), no pass of its own
         bool testFirstGlassEnds = false;      // LIGHTING_TEST2_FIRST_GLASS_ENDS: a measurement, the first water or glass ends the pixel as sky
         bool testNoContactLook = false;       // LIGHTING_TEST2_NO_CONTACT_LOOK: a measurement, no look for ground touching water going in
+        bool testNoLampsFirstGlass = false;   // LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS, _LATER_GLASS, _TURNED_BACK: measurements, which of glass's
+        bool testNoLampsLaterGlass = false;   // reflections shows the lamps smaller than a pixel that speckle
+        bool testNoLampsTurnedBack = false;
         bool testNothingPastGlass = false;    // LIGHTING_TEST2_NOTHING_PAST_GLASS: a measurement, the view not followed through water and glass
         bool testSkyStill = false;            // LIGHTING_TEST2_SKY_STILL: no-surface pixels' motion zero, as before 2026-12-13
         bool testFrostNotBlurred = false;     // frosted glass's blur not run: what it would blur, to look at (LightingPass.cpp's frost)
@@ -159,6 +162,12 @@ namespace ray
         bool testFogLightHidden = false;   // the fog's grid lights the cells behind what the camera sees too (no tile depths), to compare
         bool testFogSkyPerRay = false;        // View > Debug > Measurements: the fog's sky light per ray, all round, as #392 (skyLight 3)  // View > Debug > Measurements: the fog's sky light as before 2026-11-13 (FogPassConstants::skyLight 2)       // View > Debug > Measurements: the fog's grid without the sky's light (FogPassConstants::skyLight)
         float exposure = 1.0f;
+        // Lamps mirrored in glass past the first (shaders/lighting/GlassLimits.h): the most one shows in a frame, times the exposure
+        // (1: about the brightest a lit white wall is; 0: no limit, the default: it hardly calmed them), and that as light for this
+        // frame's exposure (Viewer sets it).
+        float glassLampLimit = 0.0f;
+        bool testLaterLampsInLayer = false;   // LIGHTING_TEST2_LATER_LAMPS_IN_LAYER: not denoised by a plugin, as before 2026-12-31
+        float laterGlassLimit = 0.0f;
         nvrhi::ITexture* environment = nullptr;   // the sky's environment map (Viewer: SkyPass; SkyParameters.h); null: black
         uint32_t environmentVersion = 0;          // changes when the map is drawn again
         nvrhi::ITexture* environmentPdf = nullptr; // where it is bright (SkyPass::BrightnessTable): real time's sky light
@@ -215,7 +224,7 @@ namespace ray
         bool dlssRR = false;            // real-time modes, denoiser on: the DLSS plugin's Ray Reconstruction instead of RayDenoiser (when it can run)
         bool rayDenoiser = false;       // real-time modes, denoiser on: RayDenoiser instead (when it can run; raydenoiser-engine)
         bool rayDenoiserTrust = false;  // RayDenoiser: show where its history is trusted instead of the picture
-        uint64_t rayDenoiserTests = 0;  // (bits 32 on: the moving-caster rule's settings, RayDenoiserTemporal::SetTests; 40 to 42: the network's kernel, RayDenoiserStage::SetTests) RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
+        uint64_t rayDenoiserTests = 0;  // (bits 32 on: the moving-caster rule's settings, RayDenoiserTemporal::SetTests; 40 to 42: the network's kernel, 43 and 44: the light coupling, RayDenoiserStage::SetTests) RayDenoiser's checks: 1 no history, 2 no memory, 4 the exposure frozen, 16 plain depth test, 32768 the hand-built keep
         float rayDenoiserHold = 0.f;    // RayDenoiser's check: a fixed share of the history kept after the network
         float rayDenoiserUpscaleHistory = 16.f;   // RayDenoiser's enlarging below Native: its history counts as at most this many frames
         bool rayDenoiserEnlargePicture = true;   // a network trained on the jittered samples hands the enlarging its blended picture (off: its estimate, which flickers; 2026-12-06)

@@ -139,6 +139,8 @@ namespace ray
         m_world.component<NavAgent>().add(flecs::OnInstantiate, flecs::Inherit);   // navigation N3
         m_world.component<GameCamera>().add(flecs::OnInstantiate, flecs::Inherit);
         m_world.component<Animator>().add(flecs::OnInstantiate, flecs::Inherit);
+        m_world.component<BlendShapes>().add(flecs::OnInstantiate, flecs::Inherit);
+        m_world.component<ShapeWeights>().add(flecs::OnInstantiate, flecs::DontInherit);
         m_world.component<SkinPose>().add(flecs::OnInstantiate, flecs::DontInherit);   // (each instance its own pose)
         m_world.component<AnimatorPlayback>().add(flecs::OnInstantiate, flecs::DontInherit);
         m_world.component<Socket>().add(flecs::OnInstantiate, flecs::Inherit);

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "play/GameRuntime.h"
+#include "assets/BlendShapes.h"
 
 #include "navigation/NavScene.h"
 
@@ -152,6 +153,7 @@ namespace ray
         m_api.shaderValue = &ApiShaderValue;
         m_api.shaderColour = &ApiShaderColour;
         m_api.computeRead = &ApiComputeRead;
+        m_api.blendShapes = &ApiBlendShapes;
         m_api.computeRestart = &ApiComputeRestart;
         m_api.computeWrite = &ApiComputeWrite;
         m_api.shaderId = &ApiShaderId;
@@ -2823,6 +2825,82 @@ namespace ray
         type->set(entity, fields, true);
         self->Touch(entity);
         return 1;
+    }
+
+    int GameRuntime::ApiBlendShapes(void* engine, uint64_t object, const char* const* names, float* values, uint32_t count, int write)
+    {
+        GameRuntime* self = static_cast<GameRuntime*>(engine);
+        const flecs::entity entity = self->Entity(object);
+        const ValueType* type = FindValueType("BlendShapes");
+        const Json::Value* current = entity && type ? CurrentValues(entity, *type) : nullptr;
+        if (!current || !names || !values)
+            return 0;
+        // Its mesh's shapes, looked up only for a name not set before (the first mesh with any, on the
+        // object or below it, as the Inspector lists them).
+        ShapeNames known;
+        std::vector<std::string> list;
+        bool looked = false;
+        auto look = [&]() {
+            looked = true;
+            std::vector<flecs::entity> stack = { entity };
+            while (!stack.empty() && list.empty())
+            {
+                const flecs::entity e = stack.back();
+                stack.pop_back();
+                if (const MeshAsset* mesh = e.try_get<MeshAsset>(); mesh && self->m_shaderFields)
+                    for (const ShaderFieldSpec& spec : self->m_shaderFields("BlendShapes", mesh->mesh))
+                        list.push_back(spec.property);
+                std::vector<flecs::entity> children;
+                SceneWorld::ForEachChild(e, [&](flecs::entity child) { children.push_back(child); });
+                stack.insert(stack.end(), children.rbegin(), children.rend());
+            }
+            known = ShapeNames(list);
+        };
+        Json::Value fields;
+        if (write)
+            fields = *current;
+        bool all = true, changed = false;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (!names[i])
+            {
+                all = false;
+                continue;
+            }
+            std::string key = std::string(kShapeFieldPrefix) + names[i];
+            if (!(write ? fields : *current).isMember(key))
+            {
+                if (!looked)
+                    look();
+                const int at = known.Find(names[i]);
+                if (at < 0 && self->m_shaderFields)
+                {
+                    self->WarnOnce("shape:" + SceneDocument::NameOf(entity) + names[i], "ray::BlendShapes: " + SceneDocument::NameOf(entity)
+                        + (list.empty() ? "'s mesh has no blend shapes." : "'s mesh has no blend shape \"" + std::string(names[i]) + "\" (its Inspector lists them)."));
+                    all = false;
+                    continue;
+                }
+                if (at >= 0)
+                    key = kShapeFieldPrefix + list[size_t(at)];
+            }
+            const Json::Value& now = (write ? fields : *current)[key];
+            const float value = now.isNumeric() ? now.asFloat() : 0.f;
+            if (!write)
+                values[i] = value;
+            else if (!std::isfinite(values[i]))
+                all = false;
+            else if (const float wanted = std::clamp(values[i], -1.f, 2.f); wanted != value || !fields.isMember(key))
+            {
+                fields[key] = wanted;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            type->set(entity, fields, true);
+            self->Touch(entity);
+        }
+        return all ? 1 : 0;
     }
 
     int GameRuntime::ApiComputeRead(void* engine, uint64_t object, const char* resource, detail::ComputeReadData* out)

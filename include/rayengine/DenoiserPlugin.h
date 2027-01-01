@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 // The contract's version: a plugin made for another is not loaded.
-#define RAY_DENOISER_PLUGIN_VERSION 3u   // (3: the Vulkan extensions, 2026-12-19)
+#define RAY_DENOISER_PLUGIN_VERSION 4u   // (4: Install, 2026-12-30; 3: the Vulkan extensions, 2026-12-19)
 
 #define RAY_DENOISER_API_D3D12 1u
 #define RAY_DENOISER_API_VULKAN 2u
@@ -95,7 +95,7 @@ typedef struct RayDenoiserFrame
     RayDenoiserImage motion;                // xy: pixels to last frame's position (camera motion included)
     RayDenoiserImage specularHitDistance;   // how far the reflection's ray went
     RayDenoiserImage specularMotion;        // xy: pixels to where what each pixel reflects was last frame
-    RayDenoiserImage fogLayer;              // rgb the light fog adds in front, a how much it hides: not to be denoised
+    RayDenoiserImage fogLayer;              // rgb the light fog adds in front, a how much it hides: not to be denoised (the engine puts only smooth light here)
     // The picture, written here.
     RayDenoiserImage output;
 
@@ -111,12 +111,16 @@ typedef struct RayDenoiserFrame
 
 // A file the plugin needs beside itself that it doesn't bring: its maker's, fetched from its maker when the user
 // installs the plugin and accepts its maker's terms (the editor's Install button). A plugin with downloads whose
-// files aren't all there is "not installed": the engine reads this record, calls none of its functions, and shows
-// nothing of it but the offer to install.
+// files aren't all there is "not installed": the engine reads this record, calls none of its functions but Install, and
+// shows nothing of it but the offer to install.
+#define RAY_DENOISER_FILE_KEPT 0u          // put beside the plugin
+#define RAY_DENOISER_FILE_FOR_INSTALL 1u   // the plugin's Install uses it; not kept
+#define RAY_DENOISER_FILE_MADE 2u          // not in the download: the plugin's Install makes it, and it is kept (`from` null)
 typedef struct RayDenoiserFile
 {
     const char* from;        // the path inside the download when it is a zip archive; null: the download itself
     const char* to;          // the file's name beside the plugin
+    uint32_t use;            // RAY_DENOISER_FILE_*
 } RayDenoiserFile;
 
 typedef struct RayDenoiserDownload
@@ -171,6 +175,12 @@ typedef struct RayDenoiserPlugin
     // the device is still made: AfterDevice then says the plugin can't run.
     uint32_t (*VulkanInstanceExtensions)(const char** names, uint32_t capacity);
     uint32_t (*VulkanDeviceExtensions)(const char** names, uint32_t capacity);
+
+    // Optional (null: nothing to do): the last step of installing, for a maker's file that can't be used as it is
+    // published. `folder` (UTF-8) holds every download's files under their `to` names, each checked; it makes the ones marked
+    // RAY_DENOISER_FILE_MADE there. Only then is anything put beside the plugin. Called on a thread of its own, before the
+    // plugin is started. 0: done; anything else: it failed, with why in `error` (up to `capacity` bytes).
+    int32_t (*Install)(const char* folder, char* error, uint32_t capacity);
 } RayDenoiserPlugin;
 
 #if defined(_WIN32)

@@ -36,6 +36,7 @@
 #include "Options.h"
 #include "render/DenoiserPlugin.h"
 #include "render/DeviceFeatures.h"
+#include "render/VulkanPipelineCache.h"
 #include "Viewer.h"
 #include "player/Player.h"
 #include "project/AssetMeta.h"
@@ -353,6 +354,7 @@ int main(int argc, char** argv)
     if (ray::LoadedDenoiserPlugin() && deviceManager->GetDevice())
         deviceManager->GetDevice()->waitForIdle();
     ray::StopDenoiserPlugin();
+    ray::EndVulkanPipelines();
     deviceManager->Shutdown();
     ray::ClosingStep("the graphics device closed");
     delete deviceManager;

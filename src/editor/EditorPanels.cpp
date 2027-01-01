@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "editor/Menus.h"
 #include "SystemWords.h"
 #include "editor/DeleteKey.h"
 #include "editor/EditorIcons.h"
@@ -763,34 +764,34 @@ namespace ray
 
     void Editor::DrawCreateItems()
     {
-        if (ImGui::MenuItem("Empty", RAY_CTRL "+Shift+N"))
+        if (menu::Item("Empty", RAY_CTRL "+Shift+N"))
             CreateEmptyGroup();
-        ImGui::Separator();
+        menu::Line();
         // The engine's cube and sphere on an Empty (2026-11-13, "a Create-cube and create-sphere in
         // the create menu that creates empties (players can make a prefab if they want)").
-        if (ImGui::MenuItem("Cube"))
+        if (menu::Item("Cube"))
             CreatePlainObject(CubeObject(StandardMaterial()));
-        ImGui::SetItemTooltip("An Empty with the engine's 1 m cube (its pivot on a corner), M_Standard on it, and a Box Collider.");
-        if (ImGui::MenuItem("Sphere"))
+        menu::Tip("An Empty with the engine's 1 m cube (its pivot on a corner), M_Standard on it, and a Box Collider.");
+        if (menu::Item("Sphere"))
             CreatePlainObject(SphereObject(StandardMaterial()));
-        ImGui::SetItemTooltip("An Empty with the engine's 1 m sphere (its pivot at its bottom), M_Standard on it, and a Sphere Collider.");
-        if (ImGui::MenuItem("Material Preview"))
+        menu::Tip("An Empty with the engine's 1 m sphere (its pivot at its bottom), M_Standard on it, and a Sphere Collider.");
+        if (menu::Item("Material Preview"))
             CreatePlainObject(MaterialPreviewObject(StandardMaterial()));
-        ImGui::SetItemTooltip("The sphere with a Material Preview: selected, the Inspector shows its material itself (shader, textures, "
+        menu::Tip("The sphere with a Material Preview: selected, the Inspector shows its material itself (shader, textures, "
                               "settings) to change there. For a scene of materials side by side.");
-        if (ImGui::MenuItem("Plane"))
+        if (menu::Item("Plane"))
             CreatePlainObject(PlaneObject(StandardMaterial()));
-        ImGui::SetItemTooltip("An Empty with the engine's plane: 10 m square, flat and facing up, its pivot at its centre (from below, its "
+        menu::Tip("An Empty with the engine's plane: 10 m square, flat and facing up, its pivot at its centre (from below, its "
                               "underside shows, as every surface's does), M_Standard on it, and a thin Box Collider just under its surface.");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Directional Light"))
+        menu::Line();
+        if (menu::Item("Directional Light"))
             CreateObject("DirectionalLight", "Directional Light");
-        if (ImGui::MenuItem("Point Light"))
+        if (menu::Item("Point Light"))
             CreateObject("PointLight", "Point Light");
-        if (ImGui::MenuItem("Spot Light"))
+        if (menu::Item("Spot Light"))
             CreateObject("SpotLight", "Spot Light");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Camera"))
+        menu::Line();
+        if (menu::Item("Camera"))
         {
             // (2026-10-27.) Where the Scene view's camera is, looking the same way: what you
             // see is what it sees, give or take its Field of View.
@@ -800,31 +801,31 @@ namespace ray
             placement.rotationDegrees = CameraRotationDegrees(view.Forward());
             CreateObject("Camera", "Camera", placement);
         }
-        if (ImGui::MenuItem("Camera Path"))
+        if (menu::Item("Camera Path"))
             NewCameraPath();
-        ImGui::SetItemTooltip("A path for the camera, to film the scene (View > Camera Path opens with it): its first key is where the Scene view is.");
+        menu::Tip("A path for the camera, to film the scene (View > Camera Path opens with it): its first key is where the Scene view is.");
         // (Sound S3c; 2026-11-17: "add-> sound source to the hierarchy menu".)
-        if (ImGui::MenuItem("Sound Source"))
+        if (menu::Item("Sound Source"))
             CreateObject("SoundSource", "Sound Source");
-        ImGui::SetItemTooltip("An Empty with a Sound Source: pick its Sound in the Inspector (drag one from the Explorer). It plays "
+        menu::Tip("An Empty with a Sound Source: pick its Sound in the Inspector (drag one from the Explorer). It plays "
                               "from where it is while the game runs, louder near and quieter far; its Near and Far show as two "
                               "blue spheres when it's selected.");
-        ImGui::Separator();
-        if (ImGui::MenuItem("Water"))
+        menu::Line();
+        if (menu::Item("Water"))
             CreateObject("Water", "Water");
-        if (ImGui::MenuItem("Particle Emitter"))
+        if (menu::Item("Particle Emitter"))
             CreateObject("ParticleEmitter", "Particle Emitter");
-        if (ImGui::MenuItem("Decal"))
+        if (menu::Item("Decal"))
         {
             // (Decals D1.) The project's M_Decal on it when it has one (a new project does), so it shows at once.
             const AssetDatabase* assets = m_viewer.Assets();
             const AssetRecord* material = assets ? assets->FindByPath("Materials/M_Decal.material") : nullptr;
             CreatePlainObject(DecalObject(material ? material->guid : Guid()));
         }
-        ImGui::SetItemTooltip("An Empty with a Decal: a box that puts its material on the surfaces inside it (dirt, grime, a "
+        menu::Tip("An Empty with a Decal: a box that puts its material on the surfaces inside it (dirt, grime, a "
                               "stain, a mark), along the way it faces. Move it so a surface is inside the box. With the project's "
                               "M_Decal on it if there is one; otherwise pick a material on a Decal shader in its Inspector.");
-        if (ImGui::MenuItem("Volume"))
+        if (menu::Item("Volume"))
         {
             // A room's worth, standing on the ground (its box is round its middle): 4 m across and 2 m high.
             SceneDocument::Placement placement;
@@ -832,26 +833,26 @@ namespace ray
             placement.scale = donut::math::float3(4.f, 2.f, 4.f);
             CreatePlainObject(VolumeObject(), placement);
         }
-        ImGui::SetItemTooltip("An Empty with a Volume: a box of mist, smoke or glow, as big as the object is scaled, filled by its Shader "
+        menu::Tip("An Empty with a Volume: a box of mist, smoke or glow, as big as the object is scaled, filled by its Shader "
                               "(the engine's Mist to start with). Its box shows in the Scene view: click its edge to select it.");
-        if (ImGui::MenuItem("Terrain"))
+        if (menu::Item("Terrain"))
         {
             // Its position is its corner: placed so the new terrain is centred on the origin (2026-11-20).
             SceneDocument::Placement placement;
             placement.position = donut::math::float3(-Terrain{}.width * 0.5f, 0.f, -Terrain{}.length * 0.5f);
             CreateObject("Terrain", "Terrain", placement);
         }
-        ImGui::SetItemTooltip("An Empty with a Terrain, 1 km on a side, centred on the world's origin (its position is its corner, "
+        menu::Tip("An Empty with a Terrain, 1 km on a side, centred on the world's origin (its position is its corner, "
                               "so it starts at -500, 0, -500).");
-        if (ImGui::MenuItem("Atmosphere"))
+        if (menu::Item("Atmosphere"))
             CreatePlainObject(AtmosphereObject());
-        ImGui::SetItemTooltip("The scene's air on an Empty, as a new project's scene has it: the Sky, Clouds, Fog and Wind, at their "
+        menu::Tip("The scene's air on an Empty, as a new project's scene has it: the Sky, Clouds, Fog and Wind, at their "
                               "defaults.");
-        if (ImGui::MenuItem("Post Processing"))
+        if (menu::Item("Post Processing"))
             CreatePlainObject(PostProcessingObject());
-        ImGui::SetItemTooltip("How the camera sees the scene, on an Empty, as a new project's scene has it: Exposure, Tone Mapping "
+        menu::Tip("How the camera sees the scene, on an Empty, as a new project's scene has it: Exposure, Tone Mapping "
                               "and Bloom at their defaults; add the other post effects to it (Add Component > Post Processing).");
-        ImGui::Separator();
+        menu::Line();
         DrawUiCreateItems();
         DrawCodeTemplateItems();
     }

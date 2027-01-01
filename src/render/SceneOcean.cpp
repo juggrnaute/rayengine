@@ -331,7 +331,7 @@ namespace ray
                 if (length(moved) < 2.f)   // (further in a frame: it was put there, not moved)
                     velocity = moved / dt;
             }
-            shader::RippleBody body = {};
+            shader::RippleBody body = Zeroed<shader::RippleBody>();
             // (At least 20 cm across: something thinner is between the cells.)
             const float halfX = std::max((box.max.x - box.min.x) * 0.5f, 0.1f), halfZ = std::max((box.max.z - box.min.z) * 0.5f, 0.1f);
             body.minX = middle.x - halfX;

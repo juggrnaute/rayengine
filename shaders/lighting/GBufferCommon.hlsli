@@ -25,6 +25,7 @@
 #ifndef RAY_LIGHTING_GBUFFER_COMMON_HLSLI
 #define RAY_LIGHTING_GBUFFER_COMMON_HLSLI
 
+#include "lighting/GlassLimits.h"
 #include "lighting/Bridge.hlsli"
 #include "lighting/Denoising.hlsli"
 #include "lighting/SpecularMotion.hlsli"   // (NoSurfaceMotion: the sky's, and water's over nothing)
@@ -164,6 +165,12 @@ float3 WaterSunGlitter(SurfaceHit hit, float3 rayDir, float footprint, float acr
 // paint keep their diffuse colour, so they stay ordinary surfaces.
 static const float c_PsrMaxRoughness = 0.1;     // material roughness, as authored (below 0.05 a mirror for every pass: BrdfMirror.h)
 static const float c_PsrMaxDiffuse = 0.05;      // luminance of the diffuse albedo
+// A lamp mirrored in glass past the first, no brighter in one frame than the limit (GlassLimits.h).
+float3 LampInLaterGlass(float3 light)
+{
+    return light * LampInGlassScale(dot(light, float3(0.2126, 0.7152, 0.0722)), g_Const.laterGlassLimit);
+}
+
 static const uint c_PsrMaxReplacements = 3;     // a mirror seen in a mirror seen in a mirror
 static const uint c_PsrMaxGlass = 6;            // glass surfaces followed: through two glass balls and a pane
 // Glass and water past the first bend (seen in a mirror, or behind other glass): reflecting between
@@ -427,7 +434,14 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
     float windowTravelled = 0;
     float frostSpread = 0;
     float frostSpreadAt = 0;
+    // (LIGHTING_TEST2_NO_LAMPS_...: which reflections in glass show no lamps, to find where the specks in it come from.)
+    const float lampsInLaterGlass = (g_Const.testFlags2 & LIGHTING_TEST2_NO_LAMPS_LATER_GLASS) != 0 ? 0.0 : 1.0;
+    // Lamps there are noisy (smaller than a pixel in a curved wall), so they stay in the light the denoiser cleans: glassReflection
+    // is a DLSS-RR layer of its own that isn't denoised, and it passed their noise on (2026-12-31, Bistro's bar shelves).
+    const bool lampsInLayer = (g_Const.testFlags2 & LIGHTING_TEST2_LATER_LAMPS_IN_LAYER) != 0;
+    float lampsAhead = 1.0;         // 0: glass has turned the ray back, and lamps past there are left out
     float3 glassReflection = 0;     // the part of `seen` that glass and water in front reflect (u_GlassReflection)
+                                    // !!! Smooth light only: DLSS-RR doesn't denoise it (the warning at the top of DlssInputs.hlsl)
     float3 frostSun = 0;            // the sun through frosted glass, as its glow (u_FrostSun: added after the blur)
     float frostReflect = 0;         // how far frosted glass seen first spreads what it reflects, an angle (u_FrostSun's w)
     RandomState coverRng = RandomStart(pixel, g_Const.frameIndex, 53);   // (foam's partial cover, W2)
@@ -465,7 +479,7 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
             if (contact.found && !contact.hit.transparent)
             {
                 traced = contact;
-                seen += throughput * traced.hit.material.emissiveColor;
+                seen += throughput * traced.hit.material.emissiveColor * lampsAhead;
                 continue;
             }
         }
@@ -571,9 +585,11 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
                     s_SurfaceCameraRay = false;
                     const TracedSurface inWindow = TraceSurface(mirrored, windowTravelled);
                     s_SurfaceCameraRay = cameraRay;
-                    const float3 windowLight = windowShare * (inWindow.found ? inWindow.hit.material.emissiveColor : SkyRadiance(windowDir));
+                    const float3 windowLight = inWindow.found ? LampInLaterGlass(windowShare * inWindow.hit.material.emissiveColor) * lampsInLaterGlass
+                        : windowShare * SkyRadiance(windowDir);
                     seen += windowLight;
-                    glassReflection += windowLight;
+                    if (!inWindow.found || lampsInLayer)
+                        glassReflection += windowLight;
                 }
                 if (fullMirror)
                 {
@@ -609,10 +625,11 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
                     s_SurfaceCameraRay = false;
                     const TracedSurface inGlass = TraceSurface(mirrored, travelled);
                     s_SurfaceCameraRay = cameraRay;
-                    const float3 mirroredLight = throughput * (inGlass.found ? reflectance * inGlass.hit.material.emissiveColor
-                        : (hit.simulated ? WaterSkyReflection(hit, rayDir, unseen, reflected, reflectance) : reflectance * SkyRadiance(reflected)));
+                    const float3 mirroredLight = inGlass.found ? LampInLaterGlass(throughput * reflectance * inGlass.hit.material.emissiveColor) * lampsInLaterGlass
+                        : throughput * (hit.simulated ? WaterSkyReflection(hit, rayDir, unseen, reflected, reflectance) : reflectance * SkyRadiance(reflected));
                     seen += mirroredLight;
-                    glassReflection += mirroredLight;
+                    if (!inGlass.found || lampsInLayer)
+                        glassReflection += mirroredLight;
                 }
                 if (!hit.thin && hit.frontFace)
                 {
@@ -636,6 +653,8 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
                 if (dot(reflected, hit.geometryNormal) <= 0)
                     break;
                 weight = reflectance;   // (what goes through here is lost: little, at grazing angles)
+                if ((g_Const.testFlags2 & LIGHTING_TEST2_NO_LAMPS_TURNED_BACK) != 0)
+                    lampsAhead = 0.0;
                 // Rough glass blurs what it reflects as it does what's seen through it (FrostBlur.hlsl);
                 // without this its reflection stayed sharp where the pick reflects (2026-11-01:
                 // "only before the line changes, beyond stays mirror").
@@ -699,7 +718,7 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
         // Point and Spot lights' spheres in a mirror (sharp reflections: the reference and the path tracer
         // show them in every mirror; not through glass alone, as the camera doesn't see them).
         if (mirrorCount > 0)
-            seen += throughput * LocalLightsInMirror(bounce.Origin, next, traced.found ? traced.t : 1.0e30, false);
+            seen += throughput * LocalLightsInMirror(bounce.Origin, next, traced.found ? traced.t : 1.0e30, false) * lampsAhead;
         // Sharp particles in the mirror, or through the glass or water (P6): their light, and what's
         // beyond dimmed by what they cover. (Drawn on screen only up to the first bend: Draw.hlsl.)
         // (Off the first mirror, and out of glass seen through (no mirror), with the fog's grid: the
@@ -755,7 +774,7 @@ void GBufferPixel(uint2 pixel, bool lean = false, bool pickLight = true)
             break;
         }
         travelled += traced.t;
-        seen += throughput * traced.hit.material.emissiveColor;
+        seen += throughput * traced.hit.material.emissiveColor * lampsAhead;
     }
     const uint bendCount = mirrorCount + glassCount;
     // RayDenoiser's glass test (the motion's w; Frame.hlsl, check 131072): glass or water seen first leaves the depth and

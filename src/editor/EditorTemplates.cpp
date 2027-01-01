@@ -5,6 +5,7 @@
 // the scene, plain Empties with their components, every field it drags in filled. The recipes themselves: editor/CodeTemplates.
 
 #include "editor/Editor.h"
+#include "editor/Menus.h"
 #include "editor/CodeTemplates.h"
 #include "editor/PlacementEdits.h"
 #include "Viewer.h"
@@ -38,19 +39,19 @@ namespace ray
         // Create > Recipes: kept apart from Create's plain objects, as these write code into the
         // project too (2026-11-13: "because these are gameplay code - maybe we group them by
         // "Recipes?" submenu in Create").
-        if (!ImGui::BeginMenu("Recipes"))
+        if (!menu::Begin("Recipes"))
             return;
         const std::vector<CodeTemplate>& recipes = CodeTemplates();
         for (size_t i = 0; i < recipes.size(); ++i)
         {
             if (i > 0 && std::string(recipes[i].group) != recipes[i - 1].group)
-                ImGui::Separator();
+                menu::Line();
             const bool waiting = m_templateWaiting == i;
-            if (ImGui::MenuItem(recipes[i].name, nullptr, false, !waiting))
+            if (menu::Item(recipes[i].name, nullptr, false, !waiting))
                 CreateFromCodeTemplate(i);
-            ImGui::SetItemTooltip("%s", waiting ? "Its code is building: placed once it's built." : recipes[i].tooltip);
+            menu::Tip("%s", waiting ? "Its code is building: placed once it's built." : recipes[i].tooltip);
         }
-        ImGui::EndMenu();
+        menu::End();
     }
 
     void Editor::CreateFromCodeTemplate(size_t index)

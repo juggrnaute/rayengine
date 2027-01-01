@@ -74,6 +74,11 @@ namespace ray
         bool skinned = false;
         uint32_t skinOffset = ~0u;              // in `rest`: per vertex, 4 bone numbers then 4 weights, 16 bits each
         std::vector<donut::math::affine3> inverseBind;   // each bone's (MeshData's Bone::inverseBind)
+        // Its blend shapes: in `rest`, which move each vertex (SkinParameters.h; ~0: none), and each one's
+        // size (BlendShape::scale).
+        uint32_t shapeOffset = ~0u;
+        std::vector<float> shapeScales;
+        uint32_t shapePoints = 0;
     };
 
     // The most bones a skinned mesh may have (its bone numbers are 16 bits; this keeps a pose's upload small).

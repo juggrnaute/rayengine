@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/SceneUpload.h"
+#include "assets/BlendShapes.h"
 
 #include <donut/engine/DescriptorTableManager.h>
 #include "project/AssetMeta.h"
@@ -444,6 +445,15 @@ namespace ray
                     layout.inverseBind.reserve(data.bones.size());
                     for (const Bone& bone : data.bones)
                         layout.inverseBind.push_back(bone.inverseBind);
+                    if (const PackedShapes shapes = PackShapes(data); !shapes.words.empty())
+                    {
+                        layout.shapeOffset = uint32_t(restBytes.size());
+                        restBytes.resize(restBytes.size() + shapes.words.size() * sizeof(uint32_t));
+                        std::memcpy(restBytes.data() + layout.shapeOffset, shapes.words.data(), shapes.words.size() * sizeof(uint32_t));
+                        layout.shapePoints = shapes.points;
+                        for (size_t i = 0; i < std::min(data.shapes.size(), kMaxBlendShapes); ++i)
+                            layout.shapeScales.push_back(data.shapes[i].scale);
+                    }
                 }
 
                 nvrhi::BufferDesc desc;

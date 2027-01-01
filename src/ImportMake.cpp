@@ -13,6 +13,7 @@
 #include <stb_image_resize2.h>
 #include "assets/MaterialAsset.h"
 #include "assets/MeshImport.h"
+#include "assets/PackedTextures.h"
 #include "assets/TextureCompress.h"
 #include "project/AssetDatabase.h"
 #include "project/AssetMeta.h"
@@ -107,7 +108,7 @@ namespace ray
             std::error_code ec;
             for (int n = 1; n < 10000; ++n)
             {
-                const fs::path p = folder / (n == 1 ? stem + ext : stem + " " + std::to_string(n) + ext);
+                const fs::path p = folder / FromUtf8(n == 1 ? stem + ext : stem + " " + std::to_string(n) + ext);
                 if (!fs::exists(p, ec))
                     return p;
             }
@@ -194,9 +195,89 @@ namespace ray
         return prefix.empty() || name.rfind(prefix, 0) == 0 ? name : prefix + name;
     }
 
+    UnpackedTextures UnpackTextures(const fs::path& assetsFolder, const std::vector<std::string>& files)
+    {
+        UnpackedTextures out;
+        std::error_code ec;
+        std::vector<std::string> meshes;
+        std::multimap<uintmax_t, std::string> pictures;   // the pack's, by size: only those alike are compared
+        for (const std::string& file : files)
+        {
+            if (ImportFileKindOf(file) == ImportFileKind::Mesh)
+                meshes.push_back(file);
+            else if (ImportFileKindOf(file) == ImportFileKind::Texture)
+                pictures.emplace(fs::file_size(assetsFolder / FromUtf8(file), ec), file);
+        }
+        auto readFile = [](const fs::path& path) {
+            std::ifstream in(path, std::ios::binary);
+            return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
+        };
+        // (One mesh file at a time: a file of hundreds of megabytes is held whole while it's read.)
+        for (const std::string& mesh : meshes)
+        {
+            const fs::path path = assetsFolder / FromUtf8(mesh);
+            std::vector<EmbeddedTexture> packed;
+            std::string error;
+            if (!ReadPackedTextures(path, packed, error))
+                continue;   // (said when the mesh itself is read)
+            const std::string beside = mesh.substr(0, mesh.find_last_of('/') + 1);   // ("" at the top)
+            const std::string folder = beside + ToUtf8(FromUtf8(mesh).stem()) + " Textures";
+            size_t unreadable = 0;
+            for (const EmbeddedTexture& t : packed)
+            {
+                std::string file;
+                for (auto [at, end] = pictures.equal_range(t.bytes.size()); at != end && file.empty(); ++at)
+                    if (readFile(assetsFolder / FromUtf8(at->second)) == t.bytes)
+                        file = at->second;
+                if (file.empty())
+                    for (const std::string& link : t.links)
+                    {
+                        // (Saved again as another kind: a .tga inside, a .png beside. The same kind with other
+                        // contents is another picture: two files' "BaseColor.png".)
+                        const std::string near = link.empty() || link[0] == kPackedLink ? std::string() : FindLinkedTexture(mesh, link, files);
+                        if (!near.empty() && CanCompressTexture(near)
+                            && Lower(ToUtf8(FromUtf8(near).extension())) != Lower(ToUtf8(FromUtf8(t.name).extension())))
+                            file = near;
+                    }
+                if (file.empty() && !t.readable)
+                {
+                    ++unreadable;
+                    continue;
+                }
+                if (file.empty())
+                {
+                    fs::create_directories(assetsFolder / FromUtf8(folder), ec);
+                    const fs::path name = FromUtf8(t.name);
+                    const fs::path to = FreePath(assetsFolder / FromUtf8(folder), ToUtf8(name.stem()), ToUtf8(name.extension()));
+                    std::ofstream stream(to, std::ios::binary);
+                    stream.write(reinterpret_cast<const char*>(t.bytes.data()), std::streamsize(t.bytes.size()));
+                    stream.close();
+                    if (!stream)
+                    {
+                        fs::remove(to, ec);
+                        out.problems.push_back(mesh + ": couldn't write " + t.name + ", packed inside it (is the disk full?)");
+                        continue;
+                    }
+                    file = folder + "/" + ToUtf8(to.filename());
+                    out.written.push_back(file);
+                    pictures.emplace(t.bytes.size(), file);
+                }
+                for (const std::string& link : t.links)
+                    out.links[mesh][link] = file;
+            }
+            if (unreadable)
+                out.problems.push_back(mesh + ": " + std::to_string(unreadable) + " of the pictures packed inside it are kinds this engine can't read. "
+                    "Export them as PNG.");
+        }
+        return out;
+    }
+
     PackScan ScanPack(const fs::path& assetsFolder, const std::string& folder, ImportProgress* progress)
     {
         PackScan scan;
+        const UnpackedTextures unpacked = UnpackTextures(assetsFolder, ListPackFiles(assetsFolder, folder));
+        scan.unpacked = unpacked.written.size();
+        scan.problems = unpacked.problems;
         scan.files = ListPackFiles(assetsFolder, folder);
         scan.pack = ReadPackFiles(assetsFolder, folder);
         std::set<std::string> placed;   // textures the pack's own materials name
@@ -294,7 +375,11 @@ namespace ray
         // The mesh files' own materials, where they link their pictures (as a material file would).
         for (size_t i = 0; i < work.size(); ++i)
             if (results[i].mesh)
-                AddModelMaterials(scan.pack, work[i], results[i].slots, scan.files, &scan.problems);
+            {
+                const auto inside = unpacked.links.find(work[i]);
+                AddModelMaterials(scan.pack, work[i], results[i].slots, scan.files, &scan.problems,
+                    inside != unpacked.links.end() ? &inside->second : nullptr);
+            }
         for (Result& r : results)
         {
             if (r.texture)

@@ -63,8 +63,22 @@ namespace ray
         size_t sounds = 0, others = 0;
         std::vector<std::string> problems;
         PackFiles pack;              // the pack's own material files, if it came with any
+        size_t unpacked = 0;         // pictures unpacked from its mesh files just now (UnpackTextures)
     };
+    // Reading a pack unpacks the pictures inside its mesh files first (UnpackTextures).
     PackScan ScanPack(const std::filesystem::path& assetsFolder, const std::string& folder, ImportProgress* progress = nullptr);
+
+    // Pictures packed inside the pack's mesh files (PackedTextures.h), written out as files the materials can
+    // use: in "<mesh> Textures" beside each mesh. One the pack already has is used as it is: the same picture
+    // under any name (unpacked before, or shipped loose as well), or one saved again as another kind under the
+    // same name. Kinds the engine can't read are left inside, and `problems` says so.
+    struct UnpackedTextures
+    {
+        std::map<std::string, std::map<std::string, std::string>> links;   // mesh file -> its materials' link -> the file
+        std::vector<std::string> written;                                  // the new files
+        std::vector<std::string> problems;
+    };
+    UnpackedTextures UnpackTextures(const std::filesystem::path& assetsFolder, const std::vector<std::string>& files);
 
     // Tidy's offers: files nothing will use, grouped by why. Files for other engines, maps not needed
     // and duplicates come ticked; "not sure" unticked. Never offered: meshes, sounds, license files and

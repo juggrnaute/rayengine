@@ -231,8 +231,15 @@ namespace ray
                 download.sha256 = from.sha256 ? from.sha256 : "";
                 download.megabytes = from.megabytes;
                 for (uint32_t f = 0; from.files && f < from.fileCount; ++f)
-                    if (from.files[f].to)
-                        download.files.emplace_back(from.files[f].from ? from.files[f].from : "", from.files[f].to);
+                {
+                    const RayDenoiserFile& file = from.files[f];
+                    if (!file.to)
+                        continue;
+                    if (file.use == RAY_DENOISER_FILE_MADE)
+                        download.made.emplace_back(file.to);
+                    else
+                        (file.use == RAY_DENOISER_FILE_FOR_INSTALL ? download.forInstall : download.files).emplace_back(file.from ? file.from : "", file.to);
+                }
                 made->m_downloads.push_back(std::move(download));
             }
             made->m_name = plugin->name;
@@ -255,10 +262,33 @@ namespace ray
     {
         std::error_code ec;
         for (const PluginDownload& download : m_downloads)
-            for (const auto& file : download.files)
-                if (!std::filesystem::is_regular_file(m_folderPath / file.second, ec))
+            for (const std::string& file : download.Kept())
+                if (!std::filesystem::is_regular_file(m_folderPath / file, ec))
                     return true;
         return false;
+    }
+
+    std::vector<std::string> PluginDownload::Kept() const
+    {
+        std::vector<std::string> kept = made;
+        for (const auto& file : files)
+            kept.push_back(file.second);
+        return kept;
+    }
+
+    PluginInstallStep DenoiserPlugin::InstallStep()
+    {
+        if (!m_plugin || !m_plugin->Install)
+            return {};
+        m_everStarted = true;
+        return [install = m_plugin->Install](const std::filesystem::path& folder, std::string& error) {
+            char why[512] = {};
+            const std::u8string path = folder.u8string();
+            if (install(reinterpret_cast<const char*>(path.c_str()), why, uint32_t(sizeof(why))) == 0)
+                return true;
+            error = why;
+            return false;
+        };
     }
 
     DenoiserPlugin::~DenoiserPlugin()
@@ -496,8 +526,8 @@ namespace ray
             return false;
         std::error_code ec;
         for (const PluginDownload& download : plugin.Downloads())
-            for (const auto& file : download.files)
-                std::filesystem::remove(plugin.Folder() / file.second, ec);
+            for (const std::string& file : download.Kept())
+                std::filesystem::remove(plugin.Folder() / file, ec);
         std::filesystem::remove(plugin.Folder() / kUninstallNote, ec);
         donut::log::info("Denoiser plugin %s: uninstalled (its downloaded files removed)", plugin.Name().c_str());
         return true;

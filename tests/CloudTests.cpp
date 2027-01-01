@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <utility>
+#include "render/Zeroed.h"
 #include "assets/SurfaceShaders.h"
 #include "render/SceneClouds.h"
 #include "render/SceneSky.h"
@@ -118,7 +119,7 @@ TEST_CASE("The engine's block carries the clouds: their words where Clouds.hlsli
     CHECK(offsetof(shader::EngineBlock, cloudShadowCenter) == 72);
     CHECK(CLOUD_BLOCK_OFFSET + kCloudBlockWords * 4 == sizeof(SurfaceBlock));
 
-    shader::EngineBlock engine = {};
+    shader::EngineBlock engine = Zeroed<shader::EngineBlock>();
     engine.time = 12.5f;
     SceneCloudSettings clouds;
     clouds.enabled = true;
@@ -257,7 +258,7 @@ TEST_CASE("Where rays meet the cloud layer: overhead at its altitude, further wh
 
 TEST_CASE("The clouds' shadow map: over the layer where the sun's rays from round the camera cross it, moved in whole texels")
 {
-    shader::EngineBlock engine = {};
+    shader::EngineBlock engine = Zeroed<shader::EngineBlock>();
     SceneCloudSettings clouds;
     clouds.enabled = true;
     clouds.altitude = 2000.f;
@@ -422,7 +423,7 @@ TEST_CASE("Volumetric clouds: the Clouds' Thickness reaches the shaders only wit
     clouds.enabled = true;
     clouds.altitude = 1500.f;
     clouds.thickness = 4000.f;
-    shader::EngineBlock engine = {};
+    shader::EngineBlock engine = Zeroed<shader::EngineBlock>();
     SetEngineClouds(engine, clouds, 3, 5, true);
     CHECK(engine.cloudThickness == doctest::Approx(4000.f));
     SetEngineClouds(engine, clouds, 3, 5, false);
@@ -889,7 +890,7 @@ TEST_CASE("Volumetric clouds: the panorama starts over for new clouds, a new sun
     // The key: changes with the sun and the clouds' thickness, not with the time.
     SceneCloudSettings clouds;
     clouds.enabled = true;
-    shader::EngineBlock engine = {};
+    shader::EngineBlock engine = Zeroed<shader::EngineBlock>();
     SetEngineClouds(engine, clouds, 2u, 5, true);
     CHECK(engine.cloudPanoramaTexture == -1);   // (the viewer gives it)
     const SurfaceBlock block = MakeEngineBlock(engine, nullptr);
@@ -1167,7 +1168,7 @@ TEST_CASE("The cloud panorama is drawn for flat clouds' shaders too, not only vo
     // without a slab; the never-drawn panorama read as cloud everywhere, a black sky.)
     SceneCloudSettings clouds;
     clouds.enabled = true;
-    shader::EngineBlock flat = {};
+    shader::EngineBlock flat = Zeroed<shader::EngineBlock>();
     SetEngineClouds(flat, clouds, 2u, 5, false);
     CHECK(flat.cloudThickness == 0.f);
     CHECK_FALSE(CloudPanoramaDrawn(flat));   // (no panorama given yet: the viewer gives it)

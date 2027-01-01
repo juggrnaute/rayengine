@@ -39,7 +39,8 @@ new: they have been built and tested, but have not yet run on many real machines
 - RayDenoiser, the built-in denoiser, also needs **cooperative matrices**: NVIDIA's driver has them, and so does
   Mesa's for AMD Radeon RX 7000 and 9000. RayDenoiser's network has been run on Linux on an AMD card (RX 7000
   generation, Mesa's driver). Without cooperative matrices the engine runs, but the picture stays noisy.
-- The DLSS plugin isn't available on Linux yet. AMD FSR 3.1 is.
+- DLSS on Linux: **Install** in the editor's Graphics Settings, as on Windows, on an NVIDIA RTX card with NVIDIA's own driver, 580 or
+  newer. Run on an RTX 5050 laptop (driver 595). AMD FSR 3.1 comes with the engine.
 - For the editor's folder picker: zenity, or kdialog on KDE (most desktops have one). Without it, you type the path.
 - The engine opens its window through X11; on a Wayland desktop it runs through XWayland.
 
@@ -179,7 +180,7 @@ After building (above):
 ninja -C build package
 ```
 
-writes `build/package/RayEngine-Linux-<date>.zip`: one folder with the same things as on Windows but the DLSS plugin, and its
+writes `build/package/RayEngine-Linux-<date>.zip`: one folder with the same things as on Windows (the DLSS plugin is our half alone, with nothing of NVIDIA's), and its
 own `README.txt` (`docs/legal/package-readme-linux.txt`). Unzip it anywhere and run `./RayEngine` in it. It runs on systems
 with the same glibc as the machine that built it, or later.
 
@@ -459,7 +460,8 @@ Everything fetched from the internet, in full:
 | What | From | When |
 |---|---|---|
 | NVIDIA's DLSS library and its licence | NVIDIA's own repository on GitHub, a fixed version, each file checked against a SHA-256 | Only when you press **Install** on the DLSS plugin in the editor and accept NVIDIA's terms |
-| Streamline (the DLSS plugin is built against it) | NVIDIA's releases on GitHub | While building from source on Windows |
+| On Linux, with that: the part of NVIDIA's SDK that DLSS is started through, and mold, an open source linker (MIT) | NVIDIA's repository and mold's, both on GitHub, fixed versions, each checked against a SHA-256 | The same **Install**; both are used once, on your computer, and deleted |
+| Streamline (the Windows DLSS plugin is built against it) | NVIDIA's releases on GitHub | While building from source on Windows |
 | FSR 3.1 (Windows: AMD's libraries; Linux: the source ours is built from) | AMD's FidelityFX SDK on GitHub, a fixed commit, each file checked against a SHA-256 | While building from source |
 | The shader compiler (DXC) and the Direct3D 12 Agility SDK | Microsoft, on GitHub and NuGet | While building from source |
 | The libraries under `external/` | Their own repositories, as git submodules at fixed commits (one of them, Donut, fetches a few libraries of its own) | When you clone |

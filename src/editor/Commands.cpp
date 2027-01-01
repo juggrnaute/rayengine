@@ -347,7 +347,7 @@ namespace ray
                         // (A shader setting it never had (decision 0006): undo takes it out again, so it reads
                         // as the shader's default rather than "".)
                         change.before = fields.isMember(change.field) ? fields[change.field]
-                            : change.field.rfind(kShaderFieldPrefix, 0) == 0 ? Json::Value() : Json::Value("");
+                            : change.field.rfind(kShaderFieldPrefix, 0) == 0 || change.field.rfind(kShapeFieldPrefix, 0) == 0 ? Json::Value() : Json::Value("");
             if (change.before == change.after)
                 continue;
             changed = Apply(scene.Document(), instance, change.componentId, change.field, change.after) || changed;

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/DeformPass.h"
+#include "render/Zeroed.h"
 #include "stats/GpuMemoryTally.h"
 
 #include <donut/engine/ShaderFactory.h>
@@ -270,6 +271,7 @@ namespace ray
         {
             size_t job = 0;
             uint32_t paletteOffset = 0;
+            uint32_t shapeWeights = UINT32_MAX;   // (none: every shape at 0)
             bool rebuild = false;
         };
         std::vector<Run> runs;
@@ -287,11 +289,18 @@ namespace ray
             const std::vector<donut::math::affine3>* pose = instance != UINT32_MAX && owners.poseOf ? owners.poseOf(instance, version) : nullptr;
             if (!pose)
                 version = 0;
+            uint64_t shapesVersion = 0;
+            const std::vector<float>* shapes = instance != UINT32_MAX && owners.shapesOf && job.shapeOffset != DEFORM_NO_OFFSET
+                ? owners.shapesOf(instance, shapesVersion) : nullptr;
+            if (!shapes)
+                shapesVersion = 0;
             SkinState& state = m_skinState[i];
-            if (version == state.pose && state.settled)
+            const bool same = version == state.pose && shapesVersion == state.shapes;
+            if (same && state.settled)
                 continue;   // (holding still: nothing to do)
-            state.settled = version == state.pose;
+            state.settled = same;
             state.pose = version;
+            state.shapes = shapesVersion;
             Run run;
             run.job = i;
             run.paletteOffset = uint32_t(m_paletteRows.size());
@@ -305,6 +314,17 @@ namespace ray
                 m_paletteRows.push_back(donut::math::float4(rows[0], rows[1], rows[2], rows[3]));
                 m_paletteRows.push_back(donut::math::float4(rows[4], rows[5], rows[6], rows[7]));
                 m_paletteRows.push_back(donut::math::float4(rows[8], rows[9], rows[10], rows[11]));
+            }
+            // Its blend shapes' weights after its bones, two to a row (each: its size times its weight, its weight).
+            if (shapes && std::any_of(shapes->begin(), shapes->end(), [](float w) { return w != 0.f; }))
+            {
+                run.shapeWeights = uint32_t(m_paletteRows.size());
+                for (size_t s = 0; s < job.shapeScales.size(); s += 2)
+                {
+                    auto weight = [&](size_t k) { return k < shapes->size() && k < job.shapeScales.size() && std::isfinite((*shapes)[k]) ? (*shapes)[k] : 0.f; };
+                    auto scale = [&](size_t k) { return k < job.shapeScales.size() ? job.shapeScales[k] : 0.f; };
+                    m_paletteRows.push_back(donut::math::float4(weight(s) * scale(s), weight(s), weight(s + 1) * scale(s + 1), weight(s + 1)));
+                }
             }
             runs.push_back(run);
             m_skinnedVertices += job.constants.vertexCount;
@@ -366,7 +386,7 @@ namespace ray
                 state.pipeline = m_skinPipeline;
                 state.bindings = { m_skinSets[run.job] };
                 commandList->setComputeState(state);
-                shader::SkinConstants constants{};
+                shader::SkinConstants constants = Zeroed<shader::SkinConstants>();
                 constants.vertexCount = job.constants.vertexCount;
                 constants.positionOffset = job.constants.positionOffset;
                 constants.prevPositionOffset = job.constants.prevPositionOffset;
@@ -375,6 +395,10 @@ namespace ray
                 constants.skinOffset = job.skinOffset;
                 constants.paletteOffset = run.paletteOffset;
                 constants.boneCount = uint32_t(job.inverseBind.size());
+                constants.shapeOffset = run.shapeWeights != UINT32_MAX ? job.shapeOffset : DEFORM_NO_OFFSET;
+                constants.shapeWeights = run.shapeWeights;
+                constants.shapeCount = uint32_t(job.shapeScales.size());
+                constants.shapePoints = job.shapePoints;
                 commandList->setPushConstants(&constants, sizeof(constants));
                 commandList->dispatch((constants.vertexCount + SKIN_GROUP_SIZE - 1) / SKIN_GROUP_SIZE);
             }

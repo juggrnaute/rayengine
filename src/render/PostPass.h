@@ -62,6 +62,10 @@ namespace ray
 
         [[nodiscard]] nvrhi::ITexture* GetOutput() const { return m_output; }
 
+        // What the picture's light is multiplied by: the Exposure component's, or what Automatic arrived at a few frames ago (read
+        // back without waiting for the graphics card).
+        [[nodiscard]] float Exposure(const PostSettings& settings) const;
+
     private:
         void Resize(uint32_t width, uint32_t height);
         nvrhi::BindingSetHandle MakeSet(nvrhi::ITexture* source, nvrhi::ITexture* second, nvrhi::ITexture* target);
@@ -104,6 +108,11 @@ namespace ray
         nvrhi::ComputePipelineHandle m_exposurePipeline;
         nvrhi::BufferHandle m_exposure;
         bool m_exposureCleared = false;
+        static constexpr uint32_t kExposureCopies = 5;          // (more than the frames in flight: the oldest is always done)
+        nvrhi::BufferHandle m_exposureCopies[kExposureCopies];
+        uint32_t m_exposureCopied = 0;                          // how many were made
+        float m_measuredStops = 0.f;
+        bool m_measured = false;
         nvrhi::ITexture* m_exposureSetFor = nullptr;
         nvrhi::BindingSetHandle m_exposureSet;
         // Depth of field: half-size images (prepared, blurred), the nearest blur per tile, the result,

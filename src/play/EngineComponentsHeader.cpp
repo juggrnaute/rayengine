@@ -17,8 +17,8 @@ namespace ray
         // the engine fills its Text), a Material Preview (no fields: the editor's, to show a material), Saved (read when saving).
         const std::set<std::string> kLeftOut = { "Terrain", "Socket", "GameCredits", "MaterialPreview", "Saved" };
         // Components with calls of their own besides their fields (Rigidbody.h, Character.h,
-        // Animator.h, ParticleEmitter.h, ComputePass.h).
-        const std::set<std::string> kWithCalls = { "Rigidbody", "Character", "NavAgent", "Animator", "ParticleEmitter", "ComputePass", "Button", "Toggle", "Slider", "TextField", "SoundSource" };
+        // Animator.h, ParticleEmitter.h, ComputePass.h, BlendShapes.h).
+        const std::set<std::string> kWithCalls = { "Rigidbody", "Character", "NavAgent", "Animator", "ParticleEmitter", "ComputePass", "BlendShapes", "Button", "Toggle", "Slider", "TextField", "SoundSource" };
         // Fields left out: changing them makes the thing again (seconds of work) rather than
         // adjusting it.
         bool LeftOutField(const std::string& type, const std::string& field)

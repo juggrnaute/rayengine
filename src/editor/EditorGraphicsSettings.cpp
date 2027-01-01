@@ -362,6 +362,19 @@ namespace ray
                         ImGui::SetItemTooltip("Which version of the code runs RayDenoiser's network. The picture is the same with each; the "
                                               "time may not be: compare RayDenoiser's network in Stats. --raydenoiser-kernels times them all. Registers: only where the card allows it (the log says); else the first.");
                     }
+                    {
+                        // (The light coupling: bits 43 and 44, RayDenoiserCouples.)
+                        int coupling = int((tests >> 43) & 3u);
+                        if (ImGui::Combo("Check: light coupling", &coupling, "As the network was trained\0On\0Off\0"))
+                        {
+                            tests = (tests & ~(uint64_t(3) << 43)) | (uint64_t(coupling) << 43);
+                            changed = true;
+                        }
+                        ImGui::SetItemTooltip("The broad brightness and colour of the light are taken from the noisy light itself, and only its "
+                                              "detail from RayDenoiser's network, so the network's own broad errors (a room too bright, warm light "
+                                              "gone grey) go. A network trained this way needs it, as the one the engine ships does: Off "
+                                              "looks wrong for it, and On for one that wasn't. To see its time, compare Denoiser (RayDenoiser) in Stats with it on and off. To compare.");
+                    }
                     flag("Check: depths from the full inputs", 33554432u,
                          "RayDenoiser keeps each pixel's depth in a small buffer of its own, for the next frame's test of "
                          "whether the history still belongs to the same surface. This reads them from the large buffer of last "

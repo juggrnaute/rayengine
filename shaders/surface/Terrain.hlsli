@@ -194,7 +194,7 @@ float3 TerrainNormal(SurfaceTexture map, SurfaceInput input, TerrainProjections 
         if (!(w > 0.0))
             continue;
         const TerrainProjection p = TerrainProjectionAt(ps, i);
-        const float3 t = SampleTexture(map, TerrainAt(input, p.metres + (i == 0 ? shift : float2(0.0, 0.0)), tiling)).xyz * 2.0 - 1.0;
+        const float3 t = NormalMapDirection(SampleTexture(map, TerrainAt(input, p.metres + (i == 0 ? shift : float2(0.0, 0.0)), tiling)).xyz);
         float3 right, up;
         TerrainFrame(n, p, right, up);
         sum += w * (right * t.x + up * t.y + n * t.z);

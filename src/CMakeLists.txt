@@ -141,6 +141,10 @@ set(RAY_SOURCES
     render/BadValueReport.cpp
     render/BadValueCheck.h
     render/BadValueCheck.cpp
+    render/NoiseReport.h
+    render/NoiseReport.cpp
+    render/NoiseMeter.h
+    render/NoiseMeter.cpp
     render/SceneLights.cpp
     render/FogPass.h
     render/FogPass.cpp
@@ -180,6 +184,7 @@ set(RAY_SOURCES
     assets/MeshBuilder.h
     assets/MeshBuilder.cpp
     assets/Skeleton.cpp
+    assets/BlendShapes.cpp
     assets/Humanoid.cpp
     assets/MeshImport.h
     assets/MeshImport.cpp
@@ -187,6 +192,7 @@ set(RAY_SOURCES
     assets/StarterCube.cpp
     assets/ImportGltf.cpp
     assets/ImportFbx.cpp
+    assets/PackedTextures.cpp
     assets/ImportHair.cpp
     assets/MeshCache.h
     assets/MeshCache.cpp
@@ -289,9 +295,14 @@ set(RAY_SOURCES
     render/VulkanMicromaps.cpp
     render/VulkanLanes.h
     render/VulkanLanes.cpp
+    render/PipelineCacheFile.h
+    render/PipelineCacheFile.cpp
+    render/VulkanPipelineCache.h
+    render/VulkanPipelineCache.cpp
     render/RayDenoiserFile.cpp
     render/RayDenoiserNetwork.cpp
     render/RayDenoiserTemporal.cpp
+    render/RayDenoiserCoupling.cpp
     render/RayDenoiserStage.cpp
     render/RayDenoiserCheck.cpp
     render/LightingPass.h
@@ -414,6 +425,7 @@ set(RAY_SOURCES
     editor/EditorPlay.cpp
     editor/EditorCapture.cpp
     editor/EditorFilming.cpp
+    editor/EditorNoiseMeter.cpp
     editor/EditorAgents.cpp
     editor/EditorAbout.cpp
     editor/EditorAddons.cpp
@@ -443,6 +455,8 @@ set(RAY_SOURCES
     editor/IconKinds.cpp
     editor/IconKinds.h
     editor/ColorMath.h
+    editor/Menus.h
+    editor/Menus.cpp
     editor/FolderDialog.h
     editor/FolderDialog.cpp
     editor/FolderPickerProgram.h
@@ -607,7 +621,7 @@ if (RAY_FSR_FOUND)
         add_dependencies(RayEngineCore RayFsr)   # (opened as the engine runs: nothing links it)
     endif()
 endif()
-# RayDenoiser's network (net8rq, with its learned keep, since 2026-12-14; net9rq before) beside the program, where the editor and the player
+# RayDenoiser's network (net8cq, trained with the light coupling, since 2027-01-01; net8rq before) beside the program, where the editor and the player
 # look for it and game builds take it from: copied from assets/raydenoiser each time the build is set up. A different
 # network to try goes in with --raydenoiser <file.rdnn>; one copied over this by hand is replaced at the next setup.
 configure_file("${CMAKE_SOURCE_DIR}/assets/raydenoiser/raydenoiser.rdnn" "${CMAKE_BINARY_DIR}/bin/raydenoiser.rdnn" COPYONLY)
@@ -635,8 +649,8 @@ endif()
 if (APPLE)
     target_sources(RayEngineCore PRIVATE project/TrashMac.mm render/mac/MetalFx.mm render/mac/MetalFx.h
         render/mac/DockIcon.mm render/mac/DockIcon.h video/VideoWriterMac.mm)
-    set_source_files_properties(project/TrashMac.mm render/mac/MetalFx.mm render/mac/DockIcon.mm video/VideoWriterMac.mm editor/FolderDialogMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
-    list(APPEND RAY_EDITOR_SOURCES editor/FolderDialogMac.mm)
+    set_source_files_properties(project/TrashMac.mm render/mac/MetalFx.mm render/mac/DockIcon.mm video/VideoWriterMac.mm editor/FolderDialogMac.mm editor/MenuBarMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    list(APPEND RAY_EDITOR_SOURCES editor/FolderDialogMac.mm editor/MenuBarMac.mm editor/MenuBarMac.h)
     target_link_libraries(RayEngineCore PUBLIC RayMacWindow "-weak_framework MetalFX"
         "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")   # (cmake/MacNri.cmake)
 endif()

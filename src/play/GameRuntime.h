@@ -450,6 +450,7 @@ namespace ray
         static int ApiComputeWrite(void* engine, uint64_t object, const char* buffer, const void* data, uint32_t count, uint32_t elementBytes);
         static uint32_t ApiShaderId(void* engine, uint64_t object);
         static uint64_t ApiObjectOfShaderId(void* engine, uint32_t id);
+        static int ApiBlendShapes(void* engine, uint64_t object, const char* const* names, float* values, uint32_t count, int write);
         static int ApiShaderColour(void* engine, uint64_t object, const char* component, const char* property, float* rgb, int write);
         static int ShaderSetting(void* engine, uint64_t object, const char* component, const char* property, float* value, int write, bool colour);
         // An Animator's playback (made from its component if it has none yet); null if no Animator.

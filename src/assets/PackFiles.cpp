@@ -447,28 +447,37 @@ namespace ray
     }
 
     void AddModelMaterials(PackFiles& pack, const std::string& meshFile, const std::vector<SlotMaterial>& slots,
-        const std::vector<std::string>& packFiles, std::vector<std::string>* problems)
+        const std::vector<std::string>& packFiles, std::vector<std::string>* problems, const std::map<std::string, std::string>* unpacked)
     {
+        auto unread = [](const std::string& written) { return !written.empty() && (written[0] == '<' || written[0] == '*'); };
+        auto find = [&](const std::string& written) {
+            if (unpacked)
+                if (const auto found = unpacked->find(written); found != unpacked->end())
+                    return found->second;
+            return unread(written) ? std::string() : FindLinkedTexture(meshFile, written, packFiles);
+        };
         // What couldn't be followed, said once for the file (2026-11-29: a glTF whose materials
         // all came in empty, with nothing to say why).
-        size_t links = 0, unread = 0;
+        size_t links = 0, cannot = 0;
         std::vector<std::string> notFound;
         for (const SlotMaterial& slot : slots)
             for (const auto& [map, written] : slot.textures)
             {
                 ++links;
-                if (written.rfind("<", 0) == 0)
-                    ++unread;
-                else if (FindLinkedTexture(meshFile, written, packFiles).empty())
+                if (!find(written).empty())
+                    continue;
+                if (unread(written))
+                    ++cannot;
+                else
                     notFound.push_back(written);
             }
-        if (problems && (unread || !notFound.empty()))
+        if (problems && (cannot || !notFound.empty()))
         {
             std::string line = meshFile + ": of its " + std::to_string(links) + " texture links,";
             if (!notFound.empty())
                 line += " " + std::to_string(notFound.size()) + " weren't found in the pack (" + notFound.front() + (notFound.size() > 1 ? ", ..." : "") + ")";
-            if (unread)
-                line += std::string(notFound.empty() ? "" : ";") + " " + std::to_string(unread) + " are pictures this engine can't read (stored inside the file, or only compressed for the web)";
+            if (cannot)
+                line += std::string(notFound.empty() ? "" : ";") + " " + std::to_string(cannot) + " are pictures this engine can't read (a kind made for the web or for an art program)";
             problems->push_back(line + ". Those maps are guessed from names instead.");
         }
         // Its materials, where it links any picture the pack has; then all of them, those without pictures
@@ -478,7 +487,7 @@ namespace ray
         for (size_t i = 0; i < slots.size(); ++i)
             for (const auto& [map, written] : slots[i].textures)
             {
-                if (const std::string path = written.rfind("<", 0) == 0 ? std::string() : FindLinkedTexture(meshFile, written, packFiles); !path.empty())
+                if (const std::string path = find(written); !path.empty())
                 {
                     found[i].textures.emplace_back(map, path);
                     any = true;

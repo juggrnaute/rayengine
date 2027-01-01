@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/VulkanLanes.h"
+#include "render/VulkanPipelineCache.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -53,8 +54,10 @@ namespace ray
                 return true;
             const VkDevice vulkan = device->getNativeObject(nvrhi::ObjectTypes::VK_Device);
             const auto find = reinterpret_cast<PFN_vkGetDeviceProcAddr>(VulkanFunction(device, "vkGetDeviceProcAddr"));
+            // (Or ours that keeps pipelines between starts: VulkanPipelineCache, put there first.)
             if (!find || !table.vkCreateComputePipelines
-                || table.vkCreateComputePipelines != reinterpret_cast<PFN_vkCreateComputePipelines>(find(vulkan, "vkCreateComputePipelines")))
+                || (table.vkCreateComputePipelines != reinterpret_cast<PFN_vkCreateComputePipelines>(find(vulkan, "vkCreateComputePipelines"))
+                    && !IsVulkanPipelineCacheFunction(reinterpret_cast<void*>(table.vkCreateComputePipelines))))
                 return false;
             g_createComputePipelines = table.vkCreateComputePipelines;
             table.vkCreateComputePipelines = CreateComputePipelines;

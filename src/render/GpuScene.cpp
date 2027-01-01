@@ -53,6 +53,16 @@ namespace ray
                 version = pose->version;
                 return &pose->boneToMesh;
             };
+            owners.shapesOf = [&](uint32_t instance, uint64_t& version) -> const std::vector<float>* {
+                if (instance >= m_data.entities.size())
+                    return nullptr;
+                const flecs::entity entity(world.World(), m_data.entities[instance]);
+                const ShapeWeights* shapes = entity.is_alive() ? entity.try_get<ShapeWeights>() : nullptr;
+                if (!shapes)
+                    return nullptr;
+                version = shapes->version;
+                return &shapes->weights;
+            };
             m_deform->Run(commandList, m_surfaceProperties, owners, profiler);
         }
         // (Copies no instance draws are skipped: with nothing moved, nothing to follow.)

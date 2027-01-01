@@ -122,7 +122,7 @@ namespace ray
             *count = on;
         if (chosenOut && chosen)
             *chosenOut = chosenFog;
-        shader::FogConstants constants = chosen ? FogConstantsFrom(chosenFog, global) : shader::FogConstants{};
+        shader::FogConstants constants = chosen ? FogConstantsFrom(chosenFog, global) : Zeroed<shader::FogConstants>();
         // The fog stops at an Ocean's surface (water W3): under water is water, not air.
         world.World().each([&](flecs::entity entity, const Water& water) {
             if (water.mode != Water::Mode::Ocean || !water.enabled || !water.present || !world.InCurrentStage(entity)

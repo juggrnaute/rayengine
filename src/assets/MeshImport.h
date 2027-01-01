@@ -13,8 +13,8 @@ namespace ray
 {
     // Bumped whenever an importer changes what it produces, so cached meshes are re-imported.
     // 2: MikkTSpace tangents (vertices split where they differ; 2026-10-15); 3: skeletons, skins and clips
-    // (animation A1); 4: each triangle's object (Split objects, 2026-11-20).
-    inline constexpr uint32_t kMeshImporterVersion = 4;
+    // (animation A1); 4: each triangle's object (Split objects, 2026-11-20); 5: blend shapes.
+    inline constexpr uint32_t kMeshImporterVersion = 5;
 
     // True for the extensions ImportMeshFile handles (any letter case).
     bool IsMeshFile(const std::filesystem::path& path);

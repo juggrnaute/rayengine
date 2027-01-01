@@ -65,6 +65,10 @@ if (RAYENGINE_BUNDLE_DLSS_PLUGIN)
         install(FILES "${CMAKE_BINARY_DIR}/bin/plugins/${file}" DESTINATION plugins COMPONENT ${RAY_INSTALL_COMPONENT})
     endforeach()
 endif()
+# Linux's: our plugin alone, by name, so nothing the packager installed beside it goes along.
+if (RAY_DLSS_LINUX_PLUGIN)
+    install(FILES "$<TARGET_FILE:RayDlssLinuxPlugin>" DESTINATION plugins COMPONENT ${RAY_INSTALL_COMPONENT})
+endif()
 if (APPLE)   # (without the shader tool's notes, which name this Mac's folders)
     install(DIRECTORY "${CMAKE_BINARY_DIR}/bin/shaders" DESTINATION . COMPONENT ${RAY_INSTALL_COMPONENT} PATTERN ".ShaderMake*" EXCLUDE)
 else()
@@ -165,7 +169,9 @@ set(RAY_LICENSE_FILES
     "${CMAKE_SOURCE_DIR}/assets/icons/Lucide-LICENSE.txt|Lucide-LICENSE.txt"
     # (RayDenoiser's network is trained starting from Open Image Denoise's weights: its notice travels with the engine,
     # whichever way the network file comes to be beside it. 2026-12-08.)
-    "${CMAKE_SOURCE_DIR}/assets/raydenoiser/OpenImageDenoise-LICENSE.txt|OpenImageDenoise-LICENSE.txt")
+    "${CMAKE_SOURCE_DIR}/assets/raydenoiser/OpenImageDenoise-LICENSE.txt|OpenImageDenoise-LICENSE.txt"
+    # (And the CC BY scenes it was trained on, credited wherever it goes.)
+    "${CMAKE_SOURCE_DIR}/assets/raydenoiser/TrainingScenes-CREDITS.txt|RayDenoiser-TrainingScenes-CREDITS.txt")
 # AMD FidelityFX SDK (MIT): its signed DLLs (on Linux, the library built from its source) beside the exe.
 if (RAY_FSR_FOUND)
     list(APPEND RAY_LICENSE_FILES "${RAY_FSR_DIR}/LICENSE.txt|FidelityFX-SDK-LICENSE.txt")

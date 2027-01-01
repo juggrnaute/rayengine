@@ -228,7 +228,7 @@ TEST_CASE("RayDenoiser clip: reads, refuses what doesn't fit, and pictures compa
     CHECK(CompareRayDenoiserPictures(reference, engine, 4, 2).largest > 0.6);
 }
 
-TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) reads as net8rq, with its own keep")
+TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) reads as net8cq, with its own keep and the light coupling")
 {
     // (Copied beside the program by the build and packed with it: src/CMakeLists.txt, cmake/Packaging.cmake.)
     const std::filesystem::path path = std::filesystem::path(RAY_SOURCE_DIR) / "assets" / "raydenoiser" / "raydenoiser.rdnn";
@@ -237,8 +237,9 @@ TEST_CASE("RayDenoiser files: the network the engine ships (assets/raydenoiser) 
     const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     RayDenoiserFile file;
     CHECK(ParseRayDenoiserFile(bytes, file).empty());
-    // (net8rq since 2026-12-14: its learned keep handles moving shadows far better than net9rq's count rule, the author.)
-    CHECK(file.source == "net8rq");
+    // (net8cq since 2027-01-01: net8rq's design, trained with the light coupling, which it looks wrong without.)
+    CHECK(file.source == "net8cq");
+    CHECK(file.couple);
     CHECK(!file.countKeep);
     CHECK(file.blend);
     CHECK(file.lightBlend);
@@ -424,6 +425,7 @@ TEST_CASE("RayDenoiser: the registers' order the kernels expect covers a tile on
                 ++seen[element];
         }
         answers.push_back(thread ^ 1);
+        answers.push_back(8);
     }
     CHECK(std::count(seen.begin(), seen.end(), 1) == 256);
     CHECK(RayDenoiserExpectedElement(1, 2) == 10);         // (lane 1: channels 2, 3, 10, 11 of pixel 0)
@@ -441,5 +443,9 @@ TEST_CASE("RayDenoiser: the registers' order the kernels expect covers a tile on
     other[7] = 0xffffffff;           // a thread that holds fewer
     CHECK_FALSE(RayDenoiserElementsFit(other));
     CHECK(DescribeRayDenoiserElements(other, 0) == "0: 0.0 0.1 0.8 0.9 8.0 8.1 8.8 - (1)");
+    other = answers;
+    other[9] = 16;                   // the right eight, and eight more
+    CHECK_FALSE(RayDenoiserElementsFit(other));
+    CHECK(DescribeRayDenoiserElements(other, 0) == "0: 0.0 0.1 0.8 0.9 8.0 8.1 8.8 8.9 (1; holds 16)");
     CHECK_FALSE(RayDenoiserElementsFit({}));
 }

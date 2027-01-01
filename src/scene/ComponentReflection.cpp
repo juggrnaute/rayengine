@@ -40,7 +40,7 @@ namespace ray
             { "ChromaticAberration", "Post Processing" }, { "FilmGrain", "Post Processing" }, { "LensDistortion", "Post Processing" },
             { "DepthOfField", "Post Processing" }, { "AspectRatio", "Post Processing" }, { "HeatHaze", "Post Processing" }, { "LensFlare", "Post Processing" },
             { "Collider", "Physics" }, { "Rigidbody", "Physics" }, { "Character", "Physics" }, { "NavAgent", "Physics" },
-            { "Animator", "Animation" }, { "Socket", "Animation" },
+            { "Animator", "Animation" }, { "Socket", "Animation" }, { "BlendShapes", "Animation" },
             { "Screen", "UI" }, { "UiRect", "UI" }, { "Panel", "UI" }, { "UiImage", "UI" }, { "Label", "UI" }, { "Button", "UI" },
             { "Toggle", "UI" }, { "Slider", "UI" }, { "ProgressBar", "UI" }, { "ScrollView", "UI" }, { "UiList", "UI" },
             { "TextField", "UI" }, { "UiFollow", "UI" }, { "GameCredits", "UI" },
@@ -103,6 +103,7 @@ namespace ray
             { "CameraKey", "Camera Key" },
             { "Animator", "Animator" },                    // animation A2 (2026-10-28)
             { "Socket", "Socket" },                        // animation A4
+            { "BlendShapes", "Blend Shapes" },             // a face's (docs/plans/blend-shapes.md)
             { "Screen", "Screen" },                        // game UI U1 (docs/plans/ui.md)
             { "UiRect", "Rect" },
             { "Panel", "Panel" },
@@ -385,17 +386,35 @@ namespace ray
 
             // The settings of the shader it holds (decision 0006: the Sky's, the Water's), after its
             // own fields: one field each, "shader.<Property>", built from the shader's header.
-            if (!shaderFields || !HoldsShaderSettings(type))
+            const char* named = NamedFieldPrefix(type);
+            if (!shaderFields || !named)
                 return;
             Guid shader;
             for (const FieldView& made : component.fields)
                 if (made.kind == FieldKind::Shader && made.value.isString())
                     if (const std::optional<Guid> guid = Guid::Parse(made.value.asString()))
                         shader = *guid;
-            const std::vector<ShaderFieldSpec> settings = shaderFields(type.type, shader);
+            std::vector<ShaderFieldSpec> settings;
+            if (HoldsShaderSettings(type))
+                settings = shaderFields(type.type, shader);
+            else
+            {
+                // (Blend Shapes: those of the first mesh with any, on the object or below it.)
+                std::vector<flecs::entity> look = { instance };
+                while (!look.empty() && settings.empty())
+                {
+                    const flecs::entity entity = look.back();
+                    look.pop_back();
+                    if (const MeshAsset* mesh = entity.try_get<MeshAsset>())
+                        settings = shaderFields(type.type, mesh->mesh);
+                    std::vector<flecs::entity> children;
+                    SceneWorld::ForEachChild(entity, [&](flecs::entity child) { children.push_back(child); });
+                    look.insert(look.end(), children.rbegin(), children.rend());
+                }
+            }
             for (const ShaderFieldSpec& setting : settings)
             {
-                const std::string name = std::string(kShaderFieldPrefix) + setting.property;
+                const std::string name = std::string(named) + setting.property;
                 Json::Value prefabValue = addedFields ? setting.defaultValue : PrefabValue(prefab, type.type, name);
                 if (!addedFields && prefabValue.isString() && prefabValue.asString().empty() && setting.kind != FieldKind::TextureAsset)
                     prefabValue = setting.defaultValue;   // (the prefab doesn't set it: the shader's default)
@@ -422,14 +441,14 @@ namespace ray
                 made.spec = &owned->spec;
                 made.section = setting.section;
                 made.sectionClosed = setting.sectionClosed;
-                made.sectionSwitch = setting.sectionSwitch.empty() ? std::string() : std::string(kShaderFieldPrefix) + setting.sectionSwitch;
+                made.sectionSwitch = setting.sectionSwitch.empty() ? std::string() : std::string(named) + setting.sectionSwitch;
                 made.isSectionSwitch = setting.isSectionSwitch;
             }
             // Settings another leaves unused right now: greyed out, saying why (ignoredWhen: a
             // toggle that's on; ignoredUnless: a toggle that's off; ignoredWith: a texture that's set).
             auto valueOf = [&](const std::string& property) -> const FieldView* {
                 for (const FieldView& made : component.fields)
-                    if (made.name == std::string(kShaderFieldPrefix) + property)
+                    if (made.name == std::string(named) + property)
                         return &made;
                 return nullptr;
             };
@@ -443,7 +462,7 @@ namespace ray
             {
                 FieldView* made = nullptr;
                 for (FieldView& field : component.fields)
-                    if (field.name == std::string(kShaderFieldPrefix) + setting.property)
+                    if (field.name == std::string(named) + setting.property)
                         made = &field;
                 if (!made)
                     continue;

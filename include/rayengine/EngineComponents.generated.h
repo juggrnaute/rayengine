@@ -1605,6 +1605,27 @@ namespace ray
         static_cast<uint32_t>(alignof(AnimatorFields)), nullptr, AnimatorFields_rayFields, 7, nullptr };
     }
 
+    namespace detail
+    {
+        // The Blend Shapes component (in files: BlendShapes): its fields (ray::BlendShapes adds its
+        // calls).
+        struct BlendShapesFields
+        {
+            // Enabled. Switch these weights on or off. Off: the face moves only by the Animator's clip.
+            // Below, each blend shape of the mesh on this object (or the first below it that has any):
+            // 0 not at all, 1 fully. What the clip does is added to it.
+            bool enabled = true;
+            // The engine's: which object these values are (set when it hands them out).
+            uint64_t rayObject = 0;
+        };
+    inline const FieldDesc BlendShapesFields_rayFields[] = {
+        { "enabled", FieldType::Bool, static_cast<uint32_t>(offsetof(BlendShapesFields, enabled)) },
+        { nullptr, FieldType::Float, 0 } };
+    static_assert(sizeof(BlendShapesFields) == 16 && offsetof(BlendShapesFields, rayObject) == 8, "the engine lays BlendShapes out this way");
+    inline ComponentDesc BlendShapesFields_rayDesc = { "engine:BlendShapes", static_cast<uint32_t>(sizeof(BlendShapesFields)),
+        static_cast<uint32_t>(alignof(BlendShapesFields)), nullptr, BlendShapesFields_rayFields, 1, nullptr };
+    }
+
     // The Screen component (in files: Screen).
     struct Screen
     {
@@ -2400,6 +2421,7 @@ namespace ray
             &NavAgentFields_rayDesc,
             &Camera_rayDesc,
             &AnimatorFields_rayDesc,
+            &BlendShapesFields_rayDesc,
             &Screen_rayDesc,
             &UiRect_rayDesc,
             &Panel_rayDesc,

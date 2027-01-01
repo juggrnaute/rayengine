@@ -9,6 +9,7 @@
 #include "deform/DeformParameters.h"
 #include "deform/SkinParameters.h"
 #include "SceneTypes.h"
+#include "render/Zeroed.h"
 
 #include <nvrhi/nvrhi.h>
 #include <functional>
@@ -39,7 +40,7 @@ namespace ray
             nvrhi::BufferHandle rest;               // read
             nvrhi::rt::AccelStructHandle blas;      // refitted after
             nvrhi::rt::AccelStructDesc blasDesc;    // as it was built (AllowUpdate)
-            shader::DeformConstants constants;      // (Per Instance: the transform and phase filled in each frame)
+            shader::DeformConstants constants = Zeroed<shader::DeformConstants>();   // (Per Instance: the transform and phase filled in each frame)
             // Each deforming material's own parts, one dispatch each (its shader, block and mask in
             // `constants` for that dispatch).
             struct Pass
@@ -56,6 +57,9 @@ namespace ray
             bool skinned = false;
             uint32_t skinOffset = 0;                // in `rest`: bones and weights (SkinConstants::skinOffset)
             std::vector<donut::math::affine3> inverseBind;
+            uint32_t shapeOffset = DEFORM_NO_OFFSET;    // in `rest`: its blend shapes (SkinConstants::shapeOffset)
+            std::vector<float> shapeScales;             // each shape's size (BlendShape::scale)
+            uint32_t shapePoints = 0;
         };
         // Per Instance copies' owners (Deform D5), from the GPU scene: `instanceOfMesh[m]` is the
         // instance (an index into `instances`) that alone uses mesh m, or UINT32_MAX; `phaseOfMesh[m]`
@@ -69,6 +73,8 @@ namespace ray
             // Animation A2: an instance's pose (each bone's place in the mesh's space) and its
             // version (which changes whenever the pose does); null: none (the rest pose).
             std::function<const std::vector<donut::math::affine3>*(uint32_t instance, uint64_t& version)> poseOf;
+            // An instance's blend shapes' weights and their version, the same way; null: all 0.
+            std::function<const std::vector<float>*(uint32_t instance, uint64_t& version)> shapesOf;
         };
         // The meshes to deform (when the scene's meshes are uploaded again).
         void SetJobs(std::vector<Job> jobs);
@@ -108,6 +114,7 @@ namespace ray
         struct SkinState
         {
             uint64_t pose = 0;          // the pose version last skinned (0: the rest pose)
+            uint64_t shapes = 0;        // the blend shapes' version last skinned (0: all 0)
             bool settled = true;        // skinned twice with it: the vertices and last frame's place agree
             uint32_t runs = 0;          // how often it was skinned (its BLAS built afresh now and then)
         };

@@ -302,9 +302,16 @@ its pictures wired in, and each mesh slot gets its own, marked sure ("the mesh f
 - **What it couldn't follow** is said in the Console when the scan finishes, one line per mesh file:
   how many links weren't found in the pack (with the first one, as the file names it) and how many
   point at pictures it can't read.
-- **Not read:** pictures stored inside the mesh file (FBX files can carry their textures embedded; a
-  pack shipping its pictures as separate files beside it, as most do, imports with them). A glTF picture
-  embedded as data is skipped the same way.
+- **Pictures packed inside the mesh file** (many FBX files, and nearly every `.glb`) are unpacked first,
+  into a folder beside it (`Door.glb` makes `Door Textures`), then wired in like any others. They keep the
+  names the file gives them; one with none is named by its material and map (`Door_BaseColor.png`). A
+  picture the pack already has as a file isn't written twice. The Assistant says how many it unpacked.
+  Kinds the engine can't read (WebP, PSD) stay inside, and the Console says how many. The mesh file itself
+  isn't changed, so it keeps its size.
+- **Copied in without the Assistant**, a mesh file with pictures inside comes in plain, and the Console says
+  so: right-click its folder > **Import Assets...** unpacks them and makes its materials then.
+- **Still by hand:** the **Skin** and **Eye** shaders for a character, and **Flip Green** on a normal map made
+  the other way up.
 
 ### Where an asset came from (each file's `"source"`)
 
@@ -445,7 +452,7 @@ cgltf).
   called `Default`.
 - Imported: triangles, normals (flat ones are made if the file has none), the first set of
   texture coordinates, and (since 2026-10-28) skeletons, skinning and animations: below. Not imported
-  (yet): vertex colours, the file's own tangents (the engine makes its own), blend shapes, cameras,
+  (yet): vertex colours, the file's own tangents (the engine makes its own), cameras,
   lights, lines and points.
 - **Skeletons and animations** (animation A1). A rigged file (a character from Mixamo or a store)
   keeps its skeleton (its bones, with whatever names and extra bones it has, a root bone added in
@@ -1076,6 +1083,25 @@ in order.
   every figure. Twist bones don't share the forearm's twist. The hands aren't kept on what they hold
   (two-handed props on figures of different sizes may drift apart). Costs a little more than playing
   by names: a few matrix multiplies per body part, per character, per frame its pose changes.
+
+**Moving a face** (blend shapes): a blend shape is a pose the character's artist made of part of the mesh:
+a smile, an open jaw, a closed eye. They're imported from FBX (blend shapes, morphs) and glTF (morph
+targets) with their names; the mesh file's Inspector says how many it has.
+- **From a clip**: a clip that has them (a face capture, an animated head) moves them whenever the
+  Animator plays it, with nothing to set. Names written differently for the same shape match
+  (`Jaw_Open` and `jawOpen`; `mouthSmileLeft` and `Mouth_Smile_L`), so a clip made for one head often
+  works on another. Clips fade and blend their shapes as they do their bones. A layer moves the face if
+  it has no mask or its mask includes the head.
+- **By hand**: **Add Component > Blend Shapes** on the character, or on an object above it, gives a slider
+  for each shape, 0 to 1. What a clip does is added to it.
+- **From code**: `ray::BlendShapes` (`docs/code.md`, "Blend Shapes").
+- The mesh has to be **Animated** (on its Static Mesh; on by default). A head with no skeleton works too.
+- Things on a **Socket** follow the bone, not the face: strand lashes on the head's bone stay open when
+  the eye closes. Where one shape goes through others on its way (an in-between), only the last is
+  imported, and the Console says so.
+- It costs memory, by how many points each shape moves: about 4 MB on the graphics card for a head of
+  14,000 points with 152 shapes, 67 MB for a very detailed character with 270. A face holding still costs
+  no time.
 
 **Sockets** (animation A4): things held on bones (a sword in a hand, a torch, a hat). Make an Empty
 under the character (in the scene, or in its prefab so every copy has it), **Add Component > Socket**,

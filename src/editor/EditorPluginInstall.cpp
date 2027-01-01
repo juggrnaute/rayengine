@@ -60,7 +60,7 @@ namespace ray
     {
         if (!m_showPluginInstall)
             return;
-        const DenoiserPlugin* plugin = OfferedDenoiserPlugin();
+        DenoiserPlugin* plugin = OfferedDenoiserPlugin();
         if (!plugin)
         {
             m_showPluginInstall = false;
@@ -123,7 +123,7 @@ namespace ray
             ImGui::Checkbox(("I have read " + plugin->MakersPossessive() + " licence and accept its terms").c_str(), &m_pluginTermsAccepted);
             ImGui::BeginDisabled(!m_pluginTermsAccepted);
             if (ImGui::Button("Download and install"))
-                m_pluginInstall.Start(plugin->Downloads(), plugin->Folder(), SystemInstallTools());
+                m_pluginInstall.Start(plugin->Downloads(), plugin->Folder(), SystemInstallTools(), plugin->InstallStep());
             ImGui::EndDisabled();
             ImGui::SameLine();
             if (ImGui::Button("Cancel"))

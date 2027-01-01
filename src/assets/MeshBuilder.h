@@ -24,7 +24,11 @@ namespace ray
             // A skinned mesh's (animation A1): up to four bones and their weights (summing to 1).
             donut::math::uint4 bones = { 0, 0, 0, 0 };
             donut::math::float4 weights = { 0.f, 0.f, 0.f, 0.f };
+            // Which of the file's points it is (AddPoints), for blend shapes: two points in the same place
+            // (closed lips) stay two vertices. kNoPoint: none move it.
+            uint32_t point = kNoPoint;
         };
+        static constexpr uint32_t kNoPoint = UINT32_MAX;
 
         uint32_t AddSlot(const SlotMaterial& material);
         [[nodiscard]] uint32_t SlotCount() const { return uint32_t(m_slots.size()); }
@@ -44,6 +48,13 @@ namespace ray
         // Records that the vertices carry bones and weights (otherwise MeshData::boneWeights stays empty).
         void SetHasSkin() { m_hasSkin = true; }
 
+        // Blend shapes: room for `count` of the file's points; the first one's number (Vertex::point).
+        uint32_t AddPoints(uint32_t count);
+        // How far shape `name` moves a point at weight 1, before the transform; `normal` how much its
+        // normal changes, or null if the file doesn't say (then worked out from the moved triangles).
+        // Shapes of the same name are one.
+        void AddShapeOffset(const std::string& name, uint32_t point, const donut::math::float3& position, const donut::math::float3* normal);
+
         [[nodiscard]] uint32_t TriangleCount() const;
 
         // Produces the mesh: vertices shared, parts ordered by slot. The builder is left empty.
@@ -55,7 +66,7 @@ namespace ray
         // Vertices are shared when all their values are bit-identical.
         struct VertexKey
         {
-            std::array<uint32_t, 16> bits;
+            std::array<uint32_t, 17> bits;
             bool operator==(const VertexKey&) const = default;
         };
         struct VertexKeyHash
@@ -69,6 +80,23 @@ namespace ray
             }
         };
 
+        struct PointOffset
+        {
+            uint32_t point = 0;
+            donut::math::float3 position;
+            donut::math::float3 normal;
+        };
+        struct Shape
+        {
+            std::string name;
+            bool normals = true;        // the file says how its normals change
+            std::vector<PointOffset> offsets;
+        };
+        void FinishShapes(MeshData& mesh);
+
+        std::vector<Shape> m_shapes;
+        std::unordered_map<std::string, size_t> m_shapeNamed;
+        uint32_t m_points = 0;
         donut::math::affine3 m_transform = donut::math::affine3::identity();
         donut::math::float3x3 m_normalTransform = donut::math::float3x3::identity();
         bool m_mirrored = false;

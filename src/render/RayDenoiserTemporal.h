@@ -44,6 +44,8 @@ namespace ray
         std::string Load(nvrhi::IDevice* device, donut::engine::ShaderFactory& shaders);
         // The picture's size; the network sized to it (padded to 16). Forgets the history.
         void SetSize(RayDenoiserNetwork& network, uint32_t width, uint32_t height);
+        // Whether the graphics card had the memory for all of it: Run nothing where it hadn't.
+        [[nodiscard]] bool Made() const;
 
         // This frame's inputs, to fill before Run: 4 float4 a pixel, width x height: (noisy light, linear; the depth
         // along the view), (diffuse albedo; 0), (normal, -1 to 1; 0), (motion to last frame's position, pixels, xy;
@@ -89,13 +91,25 @@ namespace ray
         // The exposure: 3 floats (the steadied brightness, the scale to 0.18, last frame's scale).
         [[nodiscard]] nvrhi::IBuffer* Exposure() const { return m_exposure.Get(); }
 
+        // The light coupling (RayDenoiserCoupling), before SetFused each frame: where Pack adds up the raw light and the gain Finish
+        // reads; null, null: off. Only the fused passes have it, with the history moved in Finish: SetFused, then Expose, then
+        // Coupled() says whether this frame has it (else the network's light is used as it is).
+        void SetCoupling(nvrhi::IBuffer* rawCells, nvrhi::IBuffer* gain);
+        [[nodiscard]] bool Coupled() const { return m_coupled; }
+        [[nodiscard]] uint32_t PaddedWidth() const { return m_paddedWidth; }
+        [[nodiscard]] uint32_t PaddedHeight() const { return m_paddedHeight; }
+
     private:
         nvrhi::IDevice* m_device = nullptr;
         nvrhi::BindingLayoutHandle m_layout;
         nvrhi::ComputePipelineHandle m_blocks, m_exposurePass, m_pack, m_finish;
         // The fused passes: their own layout (the images, and this frame's inputs written), pipelines and sets.
         nvrhi::BindingLayoutHandle m_fusedLayout;
-        nvrhi::ComputePipelineHandle m_blocksFused, m_packFused, m_finishFused;
+        nvrhi::ComputePipelineHandle m_blocksFused, m_packFused, m_finishFused, m_packCoupled, m_finishCoupled;
+        nvrhi::IBuffer* m_rawCells = nullptr;   // the light coupling's (SetCoupling); null: off
+        nvrhi::IBuffer* m_gain = nullptr;
+        nvrhi::BufferHandle m_noCells, m_noGain;   // (stand in for them in the fused sets while it's off)
+        bool m_coupled = false;                    // (this frame: Expose decides)
         bool m_historyInFinish = false;   // (this frame: Finish moves the history itself, FinishFused; Expose decides)
         nvrhi::BindingSetHandle m_fusedSets[2];
         // (The same-ray test's depths, made in SetFused, which knows the output's size and so the jitter's points.)

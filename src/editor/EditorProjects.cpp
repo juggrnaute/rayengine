@@ -5,6 +5,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "editor/Menus.h"
 
 #include "Viewer.h"
 #include "editor/EditorTheme.h"
@@ -63,20 +64,20 @@ namespace ray
 
     void Editor::DrawProjectMenuItems()
     {
-        if (ImGui::MenuItem("New Project..."))
+        if (menu::Item("New Project..."))
             BeginNewProject();
-        if (ImGui::MenuItem("Open Project..."))
+        if (menu::Item("Open Project..."))
             BeginOpenProject();
         const std::filesystem::path current = m_viewer.ProjectFolder();
-        if (ImGui::BeginMenu("Open Recent", !m_recentProjects.List().empty()))
+        if (menu::Begin("Open Recent", !m_recentProjects.List().empty()))
         {
             for (const std::filesystem::path& folder : m_recentProjects.List())
             {
                 const bool open = !current.empty() && folder.lexically_normal() == current.lexically_normal();
-                if (ImGui::MenuItem(ToUtf8(folder).c_str(), nullptr, open, !open))
+                if (menu::Item(ToUtf8(folder).c_str(), nullptr, open, !open))
                     SwitchProject(folder, false);
             }
-            ImGui::EndMenu();
+            menu::End();
         }
     }
 

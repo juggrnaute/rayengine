@@ -133,6 +133,9 @@ namespace ray
             "                        tests: these switches of View > Debug > Measurements on from the start (Camera's Pass\n"
             "                        Through a Compute Shader, Bounce Light Through Compute Shaders, Leaves Stop Bounce\n"
             "                        Light, Plain Bounce Materials), to measure them without a window\n"
+            "  --test-no-lamps-first-glass, --test-no-lamps-later-glass, --test-no-lamps-turned-back\n"
+            "                        tests: lamps left out of one kind of reflection in glass (the three No Lamps switches of\n"
+            "                        View > Debug > Measurements), to find which makes the bright specks in it\n"
             "  --test-bounce-pipeline  a test: bounce light through its ray tracing pipeline (the default but on a Mac)\n"
             "  --denoiser-preset <A..H>  which of an installed denoiser plugin's trained models (default: its own choice)\n"
             "  --debug               enable graphics API validation\n"
@@ -179,6 +182,7 @@ namespace ray
             "      2026-12-20: faint rings in a lamp's smooth falloff), to compare\n"
             "  --raydenoiser-watch <layer>  (or all) about once a second the log says what that layer of RayDenoiser's network\n"
             "      reads against the range it rounds in: how much is cut off at the top, how much rounded to nothing\n"
+            "  --no-pipeline-cache    Vulkan: don't keep the graphics card's versions of the shaders between starts\n"
             "  --vulkan-undeclared-micromaps  Vulkan: shaders and ray tracing pipelines don't declare that they\n"
             "                        trace opacity micromaps, as before (to compare the time)\n"
             "  --raydenoiser-joined-input   the layer joining the network's input back in rounds it at its own,\n"
@@ -280,6 +284,7 @@ namespace ray
             }
             else if (arg == "--denoiser-log" || arg == "--dlss-log") options.dlssLog = true;   // (the second: its name before plugins)
             else if (arg == "--dlss") options.dlss = true;        // the default; kept so older command lines still work
+            else if (arg == "--no-pipeline-cache") options.pipelineCache = false;
             else if (arg == "--vulkan-undeclared-micromaps") options.declareVulkanMicromaps = false;
             else if (arg == "--no-denoiser-plugin" || arg == "--no-dlss") options.dlss = false;
             else if (arg == "--no-denoiser") options.denoiser = false;
@@ -431,6 +436,9 @@ namespace ray
             else if (arg == "--sky-samples") { if (!needValue() || !ParseUint(argv[i], options.diEnvironmentSamples)) return false; }
             else if (arg == "--test-no-mirror-paths") options.testNoMirrorPaths = true;
             else if (arg == "--test-pt-random-first") options.testRandomFirstBounce = true;
+            else if (arg == "--test-no-lamps-first-glass") options.testNoLampsFirstGlass = true;
+            else if (arg == "--test-no-lamps-later-glass") options.testNoLampsLaterGlass = true;
+            else if (arg == "--test-no-lamps-turned-back") options.testNoLampsTurnedBack = true;
             else if (arg == "--test-camera-compute") options.testCameraCompute = true;
             else if (arg == "--test-bounce-compute") options.testBounceCompute = true;
             else if (arg == "--test-bounce-pipeline") options.testBouncePipeline = true;

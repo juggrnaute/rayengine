@@ -4,6 +4,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
+#include "render/Zeroed.h"
 #include "assets/CubeLut.h"
 #include "post/AutoExposure.h"
 #include "post/Grading.h"
@@ -25,7 +26,7 @@ namespace
     {
         // As the post pass fills it from settings with nothing changed.
         const PostSettings s;
-        GradingConstants g{};
+        GradingConstants g = Zeroed<GradingConstants>();
         g.whiteBalance = s.whiteBalance;
         g.contrast = s.contrast;
         g.colourFilter = s.colourFilter;

@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 namespace ray
 {
     static constexpr char kMagic[8] = { 'R', 'A', 'Y', 'M', 'E', 'S', 'H', '\0' };
-    static constexpr uint32_t kFormatVersion = 4;   // 2: tangents (normal maps, 2026-10-15); 3: bones, skin, clips (animation A1); 4: objects (Split objects)
+    static constexpr uint32_t kFormatVersion = 5;   // 2: tangents (normal maps, 2026-10-15); 3: bones, skin, clips (animation A1); 4: objects (Split objects); 5: blend shapes
 
     fs::path MeshCachePath(const fs::path& cacheFolder, const Guid& guid)
     {
@@ -110,6 +110,13 @@ namespace ray
             w.Put(clip.frameRate);
             w.Put(clip.frameCount);
             w.PutArray(clip.frames);
+            w.Put(uint32_t(clip.shapes.size()));
+            for (const std::string& shape : clip.shapes)
+            {
+                w.Put(uint32_t(shape.size()));
+                w.bytes += shape;
+            }
+            w.PutArray(clip.shapeFrames);
         }
         // Split objects: the file's objects and each triangle's.
         w.Put(uint32_t(mesh.objects.size()));
@@ -120,6 +127,16 @@ namespace ray
             w.Put(object.origin);
         }
         w.PutArray(mesh.triangleObjects);
+        w.Put(uint32_t(mesh.shapes.size()));
+        for (const BlendShape& shape : mesh.shapes)
+        {
+            w.Put(uint32_t(shape.name.size()));
+            w.bytes += shape.name;
+            w.Put(shape.scale);
+            w.Put(uint32_t(shape.offsets.size()));
+            w.PutArray(shape.offsets);
+        }
+        w.PutArray(mesh.shapePoints);
 
         std::error_code ec;
         fs::create_directories(file.parent_path(), ec);
@@ -217,6 +234,11 @@ namespace ray
             clip.frameRate = r.Get<float>();
             clip.frameCount = r.Get<uint32_t>();
             r.GetArray(clip.frames, size_t(clip.frameCount) * result.bones.size());
+            const uint32_t shapes = r.Get<uint32_t>();
+            for (uint32_t s = 0; r.ok && s < shapes; ++s)
+                if (!getName(clip.shapes.emplace_back()))
+                    return false;
+            r.GetArray(clip.shapeFrames, size_t(clip.frameCount) * clip.shapes.size());
             result.clips.push_back(std::move(clip));
         }
         const uint32_t objectCount = r.Get<uint32_t>();
@@ -229,6 +251,18 @@ namespace ray
             result.objects.push_back(std::move(object));
         }
         r.GetArray(result.triangleObjects, objectCount > 0 ? size_t(result.TriangleCount()) : 0);
+        const uint32_t shapeCount = r.Get<uint32_t>();
+        for (uint32_t i = 0; r.ok && i < shapeCount; ++i)
+        {
+            BlendShape shape;
+            if (!getName(shape.name))
+                return false;
+            shape.scale = r.Get<float>();
+            const uint32_t offsets = r.Get<uint32_t>();
+            r.GetArray(shape.offsets, offsets);
+            result.shapes.push_back(std::move(shape));
+        }
+        r.GetArray(result.shapePoints, shapeCount > 0 ? vertexCount : 0);
         if (!r.ok || r.offset != bytes.size() || !ValidateMesh(result).empty())
             return false;
 

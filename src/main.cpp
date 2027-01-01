@@ -24,6 +24,7 @@
 #include "DeformBench.h"
 #include "render/RayDenoiserCheck.h"
 #include "render/DeviceFeatures.h"
+#include "render/VulkanPipelineCache.h"
 #include "ConsoleWindow.h"
 #include "CrashHandler.h"
 #include "WindowDevice.h"
@@ -384,6 +385,7 @@ int main(int argc, char** argv)
     if (ray::LoadedDenoiserPlugin() && deviceManager->GetDevice())
         deviceManager->GetDevice()->waitForIdle();
     ray::StopDenoiserPlugin();
+    ray::EndVulkanPipelines();
     deviceManager->Shutdown();
     if (!options.headless)
         ray::ClosingStep("the graphics device closed");

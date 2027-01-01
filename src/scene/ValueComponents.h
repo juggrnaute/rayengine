@@ -67,6 +67,8 @@ namespace ray
 
     // The prefix of a component's shader settings' field names: "shader.Haze" (decision 0006).
     inline constexpr const char* kShaderFieldPrefix = "shader.";
+    // The Blend Shapes component's fields, one for each of its mesh's shapes ("shape.Jaw_Open": its weight).
+    inline constexpr const char* kShapeFieldPrefix = "shape.";
 
     // The shader a new Water component starts with: the Water shader (assets/SurfaceShaders.h's
     // kWaterRealisticShader, which a test holds equal).
@@ -204,6 +206,9 @@ namespace ray
     Guid ShaderField(const Json::Value& fields, const char* field);
     // Whether the component type has a Shader field, so it holds shader settings (decision 0006).
     bool HoldsShaderSettings(const ValueType& type);
+    // The prefix of the fields a type has besides those it lists, named by what it holds (a shader's
+    // settings, a mesh's blend shapes); null: none.
+    const char* NamedFieldPrefix(const ValueType& type);
     // Its shader settings: {"Haze": 0.8, ...}, from the fields named "shader.<Property>".
     Json::Value ShaderSettings(const Json::Value& fields);
 }

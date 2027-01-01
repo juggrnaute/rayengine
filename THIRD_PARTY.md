@@ -39,6 +39,10 @@ Committed directly (not a submodule), because it is a data file rather than code
 | Inter font (editor UI), Regular and SemiBold | `assets/fonts` | github.com/rsms/inter (v4.1) | SIL Open Font License 1.1 (`assets/fonts/Inter-LICENSE.txt`) |
 | Lucide icons (the editor's icons for each kind of asset and component: the SVGs in `tools/icons/svg`, turned into the lines the editor draws by `tools/icons/make_icons.py`; a few drawn for the engine in their style) | `tools/icons/svg` | github.com/lucide-icons/lucide | ISC (`assets/icons/Lucide-LICENSE.txt`, shipped in `licenses`) |
 
+RayDenoiser's network was trained on pictures of three scenes by others, under CC BY: Intel's Sponza, Amazon Lumberyard
+Bistro and Mike Winkelmann's Zero-Day. Nothing of theirs is in the engine; their credits ship in the licenses folder
+(`assets/raydenoiser/TrainingScenes-CREDITS.txt`).
+
 Help > About RayEngine and every game's credits list these (`src/project/ThirdParty.cpp`; a test keeps the two lists in
 step), and opens the licenses folder. A denoiser plugin the user installs (`plugins/`)
 is its maker's software under its maker's terms: Help > About names it; its notice is written into a game's credits.

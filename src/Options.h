@@ -87,6 +87,10 @@ namespace ray
         uint32_t moveAt = 0;
         bool testRandomFirstBounce = false;  // --test-pt-random-first: bounce light's first bounce from independent random numbers (a test)
         // View > Debug > Measurements' switches, from the start (to measure them without a window):
+        // --test-no-lamps-first-glass, -later-glass, -turned-back: lamps left out of one kind of reflection in glass (where its specks come from)
+        bool testNoLampsFirstGlass = false;
+        bool testNoLampsLaterGlass = false;
+        bool testNoLampsTurnedBack = false;
         bool testCameraCompute = false;      // --test-camera-compute: Camera's Pass Through a Compute Shader
         bool testBounceCompute = false;      // --test-bounce-compute: Bounce Light Through Compute Shaders
         bool testBouncePipeline = false;     // --test-bounce-pipeline: that switch off (a Mac starts with it on)
@@ -96,6 +100,7 @@ namespace ray
         bool debugLayer = false;        // graphics API validation
         bool gpuValidation = false;     // --gpu-validation: DirectX 12's GPU-based validation too (implies debugLayer), its messages in the log
         bool dlss = true;               // an installed denoiser plugin is loaded (render/DenoiserPlugin.h); --no-denoiser-plugin: not
+        bool pipelineCache = true;   // --no-pipeline-cache: off, Vulkan's pipelines not kept between starts (render/VulkanPipelineCache)
         bool declareVulkanMicromaps = true;   // --vulkan-undeclared-micromaps: off, as before 2026-12-20 (render/VulkanMicromaps)
         bool dlssLog = false;           // --denoiser-log: a denoiser plugin's own detailed log, for when it won't start
         RenderMode mode = RenderMode::RealTime;

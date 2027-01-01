@@ -2558,6 +2558,10 @@ void Deform(inout DeformVertex v, DeformInput input)
                 continue;
             content.skinnedMeshes.insert(variant.mesh);
             content.skeletons.try_emplace(variant.mesh, loaded.mesh.bones);   // (still ones too: their sockets, A4)
+            if (!loaded.mesh.shapes.empty())
+                if (const auto [names, added] = content.shapes.try_emplace(variant.mesh); added)
+                    for (const BlendShape& shape : loaded.mesh.shapes)
+                        names->second.push_back(shape.name);
             if (content.humanoids.find(variant.mesh) == content.humanoids.end())
                 content.humanoids[variant.mesh] = HumanoidOf(variant.mesh);   // (A5)
             if (!variant.animated)

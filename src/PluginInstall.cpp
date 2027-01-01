@@ -50,7 +50,16 @@ namespace ray
         PluginInstallTools tools;
         tools.fetch = [](const std::string& url, const fs::path& file, std::string& error) {
             // (--fail: a "not found" page isn't kept as the file. --location: GitHub's releases redirect.)
-            return RunTool("curl", { "--fail", "--location", "--silent", "--show-error", "--output", ToUtf8(file), url }, error);
+            if (RunTool("curl", { "--fail", "--location", "--silent", "--show-error", "--output", ToUtf8(file), url }, error))
+                return true;
+#ifndef _WIN32
+            // (Some Linux desktops come with wget and no curl.)
+            std::string second;
+            if (RunTool("wget", { "--quiet", "--output-document", ToUtf8(file), url }, second))
+                return true;
+            error += "; " + second + " (Linux needs curl or wget to download)";
+#endif
+            return false;
         };
         tools.unzip = [](const fs::path& archive, const std::vector<std::string>& entries, const fs::path& folder, std::string& error) {
             std::vector<std::string> arguments = { "-xf", ToUtf8(archive), "-C", ToUtf8(folder) };
@@ -58,9 +67,9 @@ namespace ray
 #ifdef _WIN32
             return RunTool("tar", arguments, error);   // (Windows' tar is bsdtar: it reads zip archives)
 #else
-            // (Linux's usual tar, GNU's, can't read a zip archive: bsdtar where it's installed, else unzip.)
-            std::string first;
-            if (RunTool("bsdtar", arguments, first))
+            // (Linux's usual tar, GNU's, reads a .tar.gz but not a zip archive: bsdtar where it's installed, else tar, else unzip.)
+            std::string first, second;
+            if (RunTool("bsdtar", arguments, first) || RunTool("tar", arguments, second))
                 return true;
             std::vector<std::string> unzip = { "-o", "-q", ToUtf8(archive) };
             unzip.insert(unzip.end(), entries.begin(), entries.end());
@@ -75,7 +84,7 @@ namespace ray
     }
 
     bool InstallPluginFiles(const std::vector<PluginDownload>& downloads, const fs::path& folder, const fs::path& working,
-        const PluginInstallTools& tools, const std::function<void(const std::string&)>& step, std::string& error)
+        const PluginInstallTools& tools, const std::function<void(const std::string&)>& step, std::string& error, const PluginInstallStep& last)
     {
         std::error_code ec;
         fs::remove_all(working, ec);
@@ -90,7 +99,9 @@ namespace ray
                 step(text);
         };
         // Everything fetched and checked first; moved beside the plugin only once all of it is right.
+        // (With a last step of the plugin's: everything goes to `staged` first, the step runs there, and what is kept is moved.)
         std::vector<std::pair<fs::path, fs::path>> moves;
+        const fs::path staged = folder / ".installing";
         bool ok = true;
         for (size_t i = 0; ok && i < downloads.size(); ++i)
         {
@@ -118,7 +129,9 @@ namespace ray
                 break;
             }
             std::vector<std::string> entries;
-            for (const auto& file : download.files)
+            std::vector<std::pair<std::string, std::string>> files = download.files;
+            files.insert(files.end(), download.forInstall.begin(), download.forInstall.end());
+            for (const auto& file : files)
             {
                 if (!PlainName(file.second))
                 {
@@ -143,7 +156,7 @@ namespace ray
                     break;
                 }
             }
-            for (const auto& file : download.files)
+            for (const auto& file : files)
             {
                 const fs::path from = file.first.empty() ? fetched : unpacked / fs::path(file.first);
                 if (!fs::is_regular_file(from, ec))
@@ -152,27 +165,54 @@ namespace ray
                     ok = false;
                     break;
                 }
-                moves.emplace_back(from, folder / file.second);
+                moves.emplace_back(from, (last ? staged : folder) / file.second);
             }
         }
-        if (ok)
-        {
-            say("Installing...");
+        const auto put = [&] {
             for (const auto& move : moves)
             {
                 fs::copy_file(move.first, move.second, fs::copy_options::overwrite_existing, ec);
                 if (ec)
                 {
                     error = "Couldn't write " + move.second.string() + ": " + ec.message();
-                    ok = false;
-                    break;
+                    return false;
                 }
             }
+            return true;
+        };
+        if (ok && last)
+        {
+            say("Putting it together...");
+            fs::remove_all(staged, ec);
+            fs::create_directories(staged, ec);
+            ok = put();
+            if (ok && !last(staged, error))
+            {
+                error = "Couldn't finish installing: " + error;
+                ok = false;
+            }
+            moves.clear();
+            for (const PluginDownload& download : downloads)
+                for (const std::string& file : download.Kept())
+                {
+                    if (ok && (!PlainName(file) || !fs::is_regular_file(staged / file, ec)))
+                    {
+                        error = "Couldn't finish installing: " + file + " wasn't made.";
+                        ok = false;
+                    }
+                    moves.emplace_back(staged / file, folder / file);
+                }
+        }
+        if (ok)
+        {
+            say("Installing...");
+            ok = put();
             // (A failure part way: what was written is taken back, so the plugin still reads as not installed.)
             if (!ok)
                 for (const auto& move : moves)
                     fs::remove(move.second, ec);
         }
+        fs::remove_all(staged, ec);
         fs::remove_all(working, ec);
         return ok;
     }
@@ -188,7 +228,7 @@ namespace ray
         }
     }
 
-    void PluginInstall::Start(const std::vector<PluginDownload>& downloads, const fs::path& folder, PluginInstallTools tools)
+    void PluginInstall::Start(const std::vector<PluginDownload>& downloads, const fs::path& folder, PluginInstallTools tools, PluginInstallStep last)
     {
         if (m_state->running.load())
             return;
@@ -200,12 +240,12 @@ namespace ray
         std::error_code ec;
         m_state->working = fs::temp_directory_path(ec) / "RayEnginePluginInstall";
         m_started = true;
-        m_thread = std::thread([state = m_state, downloads, folder, tools = std::move(tools)] {
+        m_thread = std::thread([state = m_state, downloads, folder, tools = std::move(tools), last = std::move(last)] {
             std::string error;
             const bool ok = InstallPluginFiles(downloads, folder, state->working, tools, [&](const std::string& text) {
                 std::lock_guard lock(state->mutex);
                 state->status = text;
-            }, error);
+            }, error, last);
             {
                 std::lock_guard lock(state->mutex);
                 state->status = ok ? "Installed." : error;

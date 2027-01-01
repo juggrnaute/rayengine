@@ -3247,6 +3247,45 @@ RAY_SYSTEM(BurstWhenPressed, ray::Phase::Gameplay, (ray::Object self, BurstOnKey
 
 Bursts given off where the emitter isn't simulated (beyond its Max Distance from the camera) are lost.
 
+### Blend Shapes (`BlendShapes.h`)
+
+A `ray::BlendShapes` (a system's `const ray::BlendShapes&`, or `self.GetInChildren<ray::BlendShapes>()`)
+moves a face: the object needs a **Blend Shapes** component, whose Inspector lists the shapes its mesh was
+made with. What a clip on the Animator does to the face is added.
+
+| Call | What it does |
+|---|---|
+| `Set(shape, weight)` | how much of a shape shows, by its name in the Inspector: 0 none, 1 all (kept within -1 and 2). The same name written another way works too (`"jawOpen"` for `Jaw_Open`). False, and the Console says so once, if the mesh has no such shape |
+| `Get(shape)` | the weight it was last set to, or the Inspector's |
+| `SetAll({ { shape, weight }, ... })` | several at once: quicker than one call each, for a whole face every frame |
+
+Eyes that blink by themselves, as eyes do, at uneven times:
+
+```cpp
+#include <rayengine/RayEngine.h>
+
+// Blinks now and then. On the object with the Blend Shapes component. Change the two names below to the
+// ones its Inspector lists for closing the left and right eye.
+struct Blink
+{
+    float everySeconds = 4.f;   // about how long between blinks
+    float blinkSeconds = 0.2f;  // how long one takes, shut and open again
+    float next = 1.f;           // (not listed: seconds until the next)
+};
+RAY_COMPONENT(Blink, everySeconds, blinkSeconds);
+
+RAY_SYSTEM(BlinkEyes, ray::Phase::AfterGameplay, (const ray::BlendShapes& face, Blink& blink))
+{
+    blink.next -= ray::Time::Delta();
+    if (blink.next < -blink.blinkSeconds)
+        blink.next = blink.everySeconds * ray::Random::Range(0.4f, 1.6f);
+    // Shut half way through the blink, open at both ends.
+    const float through = blink.next < 0.f ? -blink.next / blink.blinkSeconds : 0.f;
+    const float shut = ray::SmoothStep(1.f - ray::Clamp(through < 0.5f ? 1.f - through * 2.f : through * 2.f - 1.f, 0.f, 1.f));
+    face.SetAll({ { "eyeBlinkLeft", shut }, { "eyeBlinkRight", shut } });
+}
+```
+
 ### Compute Pass (`ComputePass.h`)
 
 A `ray::ComputePass` (a system's `const ray::ComputePass&`, or `self.Get<ray::ComputePass>()`) is the

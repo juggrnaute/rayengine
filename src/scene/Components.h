@@ -772,6 +772,25 @@ namespace ray
         uint64_t version = 0;
     };
 
+    // A face's blend shapes set by hand or by game code (docs/plans/blend-shapes.md): each named shape's
+    // weight, on the skinned meshes of this object and of everything under it, added to what the
+    // Animator's clip gives it.
+    struct BlendShapes
+    {
+        bool enabled = true;
+        std::map<std::string, float> weights;   // by the shape's name, as the mesh's file has it; missing: 0
+        bool present = true;
+    };
+
+    // A skinned mesh's blend shapes this frame, one weight for each of its mesh's shapes: the clip's and
+    // the BlendShapes component's together (scene/Animation), read by the skinning pass. The engine's
+    // own, never saved; `version` as SkinPose's.
+    struct ShapeWeights
+    {
+        std::vector<float> weights;
+        uint64_t version = 0;
+    };
+
     // What the game looks through while playing (physics PH5): the switched-on one, from this
     // object's position along its +Z (its forward: decision 0017). Without one, play keeps the editor's view.
     struct GameCamera                     // "Camera" in files and the Inspector

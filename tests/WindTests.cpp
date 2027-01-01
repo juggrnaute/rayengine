@@ -3,6 +3,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
+#include "render/Zeroed.h"
 #include "render/SceneWind.h"
 #include "scene/ComponentReflection.h"
 #include "scene/SceneDocument.h"
@@ -47,7 +48,7 @@ TEST_CASE("Wind: a value component with a gentle breeze by default")
 TEST_CASE("Wind: none in the scene is still air")
 {
     SceneWorld world;
-    shader::EngineBlock block = {};
+    shader::EngineBlock block = Zeroed<shader::EngineBlock>();
     block.windStrength = 7.f;
     size_t count = 9;
     SceneWind(world, block, &count);
@@ -63,7 +64,7 @@ TEST_CASE("Wind: its direction in degrees around the up axis, level; off, still 
     SceneDocument document(world);
     document.SetPrefab(kWindPrefab, "Wind.prefab", WindPrefab(90.0));
     const flecs::entity a = document.AddInstance(kWindPrefab, float3(0.f));
-    shader::EngineBlock block = {};
+    shader::EngineBlock block = Zeroed<shader::EngineBlock>();
     size_t count = 0;
     SceneWind(world, block, &count);
     CHECK(count == 1);
@@ -90,7 +91,7 @@ TEST_CASE("Wind: Sway Distance, 60 m by default; none in the scene or 0 sways ev
     CHECK(WithDefaults(*type, Json::Value(Json::objectValue))["swayDistance"].asFloat() == doctest::Approx(60.f));
 
     SceneWorld world;
-    shader::EngineBlock block = {};
+    shader::EngineBlock block = Zeroed<shader::EngineBlock>();
     float sway = 5.f;
     SceneWind(world, block, nullptr, &sway);
     CHECK(sway == 0.f);   // (no Wind: nothing leans anyway, and none is held upright)

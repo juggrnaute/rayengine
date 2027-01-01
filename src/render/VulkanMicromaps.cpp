@@ -2,6 +2,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "render/VulkanMicromaps.h"
+#include "render/VulkanPipelineCache.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -59,8 +60,9 @@ namespace ray
         const auto find = reinterpret_cast<PFN_vkGetDeviceProcAddr>(VulkanFunction(device, "vkGetDeviceProcAddr"));
         if (!find || !table.vkCreateShaderModule || !table.vkCreateRayTracingPipelinesKHR
             || table.vkCreateShaderModule != reinterpret_cast<PFN_vkCreateShaderModule>(find(vulkan, "vkCreateShaderModule"))
-            || table.vkCreateRayTracingPipelinesKHR
-                != reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(find(vulkan, "vkCreateRayTracingPipelinesKHR")))
+            || (table.vkCreateRayTracingPipelinesKHR
+                    != reinterpret_cast<PFN_vkCreateRayTracingPipelinesKHR>(find(vulkan, "vkCreateRayTracingPipelinesKHR"))
+                && !IsVulkanPipelineCacheFunction(reinterpret_cast<void*>(table.vkCreateRayTracingPipelinesKHR))))
         {
             donut::log::warning("Opacity micromaps: couldn't be declared to Vulkan; cut-out surfaces may cost more.");
             return false;

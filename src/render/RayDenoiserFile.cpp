@@ -71,6 +71,7 @@ namespace ray
         {
             file.options.push_back(v.asString());
             file.countKeep = file.countKeep || v.asString() == "count_keep";
+            file.couple = file.couple || v.asString() == "couple";
         }
         for (const Json::Value& v : root["inputs"])
             file.inputs.push_back(v.asString());
@@ -138,6 +139,8 @@ namespace ray
             return "its option blind_estimate keeps the history only through the blend: it needs the blend";
         if (file.crossover && !file.lightBlend)
             return "its option crossover splits the blended light's bands: it needs light_blend";
+        if (file.couple && (!file.demod || !file.lightBlend || !file.blindEstimate))
+            return "its option couple needs demod, light_blend and blind_estimate";
         if (file.lightBlend && (!file.demod || !file.blend))
             return "its option light_blend blends demod's light: it needs demod and the blend";
         if (file.trustShare && !file.closestDepth)

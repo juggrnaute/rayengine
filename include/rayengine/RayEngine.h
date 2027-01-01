@@ -27,6 +27,7 @@
 #include "rayengine/Character.h"   // a Character that walks: Move, IsGrounded
 #include "rayengine/NavAgent.h"    // a Nav Agent that finds its way: SetDestination, Arrived
 #include "rayengine/Animator.h"    // what a character plays: Play, CrossFade, Blend
+#include "rayengine/BlendShapes.h" // a face's blend shapes: Set, SetAll
 #include "rayengine/ParticleEmitter.h"   // a Particle Emitter: Play, Stop, Burst, SetRate
 #include "rayengine/ComputePass.h" // a Compute Pass: its shader's settings, Restart, ReadBack
 #include "rayengine/Decals.h"      // decals made while playing: Place

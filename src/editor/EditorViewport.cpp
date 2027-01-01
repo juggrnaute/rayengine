@@ -150,20 +150,34 @@ namespace ray
                                         : m_viewer.SoundReady() && !m_viewer.Sound().HasDevice() ? "No audio device: nothing can be heard (the Console says why)."
                                         : "Silence the editor: the game's sounds and the Inspector's preview. Remembered.");
         }
-        // Stats, at the right end of the bar: the frame's time and the rest over the Scene view; the
-        // Agent button before it while an agent is connected (agents A4).
+        // Stats, at the right end of the bar: the frame's time and the rest over the Scene view; before it Noise (with
+        // --developer-menus only: 2026-12-29), and before that the Agent button while an agent is connected (agents A4).
         {
             const float width = ImGui::CalcTextSize("Stats").x + ImGui::GetStyle().FramePadding.x * 2.f;
             const bool agent = AgentConnected();
             const float agentWidth = agent ? ImGui::CalcTextSize("Agent").x + ImGui::GetStyle().FramePadding.x * 2.f : 0.f;
+            const float noiseWidth = m_developerMenus ? ImGui::CalcTextSize("Noise").x + ImGui::GetStyle().FramePadding.x * 2.f : 0.f;
             ImGui::SameLine();
             const float right = ImGui::GetWindowWidth() - width - 6.f * m_scale
+                - (m_developerMenus ? noiseWidth + ImGui::GetStyle().ItemSpacing.x : 0.f)
                 - (agent ? agentWidth + ImGui::GetStyle().ItemSpacing.x : 0.f);
             if (right > ImGui::GetCursorPosX())
                 ImGui::SetCursorPosX(right);
             if (agent)
             {
                 DrawAgentIndicator(agentWidth);
+                ImGui::SameLine();
+            }
+            if (m_developerMenus)
+            {
+                const bool noise = m_showNoiseMeter;
+                if (noise)
+                    ImGui::PushStyleColor(ImGuiCol_Button, kEditorAccentDim);
+                if (ImGui::Button("Noise"))
+                    m_showNoiseMeter = !m_showNoiseMeter;   // (not remembered: it costs GPU time while on)
+                if (noise)
+                    ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("How noisy the picture is going into the denoiser and coming out of it, for a still view");
                 ImGui::SameLine();
             }
             const bool on = m_prefs.sceneStats;
@@ -329,6 +343,8 @@ namespace ray
         }
         if (m_prefs.sceneStats)
             DrawSceneStats(origin, size);
+        if (m_showNoiseMeter)
+            DrawSceneNoise(origin, size);
         DrawScreenshotNotice(origin, size);
         // The shaders compiling or loading: said over the Scene's bottom-right corner while it lasts, with
         // the time so far (2026-11-04: "it should be made clear whenever there's a long wait").

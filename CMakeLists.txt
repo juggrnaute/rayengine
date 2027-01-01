@@ -80,6 +80,12 @@ if (WIN32)
 else()
     set(RAYENGINE_BUNDLE_DLSS_PLUGIN OFF)
 endif()
+# Linux's DLSS plugin: our half only, built from our own source with none of NVIDIA's files (plugins/dlss-linux).
+set(RAY_DLSS_LINUX_PLUGIN OFF)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+    option(RAYENGINE_DLSS_LINUX_PLUGIN "Build plugins/dlss-linux into bin/plugins (our code only; NVIDIA's files come with the editor's Install)" ON)
+    set(RAY_DLSS_LINUX_PLUGIN ${RAYENGINE_DLSS_LINUX_PLUGIN})
+endif()
 # What builds before 2026-12-08 left beside the exe (DLSS was built in then, and its libraries were copied there):
 # removed, so nothing packages them, copies them into a game or loads them. Streamline's now live in bin/plugins,
 # NVIDIA's DLSS library only where the user installed it.
@@ -305,6 +311,11 @@ add_subdirectory(shaders)
 add_subdirectory(src)
 if (RAYENGINE_BUNDLE_DLSS_PLUGIN)
     add_dependencies(RayEngine RayDlssPluginBundle)   # (so building the editor alone brings the plugin too)
+endif()
+
+if (RAY_DLSS_LINUX_PLUGIN)
+    add_subdirectory(plugins/dlss-linux)
+    add_dependencies(RayEngine RayDlssLinuxPlugin)
 endif()
 
 # ---- Tests (no GPU needed) ---------------------------------------------------------

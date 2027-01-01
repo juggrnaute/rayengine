@@ -109,6 +109,14 @@ namespace ray
         exposure.keepInitialState = true;
         exposure.debugName = "AutoExposure";
         m_exposure = m_device->createBuffer(exposure);
+        nvrhi::BufferDesc copy;
+        copy.byteSize = exposure.byteSize;
+        copy.cpuAccess = nvrhi::CpuAccessMode::Read;
+        copy.initialState = nvrhi::ResourceStates::CopyDest;
+        copy.keepInitialState = true;
+        copy.debugName = "AutoExposureCopy";
+        for (nvrhi::BufferHandle& buffer : m_exposureCopies)
+            buffer = m_device->createBuffer(copy);
 
         nvrhi::SamplerDesc sampler;
         sampler.setAllFilters(true);
@@ -436,6 +444,11 @@ namespace ray
         commandList->dispatch(GRADING_LUT_SIZE / 4, GRADING_LUT_SIZE / 4, GRADING_LUT_SIZE / 4);
     }
 
+    float PostPass::Exposure(const PostSettings& settings) const
+    {
+        return settings.autoExposure && m_measured ? std::exp2(m_measuredStops) : settings.exposure;
+    }
+
     void PostPass::MeasureExposure(nvrhi::ICommandList* commandList, nvrhi::ITexture* light, uint32_t width, uint32_t height,
         const PostSettings& settings, const Frame& frame, Profiler* profiler)
     {
@@ -475,6 +488,17 @@ namespace ray
         commandList->setComputeState(state);
         commandList->setPushConstants(&c, sizeof(c));
         commandList->dispatch(1, 1, 1);
+        // (A copy to read, and the oldest one read: made kExposureCopies frames ago, so the graphics card is done with it.)
+        const uint32_t slot = m_exposureCopied % kExposureCopies;
+        if (m_exposureCopied >= kExposureCopies)
+            if (const auto* values = static_cast<const float*>(m_device->mapBuffer(m_exposureCopies[slot], nvrhi::CpuAccessMode::Read)))
+            {
+                m_measured = values[2] > 0.5f && std::isfinite(values[0]);
+                m_measuredStops = m_measured ? values[0] : 0.f;
+                m_device->unmapBuffer(m_exposureCopies[slot]);
+            }
+        commandList->copyBuffer(m_exposureCopies[slot], 0, m_exposure, 0, 4 * sizeof(float));
+        ++m_exposureCopied;
     }
 
     void PostPass::Resize(uint32_t width, uint32_t height)

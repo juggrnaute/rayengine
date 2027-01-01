@@ -70,8 +70,39 @@ namespace ray
         float frameRate = 30.f;
         uint32_t frameCount = 0;                // at least 1
         std::vector<BoneTransform> frames;      // frameCount x the skeleton's bones, frame by frame
+        // The blend shapes it moves (a face's), by name, and each one's weight (0 to 1) every frame:
+        // frameCount x shapes, frame by frame. Shapes it holds at 0 throughout aren't listed.
+        std::vector<std::string> shapes;
+        std::vector<float> shapeFrames;
 
         [[nodiscard]] float Duration() const { return frameCount > 1 ? float(frameCount - 1) / frameRate : 0.f; }
+    };
+
+    // A blend shape (docs/plans/blend-shapes.md): a named pose of some of the mesh's points (a smile, a
+    // closed eye), as how far each one it moves goes at weight 1. By the file's points
+    // (MeshData::shapePoints), not by vertex: one point is several vertices wherever its normal or
+    // texture place differs. Kept small, since a character's face can have hundreds of shapes: 16 bytes
+    // a point moved, its numbers 16 bits each.
+    struct BlendShape
+    {
+        struct Offset
+        {
+            uint32_t point = 0;
+            int16_t position[3] = {};       // times `scale` / 32767: metres
+            int16_t normal[3] = {};         // times 2 / 32767: added to the normal
+        };
+        std::string name;                   // as named in the file, without its deformer's ("blendShape1.")
+        float scale = 0.f;                  // the furthest any vertex goes along one axis, metres
+        std::vector<Offset> offsets;        // by point, rising
+
+        [[nodiscard]] donut::math::float3 Position(const Offset& o) const
+        {
+            return donut::math::float3(o.position[0], o.position[1], o.position[2]) * (scale / 32767.f);
+        }
+        [[nodiscard]] static donut::math::float3 Normal(const Offset& o)
+        {
+            return donut::math::float3(o.normal[0], o.normal[1], o.normal[2]) * (2.f / 32767.f);
+        }
     };
 
     struct MeshData
@@ -92,6 +123,13 @@ namespace ray
         std::vector<donut::math::uint4> boneIndices;
         std::vector<donut::math::float4> boneWeights;
         std::vector<AnimationClip> clips;
+        // Its blend shapes, in file order (only a skinned mesh's: one without a skeleton is given a
+        // single bone, so its shapes move through the same pass). Shapes of the same name on several of
+        // the file's objects (a face and its tongue) are one.
+        std::vector<BlendShape> shapes;
+        // Each vertex's point, which the shapes move (kNoShapePoint: none do); empty without shapes.
+        std::vector<uint32_t> shapePoints;
+        static constexpr uint32_t kNoShapePoint = UINT32_MAX;
 
         // The file's objects (its nodes with a mesh, in file order: a "props sheet" holds many), for
         // Split objects (the mesh file's Import Settings, ExtractObject): each one's name (unique in the

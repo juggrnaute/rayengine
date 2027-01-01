@@ -8,6 +8,10 @@ prefabs and scenes in `docs/assets.md`; writing surface shaders in `docs/shaders
 **delete** key deletes (no Fn needed), Control+click is a right click (in a playing game, a left click), and what goes to the Recycle Bin here goes
 to the Trash, where Finder can put it back. In the fly camera and in a game, Ctrl means the Control key itself.
 
+The menus (File, Edit, View, Help) are in the Mac's menu bar at the top of the screen, not in the window. **About RayEngine** and
+**Quit** are in the application's own menu, beside the Apple menu. The editor waits while one of these menus is open, a playing
+game too.
+
 ## Layout
 
 - The editor opens **maximized**. The window title reads "RayEngine - <project> - <scene>", with
@@ -176,10 +180,10 @@ Graphics. The window can be docked beside the Scene (whether it's open is rememb
 choices are greyed out).
 - **Denoiser**: **None** (the raw, noisy image), **RayDenoiser** (the engine's own: a trained network run on the graphics
   card's matrix units) or, where one is installed, a **denoiser plugin** by its own name (a library in the `plugins` folder beside the
-  program, whose maker's files you install under its maker's terms; its tooltip says whether it can run here). On Windows the editor comes with
+  program, whose maker's files you install under its maker's terms; its tooltip says whether it can run here). On Windows and Linux the editor comes with
   one plugin not yet installed, for NVIDIA's DLSS Ray Reconstruction: **Install DLSS Ray Reconstruction...** under the list opens a window
   with what installing means and a button to read NVIDIA's licence; once you tick that you accept it, **Download and install** fetches
-  NVIDIA's DLSS library from NVIDIA's own repository (about 46 MB), checks them, and puts them in `plugins`. Restart the editor to use it. Until
+  NVIDIA's DLSS library from NVIDIA's own repository (about 46 MB), checks them, and puts them in `plugins`. (On Linux it also fetches a small open source tool that puts NVIDIA's library together, and deletes it again.) Restart the editor to use it. Until
   then nothing of it runs or is listed, and games are built without it. Once installed, **Uninstall DLSS Ray Reconstruction** in the same
   place removes the downloaded files the next time the editor starts (**Keep it** undoes the request before then). The editor starts with an installed plugin where it can run, else RayDenoiser where it runs; where
   neither can, the picture stays noisy (the list's tooltips say why). In
@@ -221,6 +225,7 @@ choices are greyed out).
   **Check: depths from the full inputs** (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
   **Check: network input as halves** (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
   **Check: network kernel** (which version of the code runs the network: the quickest for each layer, the default; the older one; or a faster one in each of its three shapes, for every layer, as it is or with its sums read straight from the registers, where the card allows it (the log says; else the default runs); the picture is the same, the network's time in Stats may not be),
+  **Check: light coupling** (the broad brightness and colour of the light taken from the noisy light itself, and only its detail from RayDenoiser's network, so the network's own broad errors go; As the network was trained, On or Off: a network trained this way needs it, and the one the engine ships was, so for it it's on, and looks wrong without; its small passes are a row of their own in Stats, and the rest is in the packing and the picture),
   **Check: still pixels use the depth tests (the old way)** (RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells that something was uncovered; a still pixel, with nothing around it moving last frame either, keeps its history whatever the depths say, because foliage smaller than a pixel failed the test every frame with nothing moving and stayed grainy; this puts the tests back for those pixels, to compare),
   **Check: still pixels ask only what was moving (the old way)** (a still pixel keeps its history past the depth test where nothing has changed; RayDenoiser asks its own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a round of the jitter ago, and nothing has changed along it only if it finds the same depth, so an object switched on or off, or one that starts to move or is dragged, starts afresh at once; this asks only what was moving last frame, as before, to compare),
   **Check: uncovered pixels start their average at once (the old way)** (a wall is a little brighter right beside an object close in front of it, and that strip is what a moving object uncovers each frame; RayDenoiser keeps next to nothing there for as many frames as **Moving caster's mark lasts**, so the average starts once the object is clear, and the ground an object's foot leaves, which the depth test can't tell from the object, starts afresh too; this turns both off, as before, to compare),
@@ -564,6 +569,13 @@ switches for measuring, never remembered between runs (so none is left on by mis
     instead of asking the material at every point on an edge (edges a few texels coarser). The
     Primary rays row with it on and off: what exact leaf edges cost the camera.
   - **No Reflections on Water and Glass**: what water and glass mirror isn't traced or shaded.
+  - **No Lamps in the First Glass's Reflection**, **No Lamps in Later Glass's Reflection** (glass seen through other glass or in a
+    mirror) and **No Lamps Where Glass Turns the View Back** (as inside a thick bottle): lamps left out of one kind of reflection
+    each, to find which makes the bright specks in curved glass: stand still and count them with one on at a time.
+  - **Lamps in Glass Behind Glass**: the brightest a lamp may show in one frame where glass behind other glass, or in a mirror,
+    reflects it (a bottle's far side): no limit (the default), 4, 1 (about a white wall in full light) or a quarter.
+    **Not Denoised (as before)** gives them to a denoiser plugin in the layer it doesn't denoise, with the rest of what glass
+    reflects: compare the noise in curved glass near lamps. No difference with RayDenoiser.
   - **No Light Inside Water**: no sunlight or skylight scattered by the water towards the camera
     (nor the sun ray that checks it).
   - **Plain Surfaces Under Water and Glass**: what's seen through them (the seabed) is plain grey,
@@ -626,6 +638,17 @@ switches for measuring, never remembered between runs (so none is left on by mis
   view white (bloom spreads them; the lighting passes them on). Said again when that changes, else
   every five seconds while they last. Costs a read of each of those textures while on (well under a
   millisecond). Off when the editor starts.
+- **Noise Meter** (also the **Noise** button beside **Stats** in the Scene's toolbar, there only with
+  `--developer-menus`): the real-time renderer's signal to noise, live, for a still view, over the Scene's
+  top left corner. **Frames**: how many were measured. **Raw light SNR**: the diffuse
+  light alone, without textures or reflections; a second sample a pixel gives +3 dB. **Input SNR**: the picture the denoiser is handed. **Output SNR**: the
+  picture it gives back, before the post effects. **Gain**: the difference, so everything the denoiser does, its network and its
+  memory of earlier frames together. In decibels: higher is cleaner, +3 dB is half the noise power. Both compare each frame with the one before it, so they
+  measure what flickers: a blotch that hardly moves reads as clean in the output. It starts again whenever the camera, the sun, an
+  object, or a lighting or denoiser setting changes, and leaves out the 32 frames after. After editing a material press **Start Again**.
+  Wind, water, clouds and animation in view count as noise, so stop them first. Pixels showing the sky don't count. Costs GPU
+  time while it's shown (none when hidden, though it keeps its memory: 32 bytes a rendered pixel and 64 a screen pixel, 200 MB at 1080p Native);
+  its own time isn't a row of its own in Stats.
 - **Compressed Textures**: textures drawn from their compressed copies (BC7, `docs/assets.md`, "The
   texture cache"): a quarter of the GPU memory. Off draws the plain pictures, to compare the look
   and the frame time. On when the editor starts.
@@ -896,7 +919,14 @@ and turn it with the gizmo to set the grip, and put a sword or a torch under it.
 Mesh of a skinned mesh, **Add Socket...** makes the Empty with its Socket in one step (one undo).
 Stats' Characters line counts the sockets.
 
-The mesh Inspector (select the file in the Explorer) lists a file's bones and clips with their
+**Add Component > Blend Shapes**, on a character or an object above it: a slider for each of its mesh's
+blend shapes (a smile, an open jaw, a closed eye), 0 none to 1 all, in groups by the first word of their
+names; with more than 30, all but the first group start folded. The face moves as you drag, in the editor
+and in Play, and what the Animator's clip does to it is added. **Enabled** switches the sliders off
+together. Each is overridden per instance, as any field. Its Static Mesh has to be **Animated**.
+`docs/assets.md`, "Moving a face".
+
+The mesh Inspector (select the file in the Explorer) lists how many **Blend Shapes** a file has, its bones and clips with their
 lengths (and how many events each has); open a clip for its **events** (animation A6b): a timeline to
 click or drag along (each character in the scene playing the clip shows that moment, while editing;
 the line under it says how many, or to place one), **Add Event** at that moment, and each event's name,
@@ -1612,7 +1642,7 @@ fraction of near grass (Widen Up To 1 turns that off).
     mountain;
   - Particle Emitter a flame, Decal a sticker; Sound Source a speaker, Sound Listener an ear;
   - every post effect sliders, every UI component a screen with a pointer;
-  - Character a person, Animator a clapperboard, Socket a plug;
+  - Character a person, Animator a clapperboard, Socket a plug, Blend Shapes a person;
   - your own code's components a code file.
   
   Materials, Collider and Rigidbody have none: they're never alone on an object, so what's with them
@@ -1968,7 +1998,7 @@ fraction of near grass (Widen Up To 1 turns that off).
   instance already has is greyed. They're in groups, each under a grey header, in this order:
   **Rendering** (Static Mesh, Materials, Camera), **Lights**, **Atmosphere** (Sky, Clouds, Fog,
   Wind), **Environment** (Water, Terrain), **Effects** (Particle Emitter, Decal, Volume), **Post Processing** (in the order the
-  effects run), **Physics** (Collider, Rigidbody, Character), **Animation** (Animator, Socket) and
+  effects run), **Physics** (Collider, Rigidbody, Character), **Animation** (Animator, Socket, Blend Shapes) and
   **UI**, then **Project**: the components the project's own code makes (`docs/code.md`); the list scrolls. A **Search** field at its top takes typing at once: only the names
   holding what's typed show (any case), as one list with each one's group in grey on its right, and
   **Enter** adds the first (2026-11-03; groups 2026-11-16). On an instance, adding is a change like an override: the

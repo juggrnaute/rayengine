@@ -74,6 +74,7 @@ namespace ray
         bool specularHistory = false;
         // Option blind_estimate: the network trained never seeing its history (its history, trust, memory and age read as
         // zero), the blend alone keeping it; Frame.hlsl's check 512, always on for it.
+        bool couple = false;                    // option couple: trained with the light's broad level taken from the raw light (RayDenoiserCoupling)
         bool blindEstimate = false;
         // Option crossover: the picture takes only the broad band of the blended light (a 5 x 5 Gaussian of the blend's
         // difference from the estimate); the fine band is this frame's estimate. Finish's check 1024, trained, always on.
@@ -208,6 +209,13 @@ namespace ray
     // Bits 36 and 37: the summed surprise beside the short average (0 quick, the default; 1 calm; 3 off), in MemoryStride's bits 30
     // and 31 (Frame.hlsl's SurpriseRule).
     [[nodiscard]] constexpr uint32_t RayDenoiserSurpriseBits(uint64_t checks) { return uint32_t((checks >> 36) & 3u) << 30; }
+    // Whether this frame's light is coupled (RayDenoiserCoupling): the checks' bits 43 and 44 (0: as the network was trained; 1: on;
+    // 2: off), where the network can be at all: blind, its light blended before the surfaces' colours go on.
+    [[nodiscard]] inline bool RayDenoiserCouples(const RayDenoiserFile& file, uint64_t checks)
+    {
+        const uint32_t pick = uint32_t((checks >> 43) & 3u);
+        return file.demod && file.lightBlend && file.blindEstimate && !file.crossover && !file.rawMean && !file.specularHistory && (pick == 1u || (pick != 2u && file.couple));
+    }
     // Bits 38 and 39: how much the inside of a moving shadow keeps (0: 8 frames, the default; 1: 4; 2: 16; 3: the rule's half a frame), in View's
     // bits 16 and 17 (Frame.hlsl's InsideFrames).
     [[nodiscard]] constexpr uint32_t RayDenoiserInsideBits(uint64_t checks) { return uint32_t((checks >> 38) & 3u) << 16; }

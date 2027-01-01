@@ -5,6 +5,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include "editor/Editor.h"
+#include "editor/Menus.h"
 #include "SystemWords.h"
 #include "Viewer.h"
 #include "assets/ShaderHeader.h"
@@ -250,20 +251,20 @@ namespace ray
     void Editor::DrawImportMenuItems()
     {
         const bool project = !m_viewer.ProjectFolder().empty();
-        if (ImGui::MenuItem("Import Assets...", nullptr, false, project && !m_import && HasFolderDialog()))
+        if (menu::Item("Import Assets...", nullptr, false, project && !m_import && HasFolderDialog()))
         {
             if (const std::optional<std::filesystem::path> chosen = PickFolder("Import Assets: choose the pack's folder", {}))
                 ImportDroppedFiles({ *chosen }, ToUtf8(chosen->filename()));
         }
-        if (!HasFolderDialog() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+        if (!menu::InTopBar() && !HasFolderDialog() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             ImGui::SetTooltip("Needs the desktop's folder picker: install zenity (or kdialog), then start the editor again. "
                               "Files dropped on the Explorer work without it.");
-        ImGui::SetItemTooltip("Copies a folder into the project's Packages and opens the Import Assistant on it: where it came "
+        menu::Tip("Copies a folder into the project's Packages and opens the Import Assistant on it: where it came "
                               "from, its materials, prefabs and colliders, checked by you before anything is made.");
         bool ask = !m_prefs.importJustCopy;
-        if (ImGui::MenuItem("Ask When Files Are Dropped", nullptr, &ask))
+        if (menu::Item("Ask When Files Are Dropped", nullptr, &ask))
             m_prefs.importJustCopy = !ask;
-        ImGui::SetItemTooltip("Files dragged in from outside the editor open a small Import prompt (Just Copy, or the Import Assistant). "
+        menu::Tip("Files dragged in from outside the editor open a small Import prompt (Just Copy, or the Import Assistant). "
                               "Off: they're copied in as they are, without asking.");
     }
 
@@ -497,6 +498,9 @@ namespace ray
                     s.inherited = true;
                 }
             }
+            if (s.scan.unpacked)
+                log::info("Import Assistant: unpacked %zu texture%s from inside the mesh files of Assets/%s.", s.scan.unpacked,
+                    s.scan.unpacked == 1 ? "" : "s", s.folder.c_str());
             for (const std::string& problem : s.scan.problems)
                 log::warning("Import Assistant: %s", problem.c_str());
             if (s.resume)
@@ -654,7 +658,16 @@ namespace ray
         if (!s.drafted)
         {
             if (s.scanned)
+            {
                 ImGui::TextDisabled("%zu meshes, %zu textures", s.scan.meshes.size(), s.scan.textures.size());
+                if (s.scan.unpacked)
+                {
+                    ImGui::SameLine(0.f, 0.f);
+                    ImGui::TextDisabled(" (%zu unpacked)", s.scan.unpacked);
+                    ImGui::SetItemTooltip("Textures that were packed inside the mesh files, now files of their own so the materials "
+                                          "can use them.");
+                }
+            }
         }
         else if (toCheck.empty())
             ImGui::TextDisabled("nothing to check");
@@ -1663,7 +1676,8 @@ namespace ray
         }
         if (!s.drafted && !s.copiedIn)
         {
-            log::info("Import Assistant closed: nothing made; Assets/%s stays as it is.", s.folder.c_str());
+            log::info("Import Assistant closed: nothing made; Assets/%s stays as it is%s.", s.folder.c_str(),
+                s.scan.unpacked ? ", with the textures unpacked from its mesh files" : "");
             RemoveImportState(m_viewer.AssetsFolder(), s.folder);
             m_import.reset();
             return;

@@ -575,7 +575,7 @@ namespace ray
             outputWidth = width;
             outputHeight = height;
         }
-        if (width == m_width && height == m_height && outputWidth == m_outputWidth && outputHeight == m_outputHeight && m_output)
+        if (width == m_width && height == m_height && outputWidth == m_outputWidth && outputHeight == m_outputHeight && (m_output || m_saidNoMemory))
             return;
         m_width = width;
         m_height = height;
@@ -589,11 +589,14 @@ namespace ray
         desc.keepInitialState = true;
         desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
 
+        uint32_t missing = 0;   // how many the graphics card had no memory for
         auto make = [&](nvrhi::Format format, const char* name)
         {
             desc.format = format;
             desc.debugName = name;
-            return m_device->createTexture(desc);
+            nvrhi::TextureHandle made = m_device->createTexture(desc);
+            missing += made ? 0u : 1u;
+            return made;
         };
         for (GBuffer& g : m_gbuffers)
         {
@@ -654,6 +657,15 @@ namespace ray
         m_frostTemp = make(nvrhi::Format::RGBA16_FLOAT, "FrostBlurTemp");
         m_fog->Resize(width, height);
         CreateDlssImages(m_dlssFullSize);
+        // No memory for one of them: nothing is drawn (Render needs m_output) rather than a crash on the one that is missing. Tried again
+        // when the size changes. (A user's crash on Linux, 2026-12-26: the frosted glass's was null.)
+        if (missing != 0 || !m_fogFarWeights)
+        {
+            log::error("The graphics card has no memory left for a %u x %u picture (%u of its images couldn't be made). Close other "
+                       "programs that use it, or lower the Resolution.", outputWidth, outputHeight, missing);
+            m_output = nullptr;
+        }
+        m_saidNoMemory = !m_output;
 
         m_bindingSets[0] = m_bindingSets[1] = nullptr;
         m_historyDirty = true;
@@ -1311,6 +1323,7 @@ namespace ray
         constants.outputSize = float2(float(m_outputWidth), float(m_outputHeight));
         constants.frameIndex = frameIndex;
         constants.exposure = settings.exposure;
+        constants.laterGlassLimit = settings.laterGlassLimit;
         constants.testFlags = (settings.testNoMirrorPaths ? LIGHTING_TEST_NO_MIRROR_PATHS : 0u)
             | (settings.testPlainBounces ? LIGHTING_TEST_PLAIN_BOUNCES : 0u)
             | (settings.testNoPathStopping ? LIGHTING_TEST_NO_PATH_STOPPING : 0u)
@@ -1361,6 +1374,10 @@ namespace ray
             | (settings.testCameraMicromaps ? LIGHTING_TEST2_CAMERA_OMM_2_STATE : 0u)
             | (settings.testCameraAllSolid ? LIGHTING_TEST2_CAMERA_ALL_SOLID : 0u)
             | (settings.cameraNoReorder ? LIGHTING_TEST2_CAMERA_NO_REORDER : 0u)
+            | (settings.testNoLampsFirstGlass ? LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS : 0u)
+            | (settings.testNoLampsLaterGlass ? LIGHTING_TEST2_NO_LAMPS_LATER_GLASS : 0u)
+            | (settings.testLaterLampsInLayer ? LIGHTING_TEST2_LATER_LAMPS_IN_LAYER : 0u)
+            | (settings.testNoLampsTurnedBack ? LIGHTING_TEST2_NO_LAMPS_TURNED_BACK : 0u)
             | (settings.testNothingPastGlass ? LIGHTING_TEST2_NOTHING_PAST_GLASS : 0u)
             | (settings.testFirstGlassEnds ? LIGHTING_TEST2_FIRST_GLASS_ENDS : 0u)
             | (settings.testNoContactLook ? LIGHTING_TEST2_NO_CONTACT_LOOK : 0u)
@@ -1429,6 +1446,22 @@ namespace ray
         constants.particleShapes = settings.particleShapes && settings.particlePool && settings.particleChunks ? 1u : 0u;
         constants.enablePsr = settings.primarySurfaceReplacement ? 1 : 0;
         commandList->writeBuffer(m_constantBuffer, &constants, sizeof(constants));
+        {
+            // (LightKey: what makes the noisy light, less what changes every frame anyway. FNV-1a.)
+            uint64_t key = 14695981039346656037ull;
+            const auto mix = [&key](const void* data, size_t bytes) {
+                for (size_t i = 0; i < bytes; ++i)
+                    key = (key ^ static_cast<const uint8_t*>(data)[i]) * 1099511628211ull;
+            };
+            const uint32_t jittered = jitter.x != 0.f || jitter.y != 0.f || useDlss || useRayDenoiser || settings.captureJitter ? 1u : 0u;
+            mix(&constants.camera, sizeof(constants.camera));
+            mix(&constants.own, sizeof(constants.own));
+            mix(&constants.sun, sizeof(constants.sun));
+            for (uint32_t value : { constants.testFlags, constants.testFlags2, constants.lightPicking, constants.underwaterBounces, constants.enableIndirect,
+                     constants.fogGrid, m_width, m_height, jittered, uint32_t(settings.ptPipeline) })
+                mix(&value, sizeof(value));
+            m_lightKey = key;
+        }
 
         const uint32_t groupsX = (m_width + LIGHTING_GROUP_SIZE - 1) / LIGHTING_GROUP_SIZE;
         const uint32_t groupsY = (m_height + LIGHTING_GROUP_SIZE - 1) / LIGHTING_GROUP_SIZE;
@@ -1622,6 +1655,8 @@ namespace ray
                 GpuScope part(m_profiler, commandList, builtIn ? "  MetalFX: its images (ours)" : "  Plugin: its images (ours)");
                 run(m_dlssInputsPipeline);
             }
+            if (m_onNoisyPicture)
+                m_onNoisyPicture(commandList, m_dlssImages.color);
             GpuScope part(m_profiler, commandList, builtIn ? "  MetalFX: its work" : "  Plugin: its work");
             DenoiserPlugin::Images images;
             images.color = m_dlssImages.color;
@@ -1653,6 +1688,8 @@ namespace ray
             else
                 runOutput(m_compositePipeline);
         }
+        if (m_onNoisyPicture && !useDlss)
+            m_onNoisyPicture(commandList, m_output);
         // What frosted glass shows, blurred (S5c): pixels without it return at once. After the denoiser, as DLSS-RR's
         // light is denoised before the composite: RayDenoiser works on the composited picture, so the blur waits for it.
         // Before it, the blur spread each pixel's noise into a disc wider than the network's reach, which it kept as detail,

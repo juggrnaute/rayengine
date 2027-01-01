@@ -179,6 +179,7 @@ th { background: var(--code); }
 <a class="section" href="#api-characterh">Character.h</a>
 <a class="section" href="#api-navagenth">NavAgent.h</a>
 <a class="section" href="#api-animatorh">Animator.h</a>
+<a class="section" href="#api-blendshapesh">BlendShapes.h</a>
 <a class="section" href="#api-particleemitterh">ParticleEmitter.h</a>
 <a class="section" href="#api-computepassh">ComputePass.h</a>
 <a class="section" href="#api-decalsh">Decals.h</a>
@@ -234,6 +235,7 @@ th { background: var(--code); }
 <a class="section" href="#components-camera-key">Camera Key</a>
 <a class="section" href="#components-animator">Animator</a>
 <a class="section" href="#components-socket">Socket</a>
+<a class="section" href="#components-blend-shapes">Blend Shapes</a>
 <a class="section" href="#components-screen">Screen</a>
 <a class="section" href="#components-rect">Rect</a>
 <a class="section" href="#components-panel">Panel</a>
@@ -1161,6 +1163,9 @@ prefabs and scenes in <code>docs/assets.md</code>; writing surface shaders in <c
 <p><strong>On a Mac</strong>, hold <strong>Cmd</strong> wherever this guide says Ctrl, and <strong>Option</strong> for Alt; the menus show it so. The
 <strong>delete</strong> key deletes (no Fn needed), Control+click is a right click (in a playing game, a left click), and what goes to the Recycle Bin here goes
 to the Trash, where Finder can put it back. In the fly camera and in a game, Ctrl means the Control key itself.</p>
+<p>The menus (File, Edit, View, Help) are in the Mac's menu bar at the top of the screen, not in the window. <strong>About RayEngine</strong> and
+<strong>Quit</strong> are in the application's own menu, beside the Apple menu. The editor waits while one of these menus is open, a playing
+game too.</p>
 <h2 id="editor-layout">Layout</h2>
 <ul>
 <li>The editor opens <strong>maximized</strong>. The window title reads &quot;RayEngine - <project> - <scene>&quot;, with
@@ -1421,10 +1426,10 @@ choices are greyed out).</p>
 <ul>
 <li><strong>Denoiser</strong>: <strong>None</strong> (the raw, noisy image), <strong>RayDenoiser</strong> (the engine's own: a trained network run on the graphics
 card's matrix units) or, where one is installed, a <strong>denoiser plugin</strong> by its own name (a library in the <code>plugins</code> folder beside the
-program, whose maker's files you install under its maker's terms; its tooltip says whether it can run here). On Windows the editor comes with
+program, whose maker's files you install under its maker's terms; its tooltip says whether it can run here). On Windows and Linux the editor comes with
 one plugin not yet installed, for NVIDIA's DLSS Ray Reconstruction: <strong>Install DLSS Ray Reconstruction...</strong> under the list opens a window
 with what installing means and a button to read NVIDIA's licence; once you tick that you accept it, <strong>Download and install</strong> fetches
-NVIDIA's DLSS library from NVIDIA's own repository (about 46 MB), checks them, and puts them in <code>plugins</code>. Restart the editor to use it. Until
+NVIDIA's DLSS library from NVIDIA's own repository (about 46 MB), checks them, and puts them in <code>plugins</code>. (On Linux it also fetches a small open source tool that puts NVIDIA's library together, and deletes it again.) Restart the editor to use it. Until
 then nothing of it runs or is listed, and games are built without it. Once installed, <strong>Uninstall DLSS Ray Reconstruction</strong> in the same
 place removes the downloaded files the next time the editor starts (<strong>Keep it</strong> undoes the request before then). The editor starts with an installed plugin where it can run, else RayDenoiser where it runs; where
 neither can, the picture stays noisy (the list's tooltips say why). In
@@ -1466,6 +1471,7 @@ last frame's picture is used: for a network that blends, the share the blend kee
 <strong>Check: depths from the full inputs</strong> (each pixel's depth, for next frame's test of whether the history still belongs to the same surface, read from last frame's large buffer of inputs instead of the small buffer of its own, as before, to compare the packing's time in Stats; the same picture),
 <strong>Check: network input as halves</strong> (the network's input written at twice the precision, as before, instead of a byte a value rounded exactly as the network's first layer rounds it on reading, to compare the packing's and the network's time in Stats; should look the same, though one later layer that reads the input again rounds it a second time),
 <strong>Check: network kernel</strong> (which version of the code runs the network: the quickest for each layer, the default; the older one; or a faster one in each of its three shapes, for every layer, as it is or with its sums read straight from the registers, where the card allows it (the log says; else the default runs); the picture is the same, the network's time in Stats may not be),
+<strong>Check: light coupling</strong> (the broad brightness and colour of the light taken from the noisy light itself, and only its detail from RayDenoiser's network, so the network's own broad errors go; As the network was trained, On or Off: a network trained this way needs it, and the one the engine ships was, so for it it's on, and looks wrong without; its small passes are a row of their own in Stats, and the rest is in the packing and the picture),
 <strong>Check: still pixels use the depth tests (the old way)</strong> (RayDenoiser drops a pixel's history where its depth doesn't match last frame's, which is how it tells that something was uncovered; a still pixel, with nothing around it moving last frame either, keeps its history whatever the depths say, because foliage smaller than a pixel failed the test every frame with nothing moving and stayed grainy; this puts the tests back for those pixels, to compare),
 <strong>Check: still pixels ask only what was moving (the old way)</strong> (a still pixel keeps its history past the depth test where nothing has changed; RayDenoiser asks its own ray: the camera's jitter repeats, so with the view still each pixel's ray is the one it cast a round of the jitter ago, and nothing has changed along it only if it finds the same depth, so an object switched on or off, or one that starts to move or is dragged, starts afresh at once; this asks only what was moving last frame, as before, to compare),
 <strong>Check: uncovered pixels start their average at once (the old way)</strong> (a wall is a little brighter right beside an object close in front of it, and that strip is what a moving object uncovers each frame; RayDenoiser keeps next to nothing there for as many frames as <strong>Moving caster's mark lasts</strong>, so the average starts once the object is clear, and the ground an object's foot leaves, which the depth test can't tell from the object, starts afresh too; this turns both off, as before, to compare),
@@ -1809,6 +1815,13 @@ cut-out leaf's edge as solid or empty from its opacity micromap, as bounce light
 instead of asking the material at every point on an edge (edges a few texels coarser). The
 Primary rays row with it on and off: what exact leaf edges cost the camera.</li>
 <li><strong>No Reflections on Water and Glass</strong>: what water and glass mirror isn't traced or shaded.</li>
+<li><strong>No Lamps in the First Glass's Reflection</strong>, <strong>No Lamps in Later Glass's Reflection</strong> (glass seen through other glass or in a
+mirror) and <strong>No Lamps Where Glass Turns the View Back</strong> (as inside a thick bottle): lamps left out of one kind of reflection
+each, to find which makes the bright specks in curved glass: stand still and count them with one on at a time.</li>
+<li><strong>Lamps in Glass Behind Glass</strong>: the brightest a lamp may show in one frame where glass behind other glass, or in a mirror,
+reflects it (a bottle's far side): no limit (the default), 4, 1 (about a white wall in full light) or a quarter.
+<strong>Not Denoised (as before)</strong> gives them to a denoiser plugin in the layer it doesn't denoise, with the rest of what glass
+reflects: compare the noise in curved glass near lamps. No difference with RayDenoiser.</li>
 <li><strong>No Light Inside Water</strong>: no sunlight or skylight scattered by the water towards the camera
 (nor the sun ray that checks it).</li>
 <li><strong>Plain Surfaces Under Water and Glass</strong>: what's seen through them (the seabed) is plain grey,
@@ -1873,6 +1886,17 @@ named is where they started, the rest had them passed on. A few such pixels can 
 view white (bloom spreads them; the lighting passes them on). Said again when that changes, else
 every five seconds while they last. Costs a read of each of those textures while on (well under a
 millisecond). Off when the editor starts.</li>
+<li><strong>Noise Meter</strong> (also the <strong>Noise</strong> button beside <strong>Stats</strong> in the Scene's toolbar, there only with
+<code>--developer-menus</code>): the real-time renderer's signal to noise, live, for a still view, over the Scene's
+top left corner. <strong>Frames</strong>: how many were measured. <strong>Raw light SNR</strong>: the diffuse
+light alone, without textures or reflections; a second sample a pixel gives +3 dB. <strong>Input SNR</strong>: the picture the denoiser is handed. <strong>Output SNR</strong>: the
+picture it gives back, before the post effects. <strong>Gain</strong>: the difference, so everything the denoiser does, its network and its
+memory of earlier frames together. In decibels: higher is cleaner, +3 dB is half the noise power. Both compare each frame with the one before it, so they
+measure what flickers: a blotch that hardly moves reads as clean in the output. It starts again whenever the camera, the sun, an
+object, or a lighting or denoiser setting changes, and leaves out the 32 frames after. After editing a material press <strong>Start Again</strong>.
+Wind, water, clouds and animation in view count as noise, so stop them first. Pixels showing the sky don't count. Costs GPU
+time while it's shown (none when hidden, though it keeps its memory: 32 bytes a rendered pixel and 64 a screen pixel, 200 MB at 1080p Native);
+its own time isn't a row of its own in Stats.</li>
 <li><strong>Compressed Textures</strong>: textures drawn from their compressed copies (BC7, <code>docs/assets.md</code>, &quot;The
 texture cache&quot;): a quarter of the GPU memory. Off draws the plain pictures, to compare the look
 and the frame time. On when the editor starts.</li>
@@ -2153,7 +2177,13 @@ list of the skeleton's bones) is what it follows; its Transform is the offset fr
 and turn it with the gizmo to set the grip, and put a sword or a torch under it. Under the Static
 Mesh of a skinned mesh, <strong>Add Socket...</strong> makes the Empty with its Socket in one step (one undo).
 Stats' Characters line counts the sockets.</p>
-<p>The mesh Inspector (select the file in the Explorer) lists a file's bones and clips with their
+<p><strong>Add Component &gt; Blend Shapes</strong>, on a character or an object above it: a slider for each of its mesh's
+blend shapes (a smile, an open jaw, a closed eye), 0 none to 1 all, in groups by the first word of their
+names; with more than 30, all but the first group start folded. The face moves as you drag, in the editor
+and in Play, and what the Animator's clip does to it is added. <strong>Enabled</strong> switches the sliders off
+together. Each is overridden per instance, as any field. Its Static Mesh has to be <strong>Animated</strong>.
+<code>docs/assets.md</code>, &quot;Moving a face&quot;.</p>
+<p>The mesh Inspector (select the file in the Explorer) lists how many <strong>Blend Shapes</strong> a file has, its bones and clips with their
 lengths (and how many events each has); open a clip for its <strong>events</strong> (animation A6b): a timeline to
 click or drag along (each character in the scene playing the clip shows that moment, while editing;
 the line under it says how many, or to place one), <strong>Add Event</strong> at that moment, and each event's name,
@@ -2909,7 +2939,7 @@ has one, white on an Empty and blue on a prefab instance (whose name is blue too
 mountain;</li>
 <li>Particle Emitter a flame, Decal a sticker; Sound Source a speaker, Sound Listener an ear;</li>
 <li>every post effect sliders, every UI component a screen with a pointer;</li>
-<li>Character a person, Animator a clapperboard, Socket a plug;</li>
+<li>Character a person, Animator a clapperboard, Socket a plug, Blend Shapes a person;</li>
 <li>your own code's components a code file.</li>
 </ul>
 <p>Materials, Collider and Rigidbody have none: they're never alone on an object, so what's with them
@@ -3300,7 +3330,7 @@ others in this guide, such as Collider, Rigidbody, Character and Camera); a type
 instance already has is greyed. They're in groups, each under a grey header, in this order:
 <strong>Rendering</strong> (Static Mesh, Materials, Camera), <strong>Lights</strong>, <strong>Atmosphere</strong> (Sky, Clouds, Fog,
 Wind), <strong>Environment</strong> (Water, Terrain), <strong>Effects</strong> (Particle Emitter, Decal, Volume), <strong>Post Processing</strong> (in the order the
-effects run), <strong>Physics</strong> (Collider, Rigidbody, Character), <strong>Animation</strong> (Animator, Socket) and
+effects run), <strong>Physics</strong> (Collider, Rigidbody, Character), <strong>Animation</strong> (Animator, Socket, Blend Shapes) and
 <strong>UI</strong>, then <strong>Project</strong>: the components the project's own code makes (<code>docs/code.md</code>); the list scrolls. A <strong>Search</strong> field at its top takes typing at once: only the names
 holding what's typed show (any case), as one list with each one's group in grey on its right, and
 <strong>Enter</strong> adds the first (2026-11-03; groups 2026-11-16). On an instance, adding is a change like an override: the
@@ -7376,6 +7406,56 @@ RAY_SYSTEM(BurstWhenPressed, ray::Phase::Gameplay, (ray::Object self, BurstOnKey
 }
 </code></pre>
 <p>Bursts given off where the emitter isn't simulated (beyond its Max Distance from the camera) are lost.</p>
+<h3 id="code-blend-shapes-blendshapesh">Blend Shapes (<code>BlendShapes.h</code>)</h3>
+<p>A <code>ray::BlendShapes</code> (a system's <code>const ray::BlendShapes&amp;</code>, or <code>self.GetInChildren&lt;ray::BlendShapes&gt;()</code>)
+moves a face: the object needs a <strong>Blend Shapes</strong> component, whose Inspector lists the shapes its mesh was
+made with. What a clip on the Animator does to the face is added.</p>
+<table>
+<thead>
+<tr>
+<th>Call</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Set(shape, weight)</code></td>
+<td>how much of a shape shows, by its name in the Inspector: 0 none, 1 all (kept within -1 and 2). The same name written another way works too (<code>&quot;jawOpen&quot;</code> for <code>Jaw_Open</code>). False, and the Console says so once, if the mesh has no such shape</td>
+</tr>
+<tr>
+<td><code>Get(shape)</code></td>
+<td>the weight it was last set to, or the Inspector's</td>
+</tr>
+<tr>
+<td><code>SetAll({ { shape, weight }, ... })</code></td>
+<td>several at once: quicker than one call each, for a whole face every frame</td>
+</tr>
+</tbody>
+</table>
+<p>Eyes that blink by themselves, as eyes do, at uneven times:</p>
+<pre><code class="language-cpp">#include &lt;rayengine/RayEngine.h&gt;
+
+// Blinks now and then. On the object with the Blend Shapes component. Change the two names below to the
+// ones its Inspector lists for closing the left and right eye.
+struct Blink
+{
+    float everySeconds = 4.f;   // about how long between blinks
+    float blinkSeconds = 0.2f;  // how long one takes, shut and open again
+    float next = 1.f;           // (not listed: seconds until the next)
+};
+RAY_COMPONENT(Blink, everySeconds, blinkSeconds);
+
+RAY_SYSTEM(BlinkEyes, ray::Phase::AfterGameplay, (const ray::BlendShapes&amp; face, Blink&amp; blink))
+{
+    blink.next -= ray::Time::Delta();
+    if (blink.next &lt; -blink.blinkSeconds)
+        blink.next = blink.everySeconds * ray::Random::Range(0.4f, 1.6f);
+    // Shut half way through the blink, open at both ends.
+    const float through = blink.next &lt; 0.f ? -blink.next / blink.blinkSeconds : 0.f;
+    const float shut = ray::SmoothStep(1.f - ray::Clamp(through &lt; 0.5f ? 1.f - through * 2.f : through * 2.f - 1.f, 0.f, 1.f));
+    face.SetAll({ { &quot;eyeBlinkLeft&quot;, shut }, { &quot;eyeBlinkRight&quot;, shut } });
+}
+</code></pre>
 <h3 id="code-compute-pass-computepassh">Compute Pass (<code>ComputePass.h</code>)</h3>
 <p>A <code>ray::ComputePass</code> (a system's <code>const ray::ComputePass&amp;</code>, or <code>self.Get&lt;ray::ComputePass&gt;()</code>) is the
 object's Compute Pass: a shader of the project's own that runs on the graphics card every frame (the
@@ -8994,6 +9074,38 @@ calls do nothing if the object has no Animator, or is gone.</p>
 <div class="decl"><pre><code>uint32_t AnimatorLayerIndex() const;</code></pre><p>(For the calls: which layer.)</p>
 </div>
 <div class="decl"><pre><code>inline AnimatorLayer Animator::Layer(uint32_t index) const;</code></pre><p>(Animator::Layer, made here where AnimatorLayer is known.)</p>
+</div>
+<h2 id="api-blendshapesh"><code>BlendShapes.h</code></h2>
+<p>Blend Shapes component while playing: a face moved from code. A blend shape is a pose
+made by the character's artist (a smile, an open jaw, a closed eye), and its weight says how much of
+it shows: 0 none, 1 all. What a clip on the Animator does to the face is added to it. Get it as any
+component: <code>self.Get&lt;ray::BlendShapes&gt;()</code>, <code>self.GetInChildren&lt;ray::BlendShapes&gt;()</code>, or a system's
+<code>const ray::BlendShapes&amp;</code> parameter; the object needs a Blend Shapes component in the Inspector,
+which lists its mesh's shapes.</p>
+<h3 id="api-rayblendshapes"><code>ray::BlendShapes</code></h3>
+<p>A Blend Shapes component: <code>enabled</code> is a field, and these calls set and read its shapes' weights.</p>
+<h3 id="api-rayweight"><code>ray::Weight</code></h3>
+<p>One shape and its weight, for SetAll.</p>
+<div class="decl"><pre><code>const char* shape = nullptr;</code></pre><p>The shape's name, as the Inspector lists it.</p>
+</div>
+<div class="decl"><pre><code>float weight = 0.f;</code></pre><p>How much of it: 0 none, 1 all.</p>
+</div>
+<div class="decl"><pre><code>bool Set(const char* shape, float weight) const;</code></pre><p>Sets a shape's weight, by its name in the Inspector (&quot;Jaw_Open&quot;); names written another way for
+the same shape (&quot;jawOpen&quot;) work too. Usually 0 to 1; kept within -1 and 2, for a push past what
+was made. False (the Console says so, once) if the mesh has no such shape. Lasts until Stop.</p>
+</div>
+<div class="decl"><pre><code>float Get(const char* shape) const;</code></pre><p>The weight it was last set to, or the Inspector's (0 if there's no such shape). What a clip adds
+isn't in it.</p>
+</div>
+<div class="decl"><pre><code>bool SetAll(std::initializer_list&lt;Weight&gt; weights) const;</code></pre><p>Sets several at once, which is quicker than one call each (a whole face every frame):
+face.SetAll({ { &quot;Jaw_Open&quot;, open }, { &quot;Mouth_Smile_L&quot;, smile }, { &quot;Mouth_Smile_R&quot;, smile } });
+The others keep theirs. False if any isn't one of the mesh's shapes (the rest are still set).</p>
+</div>
+<div class="decl"><pre><code>bool SetAll(const Weight* weights, int count) const;</code></pre><p>The same, from a list made elsewhere.</p>
+</div>
+<div class="decl"><pre><code>inline detail::ComponentDesc* RayComponentDesc(BlendShapes*);</code></pre><p>(The engine's: what BlendShapes is, for Get<BlendShapes>, and that it is its fields' size.)</p>
+</div>
+<div class="decl"><pre><code>static_assert(sizeof(BlendShapes) == sizeof(detail::BlendShapesFields), &quot;Blend Shapes is its fields, and calls&quot;);</code></pre><p>(Checked: nothing added to its fields but calls.)</p>
 </div>
 <h2 id="api-particleemitterh"><code>ParticleEmitter.h</code></h2>
 <p>Particle Emitter while playing: its settings (Rate, Lifetime, Speed and the rest: change
@@ -10939,6 +11051,12 @@ put it on the character. The first one that is on counts; with none, the camera 
 <tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch it on or off. Off: the object stays where its Transform puts it, as any child.</td></tr>
 <tr><td>Bone</td><td><code>bone</code></td><td>bone name</td><td>none</td><td></td><td>The bone this object follows, from the skeleton of the skinned mesh it hangs under (on the object above it, or the first below that). Its Transform is then its offset from the bone: move and turn it with the gizmo to set the grip. Anything under it (a sword, a torch) follows too, in a held pose and while playing.</td></tr>
 </tbody></table>
+<h2 id="components-blend-shapes">Blend Shapes</h2>
+<p class="file">In files: <code>BlendShapes</code></p>
+<p>Moves a face: the blend shapes its mesh was made with (a smile, a closed eye, an open jaw), each by a weight, in the editor, or in Play from the game's code (<code>ray::BlendShapes</code>). What an Animator's clip does to the face is added to it. Its Static Mesh has to be Animated.</p>
+<table><thead><tr><th>Field</th><th>In files</th><th>What</th><th>Default</th><th>Range</th><th>Does</th></tr></thead><tbody>
+<tr><td>Enabled</td><td><code>enabled</code></td><td>on or off</td><td>on</td><td></td><td>Switch these weights on or off. Off: the face moves only by the Animator's clip. Below, each blend shape of the mesh on this object (or the first below it that has any): 0 not at all, 1 fully. What the clip does is added to it.</td></tr>
+</tbody></table>
 <h2 id="components-screen">Screen</h2>
 <p class="file">In files: <code>Screen</code></p>
 <p>The root of a game's UI (the HUD, a menu): everything under it with a <strong>Rect</strong> is laid out over the whole screen, 1080 points tall, and drawn over the finished picture. Higher <strong>Order</strong> draws on top; switch it off to hide all of it.</p>
@@ -11515,9 +11633,16 @@ plants by name, as without links.</li>
 <li><strong>What it couldn't follow</strong> is said in the Console when the scan finishes, one line per mesh file:
 how many links weren't found in the pack (with the first one, as the file names it) and how many
 point at pictures it can't read.</li>
-<li><strong>Not read:</strong> pictures stored inside the mesh file (FBX files can carry their textures embedded; a
-pack shipping its pictures as separate files beside it, as most do, imports with them). A glTF picture
-embedded as data is skipped the same way.</li>
+<li><strong>Pictures packed inside the mesh file</strong> (many FBX files, and nearly every <code>.glb</code>) are unpacked first,
+into a folder beside it (<code>Door.glb</code> makes <code>Door Textures</code>), then wired in like any others. They keep the
+names the file gives them; one with none is named by its material and map (<code>Door_BaseColor.png</code>). A
+picture the pack already has as a file isn't written twice. The Assistant says how many it unpacked.
+Kinds the engine can't read (WebP, PSD) stay inside, and the Console says how many. The mesh file itself
+isn't changed, so it keeps its size.</li>
+<li><strong>Copied in without the Assistant</strong>, a mesh file with pictures inside comes in plain, and the Console says
+so: right-click its folder &gt; <strong>Import Assets...</strong> unpacks them and makes its materials then.</li>
+<li><strong>Still by hand:</strong> the <strong>Skin</strong> and <strong>Eye</strong> shaders for a character, and <strong>Flip Green</strong> on a normal map made
+the other way up.</li>
 </ul>
 <h3 id="assets-where-an-asset-came-from-each-files-source">Where an asset came from (each file's <code>&quot;source&quot;</code>)</h3>
 <p>Each file's sidecar can say where the file came from, under <code>&quot;source&quot;</code>: the name of what it came in,
@@ -11644,7 +11769,7 @@ material asset is assigned to it (see &quot;Materials&quot;). Triangles with no 
 called <code>Default</code>.</li>
 <li>Imported: triangles, normals (flat ones are made if the file has none), the first set of
 texture coordinates, and (since 2026-10-28) skeletons, skinning and animations: below. Not imported
-(yet): vertex colours, the file's own tangents (the engine makes its own), blend shapes, cameras,
+(yet): vertex colours, the file's own tangents (the engine makes its own), cameras,
 lights, lines and points.</li>
 <li><strong>Skeletons and animations</strong> (animation A1). A rigged file (a character from Mixamo or a store)
 keeps its skeleton (its bones, with whatever names and extra bones it has, a root bone added in
@@ -12334,6 +12459,26 @@ exported figures almost always do). No joint limits: a clip that bends an elbow 
 every figure. Twist bones don't share the forearm's twist. The hands aren't kept on what they hold
 (two-handed props on figures of different sizes may drift apart). Costs a little more than playing
 by names: a few matrix multiplies per body part, per character, per frame its pose changes.</li>
+</ul>
+<p><strong>Moving a face</strong> (blend shapes): a blend shape is a pose the character's artist made of part of the mesh:
+a smile, an open jaw, a closed eye. They're imported from FBX (blend shapes, morphs) and glTF (morph
+targets) with their names; the mesh file's Inspector says how many it has.</p>
+<ul>
+<li><strong>From a clip</strong>: a clip that has them (a face capture, an animated head) moves them whenever the
+Animator plays it, with nothing to set. Names written differently for the same shape match
+(<code>Jaw_Open</code> and <code>jawOpen</code>; <code>mouthSmileLeft</code> and <code>Mouth_Smile_L</code>), so a clip made for one head often
+works on another. Clips fade and blend their shapes as they do their bones. A layer moves the face if
+it has no mask or its mask includes the head.</li>
+<li><strong>By hand</strong>: <strong>Add Component &gt; Blend Shapes</strong> on the character, or on an object above it, gives a slider
+for each shape, 0 to 1. What a clip does is added to it.</li>
+<li><strong>From code</strong>: <code>ray::BlendShapes</code> (<code>docs/code.md</code>, &quot;Blend Shapes&quot;).</li>
+<li>The mesh has to be <strong>Animated</strong> (on its Static Mesh; on by default). A head with no skeleton works too.</li>
+<li>Things on a <strong>Socket</strong> follow the bone, not the face: strand lashes on the head's bone stay open when
+the eye closes. Where one shape goes through others on its way (an in-between), only the last is
+imported, and the Console says so.</li>
+<li>It costs memory, by how many points each shape moves: about 4 MB on the graphics card for a head of
+14,000 points with 152 shapes, 67 MB for a very detailed character with 270. A face holding still costs
+no time.</li>
 </ul>
 <p><strong>Sockets</strong> (animation A4): things held on bones (a sword in a hand, a torch, a hat). Make an Empty
 under the character (in the scene, or in its prefab so every copy has it), <strong>Add Component &gt; Socket</strong>,
@@ -16438,9 +16583,32 @@ Console and the log file. A project's file (<code>Project.json</code>) records t
 that last saved it, as <code>savedWith</code>.</p>
 <h2 id="release-notes-01">0.1</h2>
 <h3 id="release-notes-changes">Changes</h3>
+<p><strong>2027-01-01</strong></p>
+<ul>
+<li><strong>Mac</strong>: the editor's menus are in the menu bar at the top of the screen, as in other Mac programs, and no longer take a row of the window. About is in the application's own menu, and Quit there closes the editor.</li>
+<li><strong>RayDenoiser</strong>: a new network, with truer brightness and colour and less tint, most of all indoors and wherever bounced light does most of the lighting. It takes a little longer: about 0.1 ms at Performance and 0.3 ms at Native on an RTX 5050 laptop. Among the scenes it was trained on are Intel's Sponza, Amazon Lumberyard Bistro and Mike Winkelmann's Zero-Day (all CC BY); their credits are in the licenses folder.</li>
+</ul>
+<p><strong>2026-12-31</strong></p>
+<ul>
+<li><strong>Glass</strong>: with a denoiser plugin such as DLSS, less noise in bottles and glasses near lamps: what their far side reflects of a lamp is denoised with the rest of the picture.</li>
+<li><strong>Reference</strong>: in a scene without a Fog the Reference no longer starts again about twice a second; it keeps adding up until it's clean.</li>
+</ul>
+<p><strong>2026-12-30</strong></p>
+<ul>
+<li><strong>Normal maps</strong>: some <code>.dds</code> normal maps (those that store only red and green, as many downloaded scenes do) looked far too bumpy until the editor had made its own copy of them, the first time a scene opened. They look right from the start.</li>
+<li><strong>DLSS on Linux</strong>: <strong>Install DLSS Ray Reconstruction...</strong> is now in the Linux editor too, under Edit &gt; Graphics Settings &gt; Denoiser. As on Windows, NVIDIA's files are downloaded from NVIDIA once you accept its licence.</li>
+<li><strong>Denoiser plugins</strong>: the plugin contract is version 4; a plugin made for version 3 needs building again.</li>
+<li><strong>Linux</strong>: the editor and games start much sooner from the second start on: what the graphics card makes of the engine's shaders is now kept between starts. The first start, and the first after a driver update, still makes them.</li>
+<li><strong>Linux</strong>: fixed a crash on closing the editor.</li>
+<li><strong>Running out of graphics memory</strong>: where Vulkan has no memory left for the picture, the Console says so and the engine goes on, instead of crashing.</li>
+<li><strong>Importing</strong>: textures packed inside an FBX or <code>.glb</code> file are unpacked by the Import Assistant and wired into the materials it makes, so these models no longer come in plain grey. Copied in without the Assistant, such a file says in the Console what to do.</li>
+<li><strong>Importing</strong>: the cut-out maps of older FBX materials are read, so a character's hair cards and lashes come in cut out rather than solid.</li>
+</ul>
 <p><strong>2026-12-29</strong></p>
 <ul>
+<li><strong>Blend shapes</strong>: faces move. Blend shapes (morphs) come in from FBX and glTF files, and an animation that has them, such as a face capture, now moves the face as well as the body. The new <strong>Blend Shapes</strong> component gives each one a slider, and <code>ray::BlendShapes</code> sets them from the game's code. Each mesh file is imported afresh the first time it's used.</li>
 <li><strong>RayDenoiser</strong>: faster (on an RTX 5050 laptop, about 0.8 ms a frame at 1080p Performance and 4 ms at Native), with the same picture.</li>
+<li><strong>RayDenoiser</strong>: the same on Vulkan, which Linux uses, on NVIDIA cards.</li>
 </ul>
 <p><strong>2026-12-27</strong></p>
 <ul>

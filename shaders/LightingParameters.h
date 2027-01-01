@@ -114,7 +114,9 @@ struct LightingConstants
     // Point and Spot lights (lights and sky L2): how many; they are the light list's last ones (the
     // fog seen in reflections lights its fog with each of them, FogOverPixel.hlsli).
     uint   localLightCount;
-    uint   pad2;
+    // The most a lamp may show of itself in one frame in glass seen past the first glass or in a mirror (GlassLimits.h), as light
+    // before exposure; 0: no limit.
+    float  laterGlassLimit;
 
     // Test switches (--test-no-mirror-paths, Options.h): LIGHTING_TEST_* bits. 0 normally.
     uint   testFlags;
@@ -400,6 +402,16 @@ struct LightingConstants
 // Hair (decision 0029): its light stops after 4 strands instead of 20 (HairLight.hlsl). Dark hair looks the same; fair hair
 // loses light. What the later strands cost.
 #define LIGHTING_TEST2_HAIR_FEW 65536u
+// Where the bright specks in curved glass come from (2026-12-31): a lamp smaller than a pixel in a reflection, hit by the frame's one
+// ray or missed. Each leaves lamps (surfaces that glow, Point and Spot lights' spheres) out of one kind of reflection, wrong on
+// purpose: the first glass or water's (ReflectionLayer.hlsl); that of glass seen in a mirror or behind other glass
+// (GBufferCommon.hlsli, a ray to the side); and what the camera's own ray meets once glass has turned it back (the same).
+#define LIGHTING_TEST2_NO_LAMPS_FIRST_GLASS 131072u
+#define LIGHTING_TEST2_NO_LAMPS_LATER_GLASS 262144u
+#define LIGHTING_TEST2_NO_LAMPS_TURNED_BACK 524288u
+// Lamps mirrored in glass past the first go in the denoiser plugin's transparency layer with the rest of glass's reflections, as
+// before 2026-12-31: that layer isn't denoised, and these are noisy (GBufferCommon.hlsli).
+#define LIGHTING_TEST2_LATER_LAMPS_IN_LAYER 16777216u
 // How far apart, in rendered pixels each way, the far fog's sun weights are worked out.
 #define FOG_FAR_WEIGHT_STEP 4
 // Bounce light's new paths take their first bounce's direction from numbers spread evenly over

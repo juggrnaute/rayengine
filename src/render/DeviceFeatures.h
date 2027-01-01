@@ -25,6 +25,9 @@ namespace ray
     // its subgroups are another size by default (AMD's: 64) and it can be asked. False on DirectX 12.
     [[nodiscard]] bool VulkanAsksFor32Lanes(nvrhi::IDevice* device);
 
+    // Vulkan: whether compute shaders can swap a value between a quad's threads (QuadReadAcrossX), which it doesn't promise. False elsewhere.
+    [[nodiscard]] bool VulkanSwapsQuads(nvrhi::IDevice* device);
+
     // One of Vulkan's functions by its name, for a device made on Vulkan (a PFN_vk..., to cast); null where there is
     // none, or no Vulkan. The engine doesn't link Vulkan: Donut loads it.
     void* VulkanFunction(nvrhi::IDevice* device, const char* name);

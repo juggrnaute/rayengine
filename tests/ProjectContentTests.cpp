@@ -3,6 +3,7 @@
 // Copyright (c) 2026 RayEngine contributors.
 
 #include <doctest/doctest.h>
+#include "render/Zeroed.h"
 #include "play/GameRuntime.h"
 #include "render/ScenePost.h"
 #include "render/SceneWind.h"
@@ -902,7 +903,7 @@ TEST_CASE("Project content: the wind test scene (--create-wind-sample): a projec
     REQUIRE(loader.LoadScene(scenePath, document, error));
     CHECK(loader.warnings.empty());
     CHECK(document.InstanceCount() == 1 + 1600 + 3);
-    shader::EngineBlock block = {};
+    shader::EngineBlock block = Zeroed<shader::EngineBlock>();
     size_t winds = 0;
     SceneWind(world, block, &winds);
     CHECK(winds == 1);   // (the new project's Settings has one, so the sample's own isn't placed)

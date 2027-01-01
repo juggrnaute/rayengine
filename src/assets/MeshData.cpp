@@ -33,6 +33,18 @@ namespace ray
                 return "animation " + clip.name + " has no frames";
             if (clip.frames.size() != size_t(clip.frameCount) * mesh.bones.size())
                 return "animation " + clip.name + " doesn't have every bone's every frame";
+            if (clip.shapeFrames.size() != size_t(clip.frameCount) * clip.shapes.size())
+                return "animation " + clip.name + " doesn't have every blend shape's every frame";
+        }
+        if (mesh.shapePoints.size() != (mesh.shapes.empty() ? 0 : mesh.positions.size()))
+            return "blend shape point count doesn't match vertex count";
+        for (const BlendShape& shape : mesh.shapes)
+        {
+            if (!std::isfinite(shape.scale))
+                return "blend shape " + shape.name + " isn't a finite size";
+            for (size_t o = 1; o < shape.offsets.size(); ++o)
+                if (shape.offsets[o].point <= shape.offsets[o - 1].point)
+                    return "blend shape " + shape.name + "'s points aren't in order";
         }
         return {};
     }

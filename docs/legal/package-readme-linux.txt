@@ -17,6 +17,8 @@ WHAT YOU NEED
   has them, and Mesa's for AMD Radeon RX 7000 and 9000 cards. Its network has
   been run on Linux on an AMD card (RX 7000 generation, Mesa's driver). Without
   cooperative matrices the engine runs, and its picture stays noisy.
+- DLSS Ray Reconstruction, on an NVIDIA RTX card with NVIDIA's own driver (580
+  or newer): Edit > Graphics Settings > Install DLSS.
 - For File > Open Project's folder picker: zenity, or kdialog on KDE. Most
   desktops have one. Without it you type the path.
 - Only to write a game's code: a C++20 compiler, CMake and Ninja or Make.

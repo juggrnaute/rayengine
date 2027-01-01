@@ -2,6 +2,7 @@
 // render/SceneOcean's WakeBodies).
 // Copyright (c) 2026 RayEngine contributors.
 
+#include "render/Zeroed.h"
 #include "render/SceneOcean.h"
 
 #include <doctest/doctest.h>
@@ -63,7 +64,7 @@ namespace
 
     RippleBody Wader(float x, float z, float vx, float vz, float half = 0.3f)
     {
-        RippleBody body = {};
+        RippleBody body = Zeroed<RippleBody>();
         body.minX = x - half;
         body.maxX = x + half;
         body.minZ = z - half;

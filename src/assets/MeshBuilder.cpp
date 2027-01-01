@@ -46,6 +46,7 @@ namespace ray
         key.bits[13] = vertex.bones.y;
         key.bits[14] = vertex.bones.z;
         key.bits[15] = vertex.bones.w;
+        key.bits[16] = vertex.point;
         auto [it, inserted] = m_vertexLookup.try_emplace(key, uint32_t(m_vertices.size()));
         if (inserted)
             m_vertices.push_back(vertex);
@@ -80,6 +81,122 @@ namespace ray
         if (m_slotObjects.size() < m_slotIndices.size())
             m_slotObjects.resize(m_slotIndices.size());
         m_slotObjects[slot].push_back(m_object);
+    }
+
+    uint32_t MeshBuilder::AddPoints(uint32_t count)
+    {
+        const uint32_t first = m_points;
+        m_points += count;
+        return first;
+    }
+
+    void MeshBuilder::AddShapeOffset(const std::string& name, uint32_t point, const float3& position, const float3* normal)
+    {
+        const auto [found, added] = m_shapeNamed.try_emplace(name, m_shapes.size());
+        if (added)
+            m_shapes.push_back({ name });
+        Shape& shape = m_shapes[found->second];
+        PointOffset offset;
+        offset.point = point;
+        offset.position = m_transform.transformVector(position);
+        offset.normal = float3(0.f);
+        if (normal)
+        {
+            // (A normal's change turns as the normal does; the transform's scale taken out.)
+            const float size = std::cbrt(std::abs(determinant(m_transform.m_linear)));
+            offset.normal = *normal * m_normalTransform * size;
+        }
+        else
+            shape.normals = false;
+        shape.offsets.push_back(offset);
+    }
+
+    void MeshBuilder::FinishShapes(MeshData& mesh)
+    {
+        if (m_shapes.empty() || m_points == 0)
+            return;
+        mesh.shapePoints.reserve(m_vertices.size());
+        for (const Vertex& v : m_vertices)
+            mesh.shapePoints.push_back(v.point);
+
+        // For shapes whose file has no normals: each point's triangles.
+        std::vector<uint32_t> triangleStart, trianglesOf;
+        if (std::any_of(m_shapes.begin(), m_shapes.end(), [](const Shape& s) { return !s.normals; }))
+        {
+            triangleStart.assign(size_t(m_points) + 1, 0);
+            for (uint32_t i : mesh.indices)
+                if (m_vertices[i].point < m_points)
+                    ++triangleStart[m_vertices[i].point + 1];
+            for (size_t p = 0; p < m_points; ++p)
+                triangleStart[p + 1] += triangleStart[p];
+            trianglesOf.resize(triangleStart.back());
+            std::vector<uint32_t> at(triangleStart.begin(), triangleStart.end() - 1);
+            for (size_t i = 0; i < mesh.indices.size(); ++i)
+                if (const uint32_t p = m_vertices[mesh.indices[i]].point; p < m_points)
+                    trianglesOf[at[p]++] = uint32_t(i / 3);
+        }
+
+        // Files list every vertex for every shape, most of them moved by nothing worth seeing: those that
+        // move less than a five-millionth of the mesh's size (a hundredth of a millimetre on a person)
+        // and turn less than half a degree are left out.
+        box3 bounds = box3::empty();
+        for (const Vertex& v : m_vertices)
+            bounds |= v.position;
+        const float least = m_vertices.empty() ? 0.f : length(bounds.diagonal()) * 5e-6f;
+        std::vector<float3> moved(m_points, float3(0.f));   // this shape's, by point (cleared after each)
+        for (Shape& shape : m_shapes)
+        {
+            if (!shape.normals)
+            {
+                for (const PointOffset& o : shape.offsets)
+                    moved[o.point] = o.position;
+                for (PointOffset& o : shape.offsets)
+                {
+                    float3 before(0.f), after(0.f);
+                    for (uint32_t k = triangleStart[o.point]; k < triangleStart[o.point + 1]; ++k)
+                    {
+                        float3 a[3], b[3];
+                        for (uint32_t c = 0; c < 3; ++c)
+                        {
+                            const Vertex& v = m_vertices[mesh.indices[size_t(trianglesOf[k]) * 3 + c]];
+                            a[c] = v.position;
+                            b[c] = v.position + (v.point < m_points ? moved[v.point] : float3(0.f));
+                        }
+                        before += cross(a[1] - a[0], a[2] - a[0]);
+                        after += cross(b[1] - b[0], b[2] - b[0]);
+                    }
+                    if (lengthSquared(before) > 0.f && lengthSquared(after) > 0.f)
+                        o.normal = normalize(after) - normalize(before);
+                }
+                for (const PointOffset& o : shape.offsets)
+                    moved[o.point] = float3(0.f);
+            }
+            BlendShape out;
+            out.name = shape.name;
+            auto kept = [&](const PointOffset& o) {
+                const float d = lengthSquared(o.position) + lengthSquared(o.normal);
+                return std::isfinite(d) && (length(o.position) > least || length(o.normal) > 0.01f);
+            };
+            for (const PointOffset& o : shape.offsets)
+                if (o.point < m_points && kept(o))
+                    out.scale = std::max({ out.scale, std::abs(o.position.x), std::abs(o.position.y), std::abs(o.position.z) });
+            for (const PointOffset& o : shape.offsets)
+            {
+                if (o.point >= m_points || !kept(o))
+                    continue;
+                BlendShape::Offset packed;
+                for (int c = 0; c < 3; ++c)
+                {
+                    packed.position[c] = out.scale > 0.f ? int16_t(std::lround(o.position[c] / out.scale * 32767.f)) : int16_t(0);
+                    packed.normal[c] = int16_t(std::lround(std::clamp(o.normal[c] * 0.5f, -1.f, 1.f) * 32767.f));
+                }
+                packed.point = o.point;
+                out.offsets.push_back(packed);
+            }
+            std::sort(out.offsets.begin(), out.offsets.end(), [](const auto& a, const auto& b) { return a.point < b.point; });
+            // (Kept even when it moves nothing here: a clip or game code may name it.)
+            mesh.shapes.push_back(std::move(out));
+        }
     }
 
     uint32_t MeshBuilder::TriangleCount() const
@@ -141,6 +258,8 @@ namespace ray
             mesh.objects = std::move(m_objects);
         else
             mesh.triangleObjects.clear();
+        if (m_hasSkin)
+            FinishShapes(mesh);
         ComputeBounds(mesh);
 
         *this = MeshBuilder();

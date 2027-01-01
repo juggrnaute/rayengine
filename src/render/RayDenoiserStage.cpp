@@ -7,6 +7,7 @@
 #include "render/RayDenoiserSupport.h"
 #include "stats/Profiler.h"
 
+#include <donut/core/log.h>
 #include <donut/engine/ShaderFactory.h>
 
 #include <algorithm>
@@ -66,6 +67,14 @@ namespace ray
             return fail(why);
         if (std::string why = m_temporal.Load(device, shaders); !why.empty())
             return fail(why);
+
+        // (A network trained with the coupling is wrong without it; any other only loses the check.)
+        if (std::string why = m_coupling.Load(device, shaders); !why.empty())
+        {
+            if (file.couple)
+                return fail("RayDenoiser: " + why);
+            donut::log::warning("RayDenoiser: %s.", why.c_str());
+        }
 
         nvrhi::BindingLayoutDesc layout;
         layout.visibility = nvrhi::ShaderType::Compute;
@@ -158,7 +167,7 @@ namespace ray
         m_status = file.source + ", trained " + std::to_string(file.step) + " steps, " +
                    (eight ? std::to_string(eight) + " of " + std::to_string(file.layers.size()) + " layers in 8 bits"
                           : std::string("half precision")) +
-                   (file.blend ? ", blend" : "") + (file.historyLength ? ", history length" : "") + (file.closestDepth ? ", closest depth" : "") + " (" + std::filesystem::path(weightsPath).filename().string() + ")";
+                   (file.blend ? ", blend" : "") + (file.couple ? ", light coupling" : "") + (file.historyLength ? ", history length" : "") + (file.closestDepth ? ", closest depth" : "") + " (" + std::filesystem::path(weightsPath).filename().string() + ")";
         return {};
     }
 
@@ -178,6 +187,11 @@ namespace ray
             m_outputWidth = outputDesc.width;
             m_outputHeight = outputDesc.height;
             m_temporal.SetSize(m_network, m_width, m_height);
+            // (Without all of its buffers the first barrier on a missing one crashed: a user's, on Linux, 2026-12-26.)
+            m_noMemory = !m_temporal.Made();
+            if (m_noMemory)
+                donut::log::error("RayDenoiser: the graphics card has no memory left for it at %u x %u, so the picture stays noisy. Close "
+                                  "other programs that use it, or lower the Resolution.", m_width, m_height);
             for (nvrhi::BufferHandle& h : m_upscaleHistory)
             {
                 nvrhi::BufferDesc b;
@@ -210,6 +224,8 @@ namespace ray
             m_sets.clear();
             restart = true;
         }
+        if (m_noMemory)
+            return;
 
         const Sets* sets = nullptr;
         for (const Sets& s : m_sets)
@@ -318,7 +334,10 @@ namespace ray
             fused.specularFactor = images.specularFactor;
             fused.specularMotion = images.specularMotion;
             fused.directChoice = images.directChoice;
-            if (!m_temporal.SetFused(m_fuse ? &fused : nullptr, outputDesc.width, outputDesc.height, c.pixelAngle))
+            const bool coupling = RayDenoiserCouples(m_network.File(), m_checks) &&
+                                  m_coupling.SetSize(m_temporal.PaddedWidth(), m_temporal.PaddedHeight());
+            m_temporal.SetCoupling(coupling ? m_coupling.RawCells() : nullptr, coupling ? m_coupling.Gain() : nullptr);
+            if (!m_temporal.SetFused(m_fuse || coupling ? &fused : nullptr, outputDesc.width, outputDesc.height, c.pixelAngle))
                 pass(m_gather, sets->gather, m_width, m_height);
             m_temporal.Expose(commandList, restart, jitterX - m_lastJitterX, jitterY - m_lastJitterY);
         }
@@ -331,6 +350,12 @@ namespace ray
             m_network.SetInputBytes(m_temporal.InputBytes());
             m_network.SetWatchExposure(m_temporal.Exposure());
             m_network.Run(commandList);
+        }
+        if (m_temporal.Coupled())
+        {
+            // (The light's broad level from the raw light: docs/plans/raydenoiser-light-coupling.md. The rest of it is in packing and picture.)
+            GpuScope part(profiler, commandList, "  RayDenoiser: light coupling");
+            m_coupling.Run(commandList, m_network.Output(), m_network.OutputPadded());
         }
         {
             GpuScope part(profiler, commandList, "  RayDenoiser: picture");

@@ -157,6 +157,26 @@ namespace ray
 #endif
     }
 
+    bool VulkanSwapsQuads(nvrhi::IDevice* device)
+    {
+#if DONUT_WITH_VULKAN
+        if (!device || device->getGraphicsAPI() != nvrhi::GraphicsAPI::VULKAN)
+            return false;
+        VkPhysicalDevice physical = device->getNativeObject(nvrhi::ObjectTypes::VK_PhysicalDevice);
+        const auto properties2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(VulkanFunction(device, "vkGetPhysicalDeviceProperties2"));
+        if (!physical || !properties2)
+            return false;
+        VkPhysicalDeviceSubgroupProperties subgroup{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };
+        VkPhysicalDeviceProperties2 properties{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
+        properties.pNext = &subgroup;
+        properties2(physical, &properties);
+        return (subgroup.supportedOperations & VK_SUBGROUP_FEATURE_QUAD_BIT) != 0 && (subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) != 0;
+#else
+        (void)device;
+        return false;
+#endif
+    }
+
     void RequestDeviceFeatures(donut::app::DeviceCreationParameters& params)
     {
 #if DONUT_WITH_VULKAN

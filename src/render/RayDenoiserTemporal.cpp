@@ -54,12 +54,15 @@ namespace ray
             for (uint32_t i = 0; i < 9; ++i)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(i));
             fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_UAV(9));   // (the same-ray test's depths)
+            fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_UAV(10));   // (the light coupling's: SetCoupling)
+            fused.bindings.push_back(nvrhi::BindingLayoutItem::RawBuffer_SRV(17));
             for (uint32_t i = 5; i < 17; ++i)   // (t16: each pixel's chosen light, for the moving-caster rule's mark)
                 fused.bindings.push_back(nvrhi::BindingLayoutItem::Texture_SRV(i));
             m_fusedLayout = device->createBindingLayout(fused);
             const std::vector<donut::engine::ShaderMacro> defines = { { "FUSED", "1" } };
-            auto makeFused = [&](const char* entry, nvrhi::ComputePipelineHandle& pipeline) {
-                nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Frame.hlsl", entry, &defines,
+            const std::vector<donut::engine::ShaderMacro> coupled = { { "FUSED", "1" }, { "COUPLED", "1" } };
+            auto makeFused = [&](const char* entry, nvrhi::ComputePipelineHandle& pipeline, bool couples = false) {
+                nvrhi::ShaderHandle shader = shaders.CreateShader("raydenoiser/Frame.hlsl", entry, couples ? &coupled : &defines,
                                                                   nvrhi::ShaderType::Compute);
                 if (!shader || !m_fusedLayout)
                     return;
@@ -71,6 +74,20 @@ namespace ray
             makeFused("BlocksFused_main", m_blocksFused);
             makeFused("PackFused_main", m_packFused);
             makeFused("FinishFused_main", m_finishFused);
+            makeFused("PackCoupled_main", m_packCoupled, true);
+            makeFused("FinishCoupled_main", m_finishCoupled, true);
+            auto makeStandIn = [&](const char* name) {
+                nvrhi::BufferDesc desc;
+                desc.byteSize = 16;
+                desc.canHaveRawViews = true;
+                desc.canHaveUAVs = true;
+                desc.debugName = name;
+                desc.initialState = nvrhi::ResourceStates::UnorderedAccess;
+                desc.keepInitialState = true;
+                return device->createBuffer(desc);
+            };
+            m_noCells = makeStandIn("RayDenoiser no coupling cells");
+            m_noGain = makeStandIn("RayDenoiser no coupling gain");
         }
         if (!make("Blocks_main", m_blocks) || !make("Exposure_main", m_exposurePass) || !make("Pack_main", m_pack) ||
             !make("Finish_main", m_finish))
@@ -171,6 +188,25 @@ namespace ray
         }
     }
 
+    bool RayDenoiserTemporal::Made() const
+    {
+        for (uint32_t i = 0; i < 2; ++i)
+            if (!m_inputs[i] || !m_depths[i] || !m_history[i] || !m_rawMeans[i] || !m_sets[i])
+                return false;
+        return m_blockMeans && m_exposure && m_picture && m_held && m_networkInput && m_networkOutput;
+    }
+
+    void RayDenoiserTemporal::SetCoupling(nvrhi::IBuffer* rawCells, nvrhi::IBuffer* gain)
+    {
+        if (!rawCells || !gain || !m_packCoupled || !m_finishCoupled)
+            rawCells = gain = nullptr;
+        if (rawCells == m_rawCells && gain == m_gain)
+            return;
+        m_rawCells = rawCells;
+        m_gain = gain;
+        m_fusedSets[0] = m_fusedSets[1] = nullptr;   // (made again by SetFused, with these)
+    }
+
     bool RayDenoiserTemporal::SetFused(const FusedImages* images, uint32_t outputWidth, uint32_t outputHeight,
                                        float pixelAngle)
     {
@@ -225,6 +261,8 @@ namespace ray
                     nvrhi::BindingSetItem::RawBuffer_UAV(7, m_inputs[i]),
                     nvrhi::BindingSetItem::RawBuffer_UAV(8, m_depths[i]),
                     nvrhi::BindingSetItem::Texture_UAV(9, m_rayDepths),
+                    nvrhi::BindingSetItem::RawBuffer_UAV(10, m_rawCells ? m_rawCells : m_noCells.Get()),
+                    nvrhi::BindingSetItem::RawBuffer_SRV(17, m_gain ? m_gain : m_noGain.Get()),
                     nvrhi::BindingSetItem::Texture_SRV(5, f.noisy),
                     nvrhi::BindingSetItem::Texture_SRV(6, f.gbufferDiffuse),
                     nvrhi::BindingSetItem::Texture_SRV(7, f.gbufferNormal),
@@ -294,17 +332,21 @@ namespace ray
         const uint32_t blocksX = (m_width + 15) / 16, blocksY = (m_height + 15) / 16;   // (as Frame.hlsl's BlocksX, BlocksY)
         c.view = RayDenoiserViewWord(m_view, m_fused ? m_jitterPhases : 0u) | RayDenoiserInsideBits(m_tests);   // (Frame.hlsl's JitterPhases, InsideFrames)
         // (The keep follows the file: a network trained with the count rule (option count_keep, net9rq) blends by the
-        // hand-built keep, any other by its own, learned keep (net8rq, the bundled one from 2026-12-14: the author, moving
+        // hand-built keep, any other by its own, learned keep (net8cq, the bundled one, and net8rq before it: the author, moving
         // shadows "a much better job"). Check 32768 swaps them, to compare.)
         c.tests = (RayDenoiserTestsWord(m_tests) ^ m_ownKeep) | m_trustShare | m_blind;
         // (One pass moves the history and blends it (2026-12-17): Finish reprojects for itself, so Pack hands it nothing
         // through Held and the short means (about 48 bytes a pixel written and read back, less). Where Finish can: the
         // fused passes, a blind network with the short history, no crossover (it reads its neighbours' Held), raw mean or
         // specular history. Check 134217728 puts it back in Pack, to compare: the picture should not change.)
+        // (The light coupling is only in the fused passes with the history moved in Finish: the checks that take that apart wait.)
+        if (m_rawCells)
+            c.tests &= ~(3072u | 134217728u);
         m_historyInFinish = m_fused && m_finishFused && (m_blind & 512u) != 0 && (m_blind & 1024u) == 0 && m_rawMean == 0 &&
                             m_specularHistory == 0 && m_historyStride == 4u && (c.tests & (3072u | 134217728u)) == 0;
         if (m_historyInFinish)
             c.tests |= 8u;
+        m_coupled = m_historyInFinish && m_rawCells;
         // (The moving-caster rule needs the direct light pass's marks: without them, its check is forced on.)
         if (!m_fused || !m_fusedImages.directChoice)
             c.tests |= 16777216u;
@@ -333,12 +375,12 @@ namespace ray
 
     void RayDenoiserTemporal::Pack(nvrhi::ICommandList* commandList)
     {
-        Dispatch(commandList, m_fused ? m_packFused : m_pack, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8, m_fused);
+        Dispatch(commandList, m_coupled ? m_packCoupled : m_fused ? m_packFused : m_pack, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8, m_fused);
     }
 
     void RayDenoiserTemporal::Finish(nvrhi::ICommandList* commandList)
     {
-        Dispatch(commandList, m_historyInFinish ? m_finishFused : m_finish, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8,
+        Dispatch(commandList, m_coupled ? m_finishCoupled : m_historyInFinish ? m_finishFused : m_finish, (m_paddedWidth + 7) / 8, (m_paddedHeight + 7) / 8,
                  m_historyInFinish);
         m_current = 1 - m_current;
     }

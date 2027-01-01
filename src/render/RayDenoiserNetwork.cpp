@@ -3,6 +3,7 @@
 
 #include "render/RayDenoiserNetwork.h"
 #include "render/RayDenoiserElements.h"
+#include "render/DeviceFeatures.h"
 #include "render/VulkanLanes.h"
 #include "render/Zeroed.h"
 
@@ -340,8 +341,8 @@ namespace ray
 
     std::string RayDenoiserNetwork::ReadElements(donut::engine::ShaderFactory& shaders)
     {
-        if (m_device->getGraphicsAPI() != nvrhi::GraphicsAPI::D3D12)
-            return "asked only on DirectX 12 so far";
+        if (m_device->getGraphicsAPI() == nvrhi::GraphicsAPI::VULKAN && !VulkanSwapsQuads(m_device))
+            return "this Vulkan driver can't swap values between neighbouring threads (subgroup quads in compute shaders)";
         nvrhi::BindingLayoutDesc layoutDesc;
         layoutDesc.visibility = nvrhi::ShaderType::Compute;
         layoutDesc.bindings = { nvrhi::BindingLayoutItem::RawBuffer_UAV(0) };
@@ -352,7 +353,7 @@ namespace ray
         nvrhi::ComputePipelineHandle pipeline = pipelineDesc.CS ? m_device->createComputePipeline(pipelineDesc) : nullptr;
         if (!pipeline)
             return "the shader that asks wouldn't load or make a pipeline (Elements.hlsl)";
-        std::vector<uint32_t> answers(size_t(kRayDenoiserElementThreads) * kRayDenoiserElementAnswers);
+        std::vector<uint32_t> answers(size_t(kRayDenoiserElementThreads) * kRayDenoiserElementAnswers, 0xffffffffu);
         nvrhi::BufferDesc desc;
         desc.byteSize = answers.size() * sizeof(uint32_t);
         desc.canHaveRawViews = true;
@@ -373,6 +374,7 @@ namespace ray
         nvrhi::BindingSetHandle set = m_device->createBindingSet(setDesc, layout);
         nvrhi::CommandListHandle list = m_device->createCommandList();
         list->open();
+        list->writeBuffer(buffer, answers.data(), desc.byteSize);   // (a thread that never answers fits nothing)
         nvrhi::ComputeState state;
         state.pipeline = pipeline;
         state.bindings = { set };

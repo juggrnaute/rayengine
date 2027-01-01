@@ -59,6 +59,7 @@
 #include <map>
 #include <unordered_set>
 
+#include "assets/BlendShapes.h"
 #include "assets/MeshCache.h"
 #include "assets/MeshImport.h"
 #include "project/AssetMeta.h"
@@ -67,6 +68,7 @@
 #include "render/DeviceCheck.h"
 #include "render/DeviceFeatures.h"
 #include "render/VulkanMicromaps.h"
+#include "render/VulkanPipelineCache.h"
 #include "render/RayDenoiserSupport.h"
 #include "assets/CubeLut.h"
 #include "render/SceneFog.h"
@@ -180,6 +182,9 @@ namespace ray
         m_settings.testPlainBounces = options.testPlainBounces;
         if (options.testBounceCompute || options.testBouncePipeline)
             m_settings.ptPipeline = !options.testBounceCompute;
+        m_settings.testNoLampsFirstGlass = options.testNoLampsFirstGlass;
+        m_settings.testNoLampsLaterGlass = options.testNoLampsLaterGlass;
+        m_settings.testNoLampsTurnedBack = options.testNoLampsTurnedBack;
         if (options.testCameraCompute)
             m_settings.gbufferPipeline = false;
         if (!options.resolution.empty() && !ParseQualityResolution(options.resolution, m_resolution))
@@ -273,6 +278,9 @@ namespace ray
             log::error("%s", problem.c_str());
             return false;
         }
+        // (Vulkan: the shaders' versions for this graphics card, kept between starts. Before the first pipeline.)
+        if (m_options.pipelineCache)
+            KeepVulkanPipelines(device);
         // Opacity micromaps (DXR 1.2, performance P4): cutout leaves cheaper to trace where the GPU and
         // driver have them.
         if (!device->queryFeatureSupport(nvrhi::Feature::RayTracingOpacityMicromap))
@@ -1584,6 +1592,7 @@ namespace ray
         // Animation A2: the skinned meshes' skeletons, for the Animator (matched to clips again: they
         // may have been imported again).
         m_skeletons = content.skeletons;
+        m_shapes = content.shapes;
         m_humanoids = content.humanoids;
         m_skinnedMeshes = content.skinnedMeshes;
         m_stillSkinned = false;
@@ -1923,6 +1932,9 @@ namespace ray
                 job.skinned = deform.skinned;
                 job.skinOffset = deform.skinOffset;
                 job.inverseBind = deform.inverseBind;
+                job.shapeOffset = deform.shapeOffset;
+                job.shapeScales = deform.shapeScales;
+                job.shapePoints = deform.shapePoints;
                 jobs.push_back(std::move(job));
                 const uint32_t base = m_meshes.IndexOf(deform.base.get());
                 if (base != UINT32_MAX)
@@ -2053,6 +2065,31 @@ namespace ray
     std::vector<ShaderFieldSpec> Viewer::ShaderSettingsOf(const std::string& componentType, const Guid& shader) const
     {
         std::vector<ShaderFieldSpec> specs;
+        // (A Blend Shapes component's: one for each of its mesh's shapes, in groups by their first word.)
+        if (componentType == "BlendShapes")
+        {
+            const auto names = m_shapes.find(shader);
+            if (names == m_shapes.end())
+                return specs;
+            for (const auto& [group, members] : GroupShapes(names->second))
+                for (const std::string& name : members)
+                {
+                    ShaderFieldSpec spec;
+                    spec.property = name;
+                    spec.label = name;
+                    spec.defaultValue = 0.f;
+                    spec.max = 1.f;
+                    spec.tooltip = "How much of the mesh's blend shape " + name + " (0 none, 1 all of it), added to what the "
+                        "Animator's clip gives it. In code: ray::BlendShapes, Set(\"" + name + "\", 1.f).";
+                    if (&name == &members.front())
+                    {
+                        spec.section = group;
+                        spec.sectionClosed = names->second.size() > 30 && !specs.empty();
+                    }
+                    specs.push_back(std::move(spec));
+                }
+            return specs;
+        }
         const SurfaceShader* found = m_surfaceShaders.Find(shader.IsNull() ? OwnShaderOf(componentType) : shader);
         if (!found)
             return specs;
@@ -4353,6 +4390,9 @@ namespace ray
         mark("post effects");
         if (m_badValues)
             m_badValues->CreatePipeline();
+        for (std::unique_ptr<NoiseMeter>* meter : { &m_noiseLight, &m_noiseIn, &m_noiseOut })
+            if (*meter && !(*meter)->CreatePipelines())
+                meter->reset();
         if (!m_lean->CreatePipeline())
             log::error("Shaders: the lean pass didn't load (see above); nothing leans until the next compile.");
         if (!m_deform->CreatePipeline())
@@ -4781,6 +4821,8 @@ namespace ray
             if (!data->clips.empty())
                 summary.events = project.EventsOf(mesh);
             summary.skeleton = data->bones;
+            for (const BlendShape& shape : data->shapes)
+                summary.shapes.push_back(shape.name);
             if (!data->bones.empty())
             {
                 summary.guessed = GuessHumanoid(data->bones);
@@ -4818,6 +4860,10 @@ namespace ray
         sources.humanoid = [this](const Guid& mesh) -> const HumanoidMap* {
             const auto found = m_humanoids.find(mesh);
             return found != m_humanoids.end() ? &found->second : nullptr;
+        };
+        sources.shapes = [this](const Guid& mesh) -> const std::vector<std::string>* {
+            const auto found = m_shapes.find(mesh);
+            return found != m_shapes.end() ? &found->second : nullptr;
         };
         // (A6b: the clip scrubbed in the Inspector, while it's still asked for.)
         if (++m_previewAge > 2)
@@ -6890,6 +6936,9 @@ namespace ray
         m_gpuScene->SetTlasRefit(!m_tlasRebuildEveryFrame);
         m_gpuScene->SetTlasFastBuild(!m_tlasForTracing);
         m_gpuScene->SetLeanView(camera.position, m_swayEverywhere ? 0.f : m_swayDistance);
+        // (An unattended render has no Animate step: held poses and blend shapes put on here, unmoving.)
+        if (m_options.headless && m_sceneLoaded)
+            UpdateAnimation(0.f);
         m_gpuScene->Update(m_commandList, m_world, m_meshes, m_profiler.get());
         // The shore map for next frame's waves (R4a): after the acceleration structure it traces.
         if (shoreWanted && engineBlock.oceanCascades != 0)
@@ -7070,8 +7119,29 @@ namespace ray
             m_settings.hair = m_surfaces.hair;
             m_settings.waitForOwnPasses = m_options.headless || Recording();   // (a film's first picture has its skin and hair)
             if (m_mode != RenderMode::Reference)
+            {
+                // The noise meter: the raw light, the picture the denoiser is handed, and the one it gives back.
+                const auto measure = [this](NoiseMeter& meter, nvrhi::ICommandList* list, nvrhi::ITexture* picture) {
+                    const uint64_t key = (m_lighting->LightKey() * 31u + m_gpuScene->TransformVersion() * 1000003u + m_gpuScene->ContentVersion()) * 31u
+                        + DenoiserKey();
+                    meter.Add(list, picture, picture->getDesc().width, picture->getDesc().height, m_lighting->GetViewZ(), key);
+                };
+                const bool measuring = m_noiseMeterOn && m_noiseLight && m_noiseIn && m_noiseOut;
+                if (measuring)
+                    m_lighting->SetOnNoisyPicture([&](nvrhi::ICommandList* list, nvrhi::ITexture* noisy) { measure(*m_noiseIn, list, noisy); });
+                // (Lamps in glass behind glass, limited by what the picture shows: not in a training capture.)
+                const float shown = m_post ? m_post->Exposure(m_postSettings) : m_settings.exposure;
+                m_settings.laterGlassLimit = shown > 0.f && m_options.capturePath.empty() && m_options.captureTargetsPath.empty()
+                    ? m_settings.glassLampLimit / shown : 0.f;
                 m_lighting->Render(m_commandList, *m_scene, *m_gpuScene, m_meshes, camera, m_settings, m_frameCounter,
                     m_mode == RenderMode::RealTime, m_denoiser);
+                if (measuring)
+                {
+                    m_lighting->SetOnNoisyPicture(nullptr);
+                    measure(*m_noiseLight, m_commandList, m_lighting->GetNoisyDiffuse());
+                    measure(*m_noiseOut, m_commandList, m_lighting->GetOutput());
+                }
+            }
             else
             {
                 // The fog's paths sample the lights directly (step F3), and Point and Spot lights are
@@ -7114,7 +7184,7 @@ namespace ray
                 m_badValues->Check(m_commandList, m_lighting->GetGlassReflection(), "Camera's pass: water and glass reflection");
             }
             // The particles over the denoised image, before the post effects (P1).
-            if (m_mode != RenderMode::Reference && m_particles && m_particles->ChunkCount() > 0)
+            if (m_mode != RenderMode::Reference && m_particles && m_particles->ChunkCount() > 0 && m_lighting->GetOutput())
             {
                 const float3 f = normalize(camera.forward);
                 const float3 r = normalize(cross(f, camera.up));
@@ -7179,7 +7249,7 @@ namespace ray
                     m_mode != RenderMode::Reference ? "Real-time image (before bloom)" : "Reference image (before bloom)");
             // The project's compute passes that work on the light (decision 0024): the real-time picture
             // only (the reference renderer's is its running average), not a debug view's values.
-            if (m_mode != RenderMode::Reference && m_settings.debugView == uint32_t(DebugView::Final))
+            if (m_mode != RenderMode::Reference && m_settings.debugView == uint32_t(DebugView::Final) && m_lighting->GetOutput())
             {
                 ComputeFrame frame;
                 frame.stage = ComputeStage::BeforePost;
@@ -7320,6 +7390,9 @@ namespace ray
             m_lighting->Fog()->AfterSubmit();
         if (findBadPixels)
             m_badValues->AfterSubmit();
+        for (NoiseMeter* meter : { m_noiseLight.get(), m_noiseIn.get(), m_noiseOut.get() })
+            if (meter)
+                meter->AfterSubmit();
         ReportFogSpike();
         ReportBadPixels();
         if (m_computePasses)
@@ -7329,6 +7402,55 @@ namespace ray
         if (m_surfacePick)
             m_surfacePick->Submitted();
         ++m_frameCounter;
+    }
+
+    void Viewer::SetNoiseMeter(bool on)
+    {
+        if (!on)
+            m_noiseMeterFailed = false;   // (its window closed and opened again tries again)
+        if (on && !m_noiseIn && !m_noiseMeterFailed && m_shaderFactory)
+        {
+            m_noiseLight = std::make_unique<NoiseMeter>(GetDevice(), m_shaderFactory);
+            m_noiseIn = std::make_unique<NoiseMeter>(GetDevice(), m_shaderFactory);
+            m_noiseOut = std::make_unique<NoiseMeter>(GetDevice(), m_shaderFactory);
+            if (!m_noiseLight->CreatePipelines() || !m_noiseIn->CreatePipelines() || !m_noiseOut->CreatePipelines())
+            {
+                log::warning("The noise meter's shaders didn't load (View > Debug > Noise Meter won't measure).");
+                m_noiseLight.reset();
+                m_noiseIn.reset();
+                m_noiseOut.reset();
+                m_noiseMeterFailed = true;
+            }
+        }
+        if (on && !m_noiseMeterOn && m_noiseLight && m_noiseIn && m_noiseOut)
+        {
+            m_noiseLight->StartAgain();
+            m_noiseIn->StartAgain();
+            m_noiseOut->StartAgain();
+        }
+        m_noiseMeterOn = on;
+    }
+
+    uint64_t Viewer::DenoiserKey() const
+    {
+        // The denoiser's settings: a change of one starts the noise meter again.
+        uint64_t key = 14695981039346656037ull;
+        const auto mix = [&key](auto value) {
+            uint8_t bytes[sizeof(value)];
+            std::memcpy(bytes, &value, sizeof(value));
+            for (const uint8_t b : bytes)
+                key = (key ^ b) * 1099511628211ull;
+        };
+        const PathTraceSettings& s = m_settings;
+        mix(uint32_t(m_mode) | uint32_t(m_denoiser) << 8);
+        mix(s.debugView);
+        mix(uint32_t(s.dlssRR) | uint32_t(s.rayDenoiser) << 1 | uint32_t(s.rayDenoiserTrust) << 2 | uint32_t(s.rayDenoiserEnlargePicture) << 3);
+        mix(s.rayDenoiserTests);
+        mix(s.rayDenoiserJitterCheck);
+        mix(s.rayDenoiserEnlarger);
+        for (const float value : { s.rayDenoiserHold, s.rayDenoiserUpscaleHistory, s.rayDenoiserSharpening, s.rayDenoiserAgeCap })
+            mix(value);
+        return key;
     }
 
     // The fog spikes view: once a second, the worst cell of the grid in the Console, so a firefly
@@ -7809,6 +7931,9 @@ namespace ray
             desc.debugName = "SceneViewport";
             m_viewportTexture = GetDevice()->createTexture(desc);
         }
+        // (No memory for the panel's copy, or for the picture itself: nothing to show. Tried again next frame.)
+        if (!m_viewportTexture || !GetOutput())
+            return;
         m_commandList->open();
         nvrhi::ITexture* picture = StretchedPicture(made);
         const nvrhi::TextureSlice region = nvrhi::TextureSlice().setWidth(m_viewportSize.x).setHeight(m_viewportSize.y);
@@ -8149,6 +8274,7 @@ namespace ray
 
     void Viewer::Animate(float elapsedSeconds)
     {
+        SaveNewVulkanPipelines();
         // A photo settling: saved once enough frames have been drawn (the last one before this), then the
         // settings put back.
         if (m_photo)

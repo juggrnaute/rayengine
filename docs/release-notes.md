@@ -15,8 +15,28 @@ that last saved it, as `savedWith`.
 
 ### Changes
 
+**2027-01-01**
+- **Mac**: the editor's menus are in the menu bar at the top of the screen, as in other Mac programs, and no longer take a row of the window. About is in the application's own menu, and Quit there closes the editor.
+- **RayDenoiser**: a new network, with truer brightness and colour and less tint, most of all indoors and wherever bounced light does most of the lighting. It takes a little longer: about 0.1 ms at Performance and 0.3 ms at Native on an RTX 5050 laptop. Among the scenes it was trained on are Intel's Sponza, Amazon Lumberyard Bistro and Mike Winkelmann's Zero-Day (all CC BY); their credits are in the licenses folder.
+
+**2026-12-31**
+- **Glass**: with a denoiser plugin such as DLSS, less noise in bottles and glasses near lamps: what their far side reflects of a lamp is denoised with the rest of the picture.
+- **Reference**: in a scene without a Fog the Reference no longer starts again about twice a second; it keeps adding up until it's clean.
+
+**2026-12-30**
+- **Normal maps**: some `.dds` normal maps (those that store only red and green, as many downloaded scenes do) looked far too bumpy until the editor had made its own copy of them, the first time a scene opened. They look right from the start.
+- **DLSS on Linux**: **Install DLSS Ray Reconstruction...** is now in the Linux editor too, under Edit > Graphics Settings > Denoiser. As on Windows, NVIDIA's files are downloaded from NVIDIA once you accept its licence.
+- **Denoiser plugins**: the plugin contract is version 4; a plugin made for version 3 needs building again.
+- **Linux**: the editor and games start much sooner from the second start on: what the graphics card makes of the engine's shaders is now kept between starts. The first start, and the first after a driver update, still makes them.
+- **Linux**: fixed a crash on closing the editor.
+- **Running out of graphics memory**: where Vulkan has no memory left for the picture, the Console says so and the engine goes on, instead of crashing.
+- **Importing**: textures packed inside an FBX or `.glb` file are unpacked by the Import Assistant and wired into the materials it makes, so these models no longer come in plain grey. Copied in without the Assistant, such a file says in the Console what to do.
+- **Importing**: the cut-out maps of older FBX materials are read, so a character's hair cards and lashes come in cut out rather than solid.
+
 **2026-12-29**
+- **Blend shapes**: faces move. Blend shapes (morphs) come in from FBX and glTF files, and an animation that has them, such as a face capture, now moves the face as well as the body. The new **Blend Shapes** component gives each one a slider, and `ray::BlendShapes` sets them from the game's code. Each mesh file is imported afresh the first time it's used.
 - **RayDenoiser**: faster (on an RTX 5050 laptop, about 0.8 ms a frame at 1080p Performance and 4 ms at Native), with the same picture.
+- **RayDenoiser**: the same on Vulkan, which Linux uses, on NVIDIA cards.
 
 **2026-12-27**
 - **RayDenoiser**: the insides of moving shadows are calmer.
